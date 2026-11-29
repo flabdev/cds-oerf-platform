@@ -8,12 +8,16 @@ kept only for ``dev``, ``default``, or ``main``. Those two are not masked as
 task tokens. Every other field is dropped, including message text, recipients,
 and task tokens. Values that look like an E.164 number, an email address, or
 a task token are masked inside the fields that remain.
+
+``emit_count`` writes one Embedded Metric Format line. It is not a log
+record: the redaction filter would drop the metric fields.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sys
 from datetime import UTC, datetime
@@ -141,3 +145,41 @@ def log(logger: logging.Logger, level: int, msg: str, **fields: object) -> None:
             if published:
                 extra[key] = published
     logger.log(level, _mask(msg), extra=extra, stacklevel=2)
+
+
+# Same namespaces as ``Stage.channels_namespace``. A missing or unknown
+# ``METRIC_NAMESPACE`` stays on the main namespace.
+_METRIC_NAMESPACES = frozenset({"OERF/Channels", "OERF/Dev/Channels"})
+_METRIC_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
+_TENANT_DIMENSION = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def emit_count(name: str, *, tenant_id: str) -> None:
+    """One EMF count for ``tenant_id``.
+
+    The line publishes the metric with dimension ``tenant`` and again with
+    no dimension, so an alarm that does not name a tenant still sees it.
+    A tenant id that is not a short token is dropped and nothing is written.
+    """
+
+    if _METRIC_NAME.fullmatch(name) is None or _TENANT_DIMENSION.fullmatch(tenant_id) is None:
+        return
+    namespace = os.environ.get("METRIC_NAMESPACE", "OERF/Channels")
+    if namespace not in _METRIC_NAMESPACES:
+        namespace = "OERF/Channels"
+    document = {
+        "_aws": {
+            "Timestamp": int(datetime.now(UTC).timestamp() * 1000),
+            "CloudWatchMetrics": [
+                {
+                    "Namespace": namespace,
+                    "Dimensions": [["tenant"], []],
+                    "Metrics": [{"Name": name, "Unit": "Count"}],
+                }
+            ],
+        },
+        "tenant": tenant_id,
+        name: 1,
+    }
+    sys.stdout.write(json.dumps(document, separators=(",", ":")) + "\n")
+    sys.stdout.flush()

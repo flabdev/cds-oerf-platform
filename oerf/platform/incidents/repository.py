@@ -72,6 +72,7 @@ class Incident(BaseModel):
     config_version: int | None = None
     config_snapshot: dict[str, Any] | None = None
     product_profile_id: str | None = None
+    domain: str | None = None
 
 
 class TimelineEvent(BaseModel):
@@ -104,6 +105,7 @@ class IncidentStore(Protocol):
         config_version: int | None = None,
         config_snapshot: dict[str, Any] | None = None,
         product_profile_id: str | None = None,
+        domain: str | None = None,
     ) -> Incident:
         """Open an incident, or return the one already open for the shipment."""
 
@@ -183,6 +185,7 @@ class IncidentRepository:
         config_version: int | None = None,
         config_snapshot: dict[str, Any] | None = None,
         product_profile_id: str | None = None,
+        domain: str | None = None,
     ) -> Incident:
         """Open an incident, or append to the one already locked for this shipment.
 
@@ -210,6 +213,7 @@ class IncidentRepository:
                 config_version=config_version,
                 config_snapshot=config_snapshot,
                 product_profile_id=_profile_id(product_profile_id),
+                domain=_profile_id(domain),
             )
             key = (pk, "META")
             self._incidents[key] = incident

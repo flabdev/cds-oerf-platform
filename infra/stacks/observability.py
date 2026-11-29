@@ -214,6 +214,19 @@ class OerfObservabilityStack(Stack):
         delivery_alarm = self._alarm("ChannelDeliveryFailures", delivery_failures)
         delivery_alarm.add_alarm_action(action)
         self.alarms.append(delivery_alarm)
+        # Ingest writes an EMF line in this namespace when a reading is
+        # ignored as unresolvable_domain. The line carries dimension tenant
+        # and a copy with no dimension. This alarm watches the copy, so any
+        # tenant counts. Greater than zero in five minutes is at least one.
+        unresolvable = cloudwatch.Metric(
+            namespace=namespace,
+            metric_name="UnresolvableDomain",
+            statistic="Sum",
+            period=_PERIOD,
+        )
+        unresolvable_alarm = self._alarm("UnresolvableDomain", unresolvable)
+        unresolvable_alarm.add_alarm_action(action)
+        self.alarms.append(unresolvable_alarm)
         ingest = next((fn for fn in functions if fn.node.id == "IngestFunction"), None)
         ingest_p95 = None
         if ingest is not None:
@@ -242,6 +255,7 @@ class OerfObservabilityStack(Stack):
             cloudwatch.GraphWidget(title="State machine failures", left=machine_metrics),
             cloudwatch.GraphWidget(title="Lambda errors", left=error_metrics),
             cloudwatch.GraphWidget(title="Channel delivery failures", left=[delivery_failures]),
+            cloudwatch.GraphWidget(title="Unresolvable domain", left=[unresolvable]),
             cloudwatch.GraphWidget(
                 title="Channel delivery failures by channel", left=[by_channel]
             ),

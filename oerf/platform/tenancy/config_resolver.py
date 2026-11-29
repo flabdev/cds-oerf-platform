@@ -218,12 +218,21 @@ class FileConfigRepository:
             return set()
         return {path.name for path in self.seed_dir.iterdir() if (path / "tenant.json").is_file()}
 
-    def subscribed_domains(self, tenant_id: str) -> set[str]:
+    def domains(self, tenant_id: str) -> tuple[str, ...]:
+        """The tenant's ``META.domains`` list, in stored order.
+
+        This is the authoritative subscription. An absent list is empty. It is
+        not a cold-chain default.
+        """
+
         document = _read_json(self.seed_dir / tenant_id / "tenant.json")
         domains = document.get("domains", [])
         if not isinstance(domains, list):
             raise ConfigInvalid(f"tenant {tenant_id!r} has an invalid domains list")
-        return {str(domain) for domain in domains}
+        return tuple(str(domain) for domain in domains)
+
+    def subscribed_domains(self, tenant_id: str) -> set[str]:
+        return set(self.domains(tenant_id))
 
     def read_defaults(self, domain: str) -> dict[str, Any]:
         path = self.domains_dir / domain / "defaults.json"

@@ -92,6 +92,7 @@ class DynamoIncidentQuery:
             "config_version": _optional_number(item, "config_version"),
             "config_snapshot": snapshot,
             "product_profile_id": profile_id,
+            "domain": _optional_text(item, "domain"),
             "allowance_remaining": _allowance_remaining(profile, readings),
             "range_c": _range_c(profile),
             "evidence": _evidence(

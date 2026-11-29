@@ -7,10 +7,11 @@ pointer falls back to a `v1` row so an existing seed item remains readable.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from oerf.platform.storage.dynamo import key, required_text, s, text
-from oerf.platform.tenancy.config_resolver import FileConfigRepository
+from oerf.platform.tenancy.config_resolver import ConfigInvalid, FileConfigRepository
 from oerf.platform.tenancy.context import TenantContext
 
 Item = dict[str, dict[str, str]]
@@ -50,13 +51,23 @@ class DynamoConfigRepository:
             if item.get("sk", {}).get("S") == "META" and "tenant_id" in item
         }
 
-    def subscribed_domains(self, tenant_id: str) -> set[str]:
+    def domains(self, tenant_id: str) -> tuple[str, ...]:
+        """The tenant's ``META.domains`` list, in stored order.
+
+        The attribute is a JSON array string, the same shape as the other
+        JSON values on META. A native string list is also accepted. An absent
+        row or an absent attribute is an empty subscription, not a cold-chain
+        default. Any other shape raises ``ConfigInvalid``.
+        """
+
         context = TenantContext(tenant_id=tenant_id)
         item = self._load(f"TENANT#{context.tenant_id}", "META")
-        if item is None:
-            return set()
-        domains = json.loads(text(item["domains"]))
-        return {str(domain) for domain in domains}
+        if item is None or "domains" not in item:
+            return ()
+        return parse_domains_attribute(item["domains"], tenant_id=context.tenant_id)
+
+    def subscribed_domains(self, tenant_id: str) -> set[str]:
+        return set(self.domains(tenant_id))
 
     def read_defaults(self, domain: str) -> dict[str, Any]:
         return self._files.read_defaults(domain)
@@ -90,6 +101,57 @@ class DynamoConfigRepository:
         loaded = self._client.get_item(TableName=self._table, Key=key(pk, sk))
         item = loaded.get("Item")
         return item if item else None
+
+
+def parse_domains_attribute(attribute: Mapping[str, Any], *, tenant_id: str) -> tuple[str, ...]:
+    """Decode ``META.domains``.
+
+    Writers store a JSON array in an ``S`` attribute. A DynamoDB ``L`` of
+    ``S`` values is the other accepted shape. A string is never iterated:
+    a bare string, a JSON string, or any other type raises ``ConfigInvalid``.
+    """
+
+    if "L" in attribute and set(attribute) == {"L"}:
+        return _domain_strings(_native_strings(attribute["L"], tenant_id), tenant_id)
+    if "S" in attribute and set(attribute) == {"S"}:
+        return _domain_strings(_json_strings(attribute["S"], tenant_id), tenant_id)
+    raise ConfigInvalid(_domains_invalid(tenant_id))
+
+
+def _native_strings(entries: Any, tenant_id: str) -> list[Any]:
+    if not isinstance(entries, list):
+        raise ConfigInvalid(_domains_invalid(tenant_id))
+    values: list[Any] = []
+    for entry in entries:
+        if not isinstance(entry, Mapping) or set(entry) != {"S"}:
+            raise ConfigInvalid(_domains_invalid(tenant_id))
+        values.append(entry["S"])
+    return values
+
+
+def _json_strings(raw: Any, tenant_id: str) -> list[Any]:
+    if not isinstance(raw, str):
+        raise ConfigInvalid(_domains_invalid(tenant_id))
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ConfigInvalid(_domains_invalid(tenant_id)) from exc
+    if isinstance(parsed, str) or not isinstance(parsed, list):
+        raise ConfigInvalid(_domains_invalid(tenant_id))
+    return parsed
+
+
+def _domain_strings(values: list[Any], tenant_id: str) -> tuple[str, ...]:
+    domains: list[str] = []
+    for value in values:
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigInvalid(_domains_invalid(tenant_id))
+        domains.append(value.strip())
+    return tuple(domains)
+
+
+def _domains_invalid(tenant_id: str) -> str:
+    return f"tenant {tenant_id!r} domains must be a JSON array of strings"
 
 
 def _document(item: Item) -> dict[str, Any]:

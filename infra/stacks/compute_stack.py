@@ -766,6 +766,7 @@ class OerfComputeStack(Stack):
                 "ROUTING_TABLE_NAME": data_stack.routing_table.table_name,
                 "EVENT_BUS_NAME": data_stack.event_bus.event_bus_name,
                 "STATE_MACHINE_ARN": data_stack.cold_chain_state_machine.state_machine_arn,
+                "METRIC_NAMESPACE": stage.channels_namespace(),
                 "LOG_LEVEL": "INFO",
             },
         )

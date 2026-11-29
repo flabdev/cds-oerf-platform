@@ -137,7 +137,7 @@ Idempotent where possible (conditional puts, compare-and-swap on version).
 | Rule | Detail |
 |------|--------|
 | **Subscription** | `META.domains` is authoritative; APIs reject config publish for unsubscribed domain |
-| **Primary domain** | Ingest/event routing needs a resolver: e.g. `primary_domain` on META, or infer from shipment/device row |
+| **Primary domain** | Not used. ADR-044 §4 (K3) resolves the incident domain from `META.domains` and the device row. A single subscription is the fallback. There is no `primary_domain` and no silent cold-chain default. |
 | **State machines** | Today one cold-chain machine; future: map `domain → STATE_MACHINE_ARN` in env or SSM platform settings |
 | **Desk** | UI may filter Settings tabs by subscribed domains (hide cold-chain facilities for a pure e-com tenant) |
 | **Party roles** | Domain schema documents allowed `party_role` values; catalog validation references domain, not global enum in code |

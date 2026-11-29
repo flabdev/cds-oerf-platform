@@ -344,6 +344,20 @@ def _terminal_output(state: dict[str, Any], data: dict[str, Any]) -> dict[str, A
     return output
 
 
+def _child_input(data: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    """The nested engagement input, including the domain the parent is carrying."""
+
+    child = {
+        "tenant_id": data["tenant_id"],
+        "incident_id": data["incident_id"],
+        **fields,
+    }
+    domain = data.get("workflow", {}).get("domain")
+    if isinstance(domain, str) and domain.strip():
+        child["domain"] = domain
+    return child
+
+
 def _engage(
     child_input: dict[str, Any], response_text: str | None, scenario: _Scenario
 ) -> dict[str, Any]:
@@ -560,30 +574,32 @@ def _parent_walk(
             name = current
             if name == "EngageDriverDiagnosis":
                 diagnosis = data["workflow"]["diagnosis"]
-                child = {
-                    "tenant_id": data["tenant_id"],
-                    "incident_id": data["incident_id"],
-                    "engagement_id": diagnosis["engagement_id"],
-                    "role": "driver",
-                    "ask": "diagnose",
-                    "policy_id": diagnosis["policy_id"],
-                    "facts": data["context"],
-                }
+                child = _child_input(
+                    data,
+                    {
+                        "engagement_id": diagnosis["engagement_id"],
+                        "role": "driver",
+                        "ask": "diagnose",
+                        "policy_id": diagnosis["policy_id"],
+                        "facts": data["context"],
+                    },
+                )
                 result = _engage(child, driver_reply, scenario)
                 _assign(data, state["ResultPath"], result)
             elif name == "EngageFacilityAccept":
                 request = data["workflow"]["facility_request"]
                 scenario.facility_requests.append(dict(request))
                 facility_reply = facility_replies.pop(0) if facility_replies else None
-                child = {
-                    "tenant_id": data["tenant_id"],
-                    "incident_id": data["incident_id"],
-                    "engagement_id": request["engagement_id"],
-                    "role": request["role"],
-                    "ask": request["ask"],
-                    "policy_id": request["policy_id"],
-                    "facts": data["context"],
-                }
+                child = _child_input(
+                    data,
+                    {
+                        "engagement_id": request["engagement_id"],
+                        "role": request["role"],
+                        "ask": request["ask"],
+                        "policy_id": request["policy_id"],
+                        "facts": data["context"],
+                    },
+                )
                 result = _engage(child, facility_reply, scenario)
                 _assign(data, state["ResultPath"], result)
             else:

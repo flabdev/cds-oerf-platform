@@ -474,8 +474,8 @@ def _attribute(value: Any) -> dict[str, Any]:
 
     Shipment lookup understands ``S``, ``N``, ``BOOL``, ``L``, and ``M``.
     Facility lookup reads ``S``, ``N``, and ``BOOL``. Lists and maps stay
-    native. ``domains`` is the exception: the tenant META reader
-    ``json.loads`` that string, so ``_meta_item`` writes it as ``S``.
+    native. ``domains`` is the exception: META stores it as a JSON string
+    (``S``), which is the shape ``DynamoConfigRepository.domains`` reads.
     """
 
     if isinstance(value, bool):

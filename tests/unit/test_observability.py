@@ -106,7 +106,7 @@ def test_alarms_cover_every_dlq_machine_and_lambda(built) -> None:
     template, functions, queues, machines, names = built
     assert _NAMED_FUNCTIONS <= names
     monitored = _monitored(functions)
-    expected = len(queues) + (2 * len(machines)) + len(monitored) + 2
+    expected = len(queues) + (2 * len(machines)) + len(monitored) + 3
     alarms = template.find_resources("AWS::CloudWatch::Alarm")
     assert len(alarms) == expected
     metrics = [
@@ -175,6 +175,7 @@ def test_alarms_cover_every_dlq_machine_and_lambda(built) -> None:
         "ExecutionsTimedOut",
         "Errors",
         "DeliveryFailures",
+        "UnresolvableDomain",
         "Duration",
     ):
         assert name in body
@@ -380,3 +381,17 @@ def test_channel_delivery_filter_counts_failure_outcomes(built) -> None:
     assert alarm["AlarmActions"] == [{"Ref": topic}]
     body = json.dumps(template.find_resources("AWS::CloudWatch::Dashboard"))
     assert "OERF/Channels,channel" in body
+
+    unresolvable = [
+        alarm["Properties"]
+        for alarm in template.find_resources("AWS::CloudWatch::Alarm").values()
+        if alarm["Properties"].get("MetricName") == "UnresolvableDomain"
+    ]
+    assert len(unresolvable) == 1
+    assert unresolvable[0]["Namespace"] == "OERF/Channels"
+    assert unresolvable[0]["Statistic"] == "Sum"
+    assert unresolvable[0]["Threshold"] == 0
+    assert unresolvable[0]["ComparisonOperator"] == "GreaterThanThreshold"
+    assert unresolvable[0]["Period"] == 300
+    assert "Dimensions" not in unresolvable[0]
+    assert unresolvable[0]["AlarmActions"] == [{"Ref": topic}]
