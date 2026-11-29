@@ -111,6 +111,19 @@ Status prints the parent execution name and state, the child state, the last eig
 
 Cleanup resets the tenant and requires the dry run to report zero. `make reset-test` and `make reset-demo` remain the lower-level reset. Function log groups have CDK-generated names, so they are not `/aws/lambda/<function-name>`. Find one with `aws logs describe-log-groups --profile <aws-profile> --region us-east-1` and grep the construct id, for example `IngestFunctionLogGroup`.
 
+## Before deploying domain resolution
+
+Do this on the stage you are about to deploy, before `cdk deploy` of the change that makes ingest resolve a domain from `TENANT#{tid}` / `META`. `make dev-reset` is `scripts.reset --stage dev --yes --reseed`. That rewrites demo device rows and cold-chain config. It does not write `META.domains`. `scripts/reset.py` only reads the seed `domains` list so it can stamp device rows. `scripts.seed_runtime` writes the whole META item, including `domains`, and only when that seed is applied.
+
+The backfill adds `domains` for t1, t2, and sbx only where the META row exists and the attribute is missing. A row that already has `domains` is left as it is. A missing META row is not created. Dry run is the default. The value is the seed file's `domains` list, which is `["cold_chain_excursion"]` for each of those three.
+
+```bash
+python -m scripts.migrate_tenant_domains --stage dev --profile <profile>
+python -m scripts.migrate_tenant_domains --stage dev --profile <profile> --apply
+```
+
+Main is the same command with `--stage main` and `ALLOW_MAIN=1`.
+
 ## Dev stage
 
 Main and dev share the account and `us-east-1`. Dev stacks are `OerfDataStack-dev`, `OerfComputeStack-dev`, `OerfApiStack-dev`, `OerfObservabilityStack-dev`, and `OerfCiStack-dev`. Physical names insert `dev` (`oerf-dev-cold-chain`, `/oerf/dev/...` SSM paths, Cognito and APIs on the same account). Every `cdk` command needs `-c stage=dev` and `-c account=<account-id>`.

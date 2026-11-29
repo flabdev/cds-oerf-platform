@@ -43,7 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from oerf.platform.incidents.debounce import DebounceStore, observe
 from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.incidents.repository import IncidentStore
-from oerf.platform.observability.logging import get_logger, log
+from oerf.platform.observability.logging import emit_count, get_logger, log
 from oerf.platform.rules.trigger import TemperatureEvent, breach_reason, evaluate_trigger
 from oerf.platform.storage.dynamo import is_conditional_failure, iso_z, key, n, text
 from oerf.platform.tenancy.config_resolver import FileConfigRepository, ResolvedConfig, get_config
@@ -288,6 +288,7 @@ def handler(
         try:
             domain = resolve_domain(_tenant_domains(ports, tenant_id), binding)
         except DomainResolutionError:
+            emit_count("UnresolvableDomain", tenant_id=tenant_id)
             return {"status": "ignored", "reason": "unresolvable_domain", "event_id": event_id}
 
         shipment = ports.shipments.get(tenant_id, shipment_id)

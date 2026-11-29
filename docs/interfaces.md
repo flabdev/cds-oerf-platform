@@ -1,6 +1,8 @@
 # OERF interface contract
 
-**FROZEN v1.66** — authored 2026-10-18 by OERF-304 (Ananda).
+**FROZEN v1.67** — authored 2026-10-18 by OERF-304 (Ananda).
+
+- v1.67 (2026-11-29) Ingest sets `METRIC_NAMESPACE` from the stage channel namespace (`OERF/Channels` on main, `OERF/Dev/Channels` on dev). An event ignored as `unresolvable_domain` writes one Embedded Metric Format count named `UnresolvableDomain` in that namespace, dimension `tenant`, and the same count with no dimension. The operations alarm is the no-dimension sum, greater than zero in five minutes.
 
 - v1.66 (2026-11-29, ADR-044 §4) A tenant's `PK=TENANT#{tid}` / `SK=META` `domains` list is the authoritative subscription. `DEVICE#{id}` / `META` also stores `domain`, `subject_type`, and `subject_id` beside `tenant_id`, `shipment_id`, and `asset_id`. Cold-chain seed rows use `subject_type` `shipment` and the shipment id as `subject_id`. Ingest resolves one domain from the device's `domain` when it is set, otherwise from a tenant subscribed to exactly one domain, and rejects a domain the tenant does not subscribe to. An event that cannot be resolved is ignored (`unresolvable_domain`) and opens no incident. The resolved domain is the one `get_config` pins into `config_snapshot`, the `domain` attribute on incident `SK=META`, and `workflow.domain` on the playbook execution input. `EngageDriverDiagnosis` and `EngageFacilityAccept` pass that value into the nested `oerf-engage-party` input as `domain`.
 
@@ -654,6 +656,7 @@ This ticket does not rename variables on deployed functions. OERF-301 sets missi
 | `INBOUND_QUEUE_URL` | Inbound queue URL. Set on the OerfApiStack dashboard action function, which sends the dashboard action. | OERF-301 |
 | `CONFIG_ROOT` | directory of domain packages inside the asset. Value `domains`. The config library currently resolves the installed `domains` package and does not read this variable. | OERF-301, when a function needs an explicit root |
 | `LOG_LEVEL` | logging level name. Default `INFO` when unset. | OERF-301 / OERF-303 |
+| `METRIC_NAMESPACE` | Ingest. `OERF/Channels` on main and `OERF/Dev/Channels` on dev. The `UnresolvableDomain` count is written there. An unknown value is treated as `OERF/Channels`. | compute stack |
 | `USER_POOL_ID` | deployed on the WebSocket authorizer | compute stack |
 | `USER_POOL_CLIENT_ID` | deployed on the WebSocket authorizer. The HTTP API client. Also included in the socket allow-list. | compute stack |
 | `ALLOWED_CLIENT_IDS` | Comma-separated app client ids that may open the socket, together with `USER_POOL_CLIENT_ID`. Deployed as the HTTP API client. | compute stack |

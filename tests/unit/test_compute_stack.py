@@ -105,6 +105,7 @@ EXPECTED_FUNCTIONS = {
             "ROUTING_TABLE_NAME",
             "EVENT_BUS_NAME",
             "STATE_MACHINE_ARN",
+            "METRIC_NAMESPACE",
             "LOG_LEVEL",
         },
     },

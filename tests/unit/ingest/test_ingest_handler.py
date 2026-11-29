@@ -237,6 +237,53 @@ def test_an_unresolvable_event_opens_no_incident() -> None:
     assert deps.executions.calls == []
 
 
+def test_an_unresolvable_domain_emits_a_count(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("METRIC_NAMESPACE", "OERF/Channels")
+
+    class _Several:
+        def domains(self, tenant_id: str) -> tuple[str, ...]:
+            return ("cold_chain_excursion", "building_fire_alert")
+
+        def get(self, tenant_id: str, domain: str):
+            raise AssertionError("config is not read when the domain cannot be resolved")
+
+    deps = _deps()
+    deps = IngestDependencies(
+        devices=Devices(),
+        shipments=Shipments(),
+        configs=_Several(),
+        debounce=deps.debounce,
+        incidents=deps.incidents,
+        dedupe=deps.dedupe,
+        executions=deps.executions,
+        state_machine_arn=deps.state_machine_arn,
+        clock=deps.clock,
+    )
+
+    result = handler(_event("unresolved-metric"), None, dependencies=deps)
+    assert result["reason"] == "unresolvable_domain"
+
+    emitted = [
+        json.loads(line)
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("{") and '"_aws"' in line
+    ]
+    assert len(emitted) == 1
+    document = emitted[0]
+    metrics = document["_aws"]["CloudWatchMetrics"]
+    assert metrics == [
+        {
+            "Namespace": "OERF/Channels",
+            "Dimensions": [["tenant"], []],
+            "Metrics": [{"Name": "UnresolvableDomain", "Unit": "Count"}],
+        }
+    ]
+    assert document["tenant"] == "t1"
+    assert document["UnresolvableDomain"] == 1
+
+
 def test_a_device_of_another_tenant_does_not_resolve() -> None:
     class _Foreign(Devices):
         def load(self, device_id: str) -> DeviceBinding:
