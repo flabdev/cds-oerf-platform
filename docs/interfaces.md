@@ -1,6 +1,8 @@
 # OERF interface contract
 
-**FROZEN v1.67** — authored 2026-10-18 by OERF-304 (Ananda).
+**FROZEN v1.68** — authored 2026-10-18 by OERF-304 (Ananda).
+
+- v1.68 (2026-11-30) `META.domains` is stored as a JSON array string, the same JSON-string shape as the other document fields on META. A native string list is also read. A bare string, an empty value, or any other shape is invalid and is not iterated. `scripts.migrate_tenant_domains` treats an empty or unparseable value as missing and a dry run lists that row.
 
 - v1.67 (2026-11-29) Ingest sets `METRIC_NAMESPACE` from the stage channel namespace (`OERF/Channels` on main, `OERF/Dev/Channels` on dev). An event ignored as `unresolvable_domain` writes one Embedded Metric Format count named `UnresolvableDomain` in that namespace, dimension `tenant`, and the same count with no dimension. The operations alarm is the no-dimension sum, greater than zero in five minutes.
 
@@ -182,7 +184,7 @@ Publish result, as produced by [oerf/platform/tenancy/publisher.py](../oerf/plat
 }
 ```
 
-ADR-013: incident open stores `config_version` and `config_snapshot` on the incident. Later publishes apply only to new incidents. Tenant keys: `PK=TENANT#{tid}`, `SK=CONFIG#{domain}#v{n}` and `SK=CONFIG#{domain}#ACTIVE`. `PK=TENANT#{tid}` / `SK=META` carries `domains`, the list of domain ids the tenant subscribes to (ADR-044 §4). The list is authoritative. An empty list is not a cold-chain default.
+ADR-013: incident open stores `config_version` and `config_snapshot` on the incident. Later publishes apply only to new incidents. Tenant keys: `PK=TENANT#{tid}`, `SK=CONFIG#{domain}#v{n}` and `SK=CONFIG#{domain}#ACTIVE`. `PK=TENANT#{tid}` / `SK=META` carries `domains`, the list of domain ids the tenant subscribes to (ADR-044 §4). The list is authoritative and is stored as a JSON array string. A native string list is also read. Any other shape is invalid. An empty list is not a cold-chain default.
 
 ### 3.2 Dashboard actions
 

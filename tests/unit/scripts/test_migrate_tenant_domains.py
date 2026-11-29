@@ -1,27 +1,36 @@
-"""META.domains is added only when the attribute is missing."""
+"""META.domains is added only when the attribute is missing or unusable."""
 
 import json
 
 from oerf.platform.storage.dynamo import key, s
+from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
+from oerf.platform.tenancy.registry import DeviceBinding, TenantDomains, resolve_domain
 from scripts.migrate_tenant_domains import (
     DEMO_TENANTS,
     migrate_tenants,
     planned_domains,
 )
-from scripts.seed_runtime import DEMO_TENANTS as SEED_TENANTS
+from scripts.seed_runtime import DEMO_TENANTS as SEED_TENANTS, seed_runtime
 from tests.unit.support.fake_dynamo import FakeDynamoClient
 
 TABLE = "tenant"
 PAYLOAD = '["cold_chain_excursion"]'
 
 
-def _meta(tenant_id: str, *, domains: str | None = None) -> dict:
+def _meta(
+    tenant_id: str,
+    *,
+    domains: str | None = None,
+    domains_attr: dict | None = None,
+) -> dict:
     item = {
         **key(f"TENANT#{tenant_id}", "META"),
         "tenant_id": s(tenant_id),
         "display_name": s(f"kept-{tenant_id}"),
     }
-    if domains is not None:
+    if domains_attr is not None:
+        item["domains"] = domains_attr
+    elif domains is not None:
         item["domains"] = s(domains)
     return item
 
@@ -73,6 +82,69 @@ def test_apply_sets_only_a_missing_attribute_and_a_second_run_changes_nothing() 
         assert item["domains"]["S"] == expected
         assert json.loads(item["domains"]["S"])
         assert item["display_name"]["S"] == f"kept-{tenant_id}"
+
+
+def test_a_dry_run_lists_an_empty_or_unparseable_domains_attribute() -> None:
+    client = FakeDynamoClient()
+    client.put_item(TableName=TABLE, Item=_meta("t1", domains=""))
+    client.put_item(TableName=TABLE, Item=_meta("t2", domains="[]"))
+    client.put_item(TableName=TABLE, Item=_meta("sbx", domains='"cold_chain_excursion"'))
+
+    before = client.writes
+    result = migrate_tenants(client, TABLE, apply=False)
+
+    assert result == {
+        "t1": "would_set empty",
+        "t2": "would_set empty",
+        "sbx": "would_set unparseable",
+    }
+    assert client.writes == before
+    stored = client.get_item(TableName=TABLE, Key=key("TENANT#t1", "META"))["Item"]
+    assert stored["domains"]["S"] == ""
+
+
+def test_apply_replaces_an_empty_or_unparseable_attribute_with_the_json_string() -> None:
+    client = FakeDynamoClient()
+    client.put_item(TableName=TABLE, Item=_meta("t1", domains=""))
+    client.put_item(TableName=TABLE, Item=_meta("t2", domains_attr={"L": []}))
+    client.put_item(TableName=TABLE, Item=_meta("sbx", domains="not-json"))
+
+    result = migrate_tenants(client, TABLE, apply=True)
+
+    assert result == {"t1": "set", "t2": "set", "sbx": "set"}
+    for tenant_id in DEMO_TENANTS:
+        item = client.get_item(TableName=TABLE, Key=key(f"TENANT#{tenant_id}", "META"))["Item"]
+        assert item["domains"] == {"S": PAYLOAD}
+        assert item["display_name"]["S"] == f"kept-{tenant_id}"
+    assert migrate_tenants(client, TABLE, apply=True) == {
+        tenant_id: "unchanged" for tenant_id in DEMO_TENANTS
+    }
+
+
+def test_a_meta_row_seeded_by_seed_runtime_is_a_no_op() -> None:
+    client = FakeDynamoClient()
+    seed_runtime(client, TABLE, "t1", apply=True)
+    before = client.writes
+
+    result = migrate_tenants(client, TABLE, apply=True)
+
+    assert result["t1"] == "unchanged"
+    assert client.writes == before
+    stored = client.get_item(TableName=TABLE, Key=key("TENANT#t1", "META"))["Item"]["domains"]
+    assert stored == {"S": PAYLOAD}
+
+
+def test_the_resolver_reads_a_tenant_seeded_by_seed_runtime() -> None:
+    client = FakeDynamoClient()
+    seed_runtime(client, TABLE, "t1", apply=True)
+    domains = DynamoConfigRepository(client, TABLE).domains("t1")
+
+    resolved = resolve_domain(
+        TenantDomains("t1", domains),
+        DeviceBinding("t1", shipment_id="PH-2841"),
+    )
+
+    assert resolved == "cold_chain_excursion"
 
 
 def test_apply_defaults_to_off() -> None:

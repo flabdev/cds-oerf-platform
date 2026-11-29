@@ -2,10 +2,49 @@
 
 import json
 
+import pytest
+
 from oerf.platform.storage.dynamo import key, n, s
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import ConfigInvalid, get_config
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from tests.unit.support.fake_dynamo import FakeDynamoClient
+
+
+def _put_domains(attribute: dict) -> DynamoConfigRepository:
+    client = FakeDynamoClient()
+    client.put_item(
+        TableName="tenant",
+        Item={**key("TENANT#t1", "META"), "tenant_id": s("t1"), "domains": attribute},
+    )
+    return DynamoConfigRepository(client, "tenant")
+
+
+def test_a_json_string_list_is_read_in_order() -> None:
+    repository = _put_domains(s('["building_fire_alert", "cold_chain_excursion"]'))
+
+    assert repository.domains("t1") == ("building_fire_alert", "cold_chain_excursion")
+
+
+def test_a_native_string_list_is_read_in_order() -> None:
+    repository = _put_domains(
+        {"L": [{"S": "building_fire_alert"}, {"S": "cold_chain_excursion"}]}
+    )
+
+    assert repository.domains("t1") == ("building_fire_alert", "cold_chain_excursion")
+
+
+def test_an_empty_domains_value_is_rejected() -> None:
+    repository = _put_domains(s(""))
+
+    with pytest.raises(ConfigInvalid, match="domains must be a JSON array"):
+        repository.domains("t1")
+
+
+def test_a_malformed_domains_value_is_not_iterated() -> None:
+    repository = _put_domains(s('"cold_chain_excursion"'))
+
+    with pytest.raises(ConfigInvalid, match="domains must be a JSON array"):
+        assert repository.domains("t1") == tuple("cold_chain_excursion")
 
 
 def test_seed_v1_row_resolves_without_an_active_pointer() -> None:

@@ -115,7 +115,7 @@ Cleanup resets the tenant and requires the dry run to report zero. `make reset-t
 
 Do this on the stage you are about to deploy, before `cdk deploy` of the change that makes ingest resolve a domain from `TENANT#{tid}` / `META`. `make dev-reset` is `scripts.reset --stage dev --yes --reseed`. That rewrites demo device rows and cold-chain config. It does not write `META.domains`. `scripts/reset.py` only reads the seed `domains` list so it can stamp device rows. `scripts.seed_runtime` writes the whole META item, including `domains`, and only when that seed is applied.
 
-The backfill adds `domains` for t1, t2, and sbx only where the META row exists and the attribute is missing. A row that already has `domains` is left as it is. A missing META row is not created. Dry run is the default. The value is the seed file's `domains` list, which is `["cold_chain_excursion"]` for each of those three.
+The backfill adds `domains` for t1, t2, and sbx where the META row exists and the attribute is missing, empty, or not a JSON array or a string list. A dry run lists the empty and unparseable rows. A row that already has a usable list is left as it is. A missing META row is not created. Dry run is the default. The value written is a JSON string, the same shape `scripts.seed_runtime` stores, from the seed file's `domains` list (`["cold_chain_excursion"]` for each of those three).
 
 ```bash
 python -m scripts.migrate_tenant_domains --stage dev --profile <profile>
