@@ -30,8 +30,8 @@ A **file** link is the full record. **Summary only** means the one-line decision
 | 022 | Repository visibility | Accepted | The repository is public and licensed under MIT. | summary only |
 | 023 | Sandbox tenant | Accepted | A separate sandbox tenant accepts a join from a number that no tenant has registered. | summary only |
 | 024 | CALL ME is a human callback | Accepted | CALL ME asks a configured role to phone the person back. The platform does not hold a voice conversation. | summary only |
-| 025 | Cadence per role and ask | Accepted | The config maps `role.ask` to a cadence policy. This amends ADR-005. | summary only |
-| 026 | Product profiles only in config | Accepted | Product profiles exist only in the published domain config. | summary only |
+| 025 | Cadence per role and ask | Accepted | The config maps `role.ask` to a cadence policy. This amends ADR-005. Amended by ADR-044. | summary only |
+| 026 | Product profiles only in config | Accepted | Product profiles exist only in the published domain config. Amended by ADR-044. | summary only |
 | 027 | Monitoring until closed | Accepted | After containment, monitoring continues until the incident is closed. A rise can reopen it. | summary only |
 | 028 | Dashboard actions through inbound | Accepted | Desk actions are queued to inbound. Only inbound resumes a waiting task token. | summary only |
 | 029 | Phone registry | Accepted | The routing table keeps a permanent row for each registered address. | summary only |
@@ -48,4 +48,5 @@ A **file** link is the full record. **Summary only** means the one-line decision
 | 040 | Audience driver contacts expire | Accepted | Dev `JOIN DRIVER` registers a t1 driver for 24 hours. The number is masked. This amends ADR-029 for audience rows only. | [file](ADR-040-audience-drivers.md) |
 | 041 | Least-privilege dev deployments | Accepted | Dev's CloudFormation role has scoped allow and deny policies, and every dev role carries a permissions boundary, with handler-permission checks. | [file](ADR-041-dev-least-privilege-boundary.md) |
 | 042 | Classify free-text driver replies with rule-owned routing | Accepted | AgentCore proposes a closed-vocabulary classification; deterministic Interpret rules validate and own routing. Inbound alone resumes task tokens. | [file](ADR-042-driver-reply-classification.md) |
-| 043 | Jev as an optional reply classifier | Proposed | `jev:enabled` swaps the AgentCore proposer for the Jev decision model behind the same ADR-042 validation. Off by default; shadow-score first. | [file](ADR-043-jev-reply-classifier.md) |
+| 043 | Jev as an optional reply classifier | Accepted | `jev:enabled` asks the Jev decision model first and falls back to the AgentCore proposer, behind the same ADR-042 validation. Off by default; score before enabling. | [file](ADR-043-jev-reply-classifier.md) |
+| 044 | Domain packs and tenant configuration v2 | Accepted | Core, domain pack and tenant config are separate layers. A domain pack holds its schema, rules, messages and state machine; tenant config v2 adds profile, channels by country, cadence, comms, questions and located resources. Amends ADR-004, 005, 009, 013, 025, 026 and 043. | [file](ADR-044-domain-packs-and-config-v2.md) |

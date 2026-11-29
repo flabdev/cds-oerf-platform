@@ -1,6 +1,7 @@
 # ADR-004: Step Functions Standard and task tokens
 
 **Status:** Accepted
+Amended by ADR-044.
 **Date:** 2026-10-03
 **Decider:** Architect
 

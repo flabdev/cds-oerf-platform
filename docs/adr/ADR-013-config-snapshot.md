@@ -1,6 +1,7 @@
 # ADR-013: Config snapshot per incident
 
 **Status:** Accepted
+Amended by ADR-044.
 **Date:** 2026-10-03
 **Decider:** Architect
 
