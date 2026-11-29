@@ -1,6 +1,7 @@
 # ADR-009: Thin admin portal
 
 **Status:** Accepted
+Amended by ADR-044.
 **Date:** 2026-10-03
 **Decider:** Architect
 

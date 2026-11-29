@@ -1,6 +1,7 @@
 # ADR-043: Jev as an optional backend for free-text driver replies
 
 - **Status:** Proposed
+Amended by ADR-044.
 - **Date:** 2026-11-21
 - **Amends:** ADR-042 (which classifier proposes; nothing about who decides)
 

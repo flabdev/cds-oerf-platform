@@ -1,6 +1,7 @@
 # ADR-005: Engagement primitive
 
 **Status:** Accepted
+Amended by ADR-044.
 **Date:** 2026-10-03
 **Decider:** Architect
 
