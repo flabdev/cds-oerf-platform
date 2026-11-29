@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 from oerf.platform.storage.dynamo import key, required_text, s, text
-from oerf.platform.tenancy.config_resolver import FileConfigRepository
+from oerf.platform.tenancy.config_resolver import ConfigInvalid, FileConfigRepository
 from oerf.platform.tenancy.context import TenantContext
 
 Item = dict[str, dict[str, str]]
@@ -50,13 +50,24 @@ class DynamoConfigRepository:
             if item.get("sk", {}).get("S") == "META" and "tenant_id" in item
         }
 
-    def subscribed_domains(self, tenant_id: str) -> set[str]:
+    def domains(self, tenant_id: str) -> tuple[str, ...]:
+        """The tenant's ``META.domains`` list, in stored order.
+
+        The attribute is a JSON array. An absent row or an absent attribute is
+        an empty subscription, not a cold-chain default.
+        """
+
         context = TenantContext(tenant_id=tenant_id)
         item = self._load(f"TENANT#{context.tenant_id}", "META")
-        if item is None:
-            return set()
-        domains = json.loads(text(item["domains"]))
-        return {str(domain) for domain in domains}
+        if item is None or "domains" not in item:
+            return ()
+        parsed = json.loads(text(item["domains"]))
+        if not isinstance(parsed, list):
+            raise ConfigInvalid(f"tenant {context.tenant_id!r} has an invalid domains list")
+        return tuple(str(domain) for domain in parsed)
+
+    def subscribed_domains(self, tenant_id: str) -> set[str]:
+        return set(self.domains(tenant_id))
 
     def read_defaults(self, domain: str) -> dict[str, Any]:
         return self._files.read_defaults(domain)

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from oerf.platform.agent.context import DOMAIN
-from oerf.platform.channels.devices import register_device
+from oerf.platform.channels.devices import register_device, registration_fields
 from oerf.platform.storage.dynamo import device_pk, key
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.publisher import ConfigPublisher
@@ -315,12 +315,16 @@ def _evidence(clients: ResetClients, tenant_id: str, *, apply: bool) -> int:
 
 def _reseed_devices(clients: ResetClients, tenant_id: str, *, apply: bool) -> int:
     changed = 0
+    tenant = load_seed(tenant_id).get("tenant") or {}
+    raw_domains = tenant.get("domains") if isinstance(tenant, dict) else ()
+    domains = tuple(str(item) for item in raw_domains) if isinstance(raw_domains, list) else ()
     for row in load_seed(tenant_id).get("shipments") or []:
         device = str(row.get("device") or "").strip()
         if not device:
             continue
         shipment = str(row["shipment_id"])
         asset = str(row.get("truck") or shipment)
+        fields = registration_fields(row, domains)
         current = clients.dynamodb.get_item(
             TableName=clients.routing_table,
             Key=key(device_pk(device), "META"),
@@ -333,6 +337,9 @@ def _reseed_devices(clients: ResetClients, tenant_id: str, *, apply: bool) -> in
             and owner == tenant_id
             and _text(current, "shipment_id") == shipment
             and _text(current, "asset_id") == asset
+            and _text(current, "domain") == fields.get("domain", "")
+            and _text(current, "subject_type") == fields.get("subject_type", "")
+            and _text(current, "subject_id") == fields.get("subject_id", "")
         ):
             continue
         changed += 1
@@ -344,6 +351,9 @@ def _reseed_devices(clients: ResetClients, tenant_id: str, *, apply: bool) -> in
                 tenant_id=tenant_id,
                 shipment_id=shipment,
                 asset_id=asset,
+                domain=fields.get("domain"),
+                subject_type=fields.get("subject_type"),
+                subject_id=fields.get("subject_id"),
             )
     return changed
 

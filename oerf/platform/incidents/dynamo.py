@@ -137,6 +137,7 @@ class DynamoIncidentStore:
         config_version: int | None = None,
         config_snapshot: dict[str, Any] | None = None,
         product_profile_id: str | None = None,
+        domain: str | None = None,
     ) -> Incident:
         """Put the meta row, the opening event, and the lock in one transaction.
 
@@ -161,6 +162,7 @@ class DynamoIncidentStore:
             config_version=config_version,
             config_snapshot=config_snapshot,
             product_profile_id=_profile_id(product_profile_id),
+            domain=_profile_id(domain),
         )
         try:
             self._client.transact_write_items(
@@ -458,6 +460,7 @@ def _meta_item(
     config_version: int | None = None,
     config_snapshot: dict[str, Any] | None = None,
     product_profile_id: str | None = None,
+    domain: str | None = None,
 ) -> Item:
     item = {
         **key(pk, "META"),
@@ -477,6 +480,8 @@ def _meta_item(
         item["config_snapshot"] = s(json.dumps(config_snapshot, sort_keys=True))
     if product_profile_id:
         item["product_profile_id"] = s(product_profile_id)
+    if domain:
+        item["domain"] = s(domain)
     return item
 
 
@@ -513,6 +518,7 @@ def _incident(item: Item) -> Incident:
         config_version=_optional_number(item, "config_version"),
         config_snapshot=_optional_json(item, "config_snapshot"),
         product_profile_id=_optional_text(item, "product_profile_id"),
+        domain=_optional_text(item, "domain"),
     )
 
 

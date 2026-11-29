@@ -22,6 +22,7 @@ from oerf.platform.ingest.handler import IngestDependencies, handler
 from oerf.platform.report.generator import handler as report_handler
 from oerf.platform.report.store import MemoryReportStore
 from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.registry import DeviceBinding
 
 NOW = datetime(2026, 10, 20, 10, 16, tzinfo=UTC)
 
@@ -127,6 +128,16 @@ def test_invalid_envelope_is_ignored_without_side_effects(monkeypatch: pytest.Mo
     assert deps.executions.calls == []
 
 
+class _CountingIncidents(IncidentRepository):
+    def __init__(self) -> None:
+        super().__init__(clock=lambda: NOW)
+        self.creates = 0
+
+    def create(self, **kwargs: Any) -> Any:
+        self.creates += 1
+        return super().create(**kwargs)
+
+
 def test_unknown_device_and_claim_mismatch_are_ignored() -> None:
     unknown = _deps(devices=Devices({}))
     assert handler(_event("unknown"), None, dependencies=unknown)["reason"] == "unknown_device"
@@ -135,6 +146,127 @@ def test_unknown_device_and_claim_mismatch_are_ignored() -> None:
     result = handler(_event("mismatch", detail={"tenant_id": "t2"}), None, dependencies=mismatch)
     assert result["reason"] == "tenant_mismatch"
     assert mismatch.executions.calls == []
+
+
+def test_the_resolved_domain_is_on_the_incident_and_the_execution() -> None:
+    deps = _deps()
+
+    handler(_event("domain-1"), None, dependencies=deps)
+    started = handler(_event("domain-2", detail={"seq": 8}), None, dependencies=deps)
+
+    incident = deps.incidents.get("t1", started["incident_id"])
+    assert incident.domain == "cold_chain_excursion"
+    assert incident.config_snapshot["domain"] == "cold_chain_excursion"
+    start_input = deps.executions.calls[0]["input"]
+    assert start_input["workflow"]["domain"] == "cold_chain_excursion"
+
+
+def test_a_device_domain_wins_when_the_tenant_has_several() -> None:
+    class _Several:
+        def domains(self, tenant_id: str) -> tuple[str, ...]:
+            assert tenant_id == "t1"
+            return ("building_fire_alert", "cold_chain_excursion")
+
+        def get(self, tenant_id: str, domain: str):
+            assert domain == "cold_chain_excursion"
+            return get_config(tenant_id, domain)
+
+    class _Bound(Devices):
+        def load(self, device_id: str) -> DeviceBinding | None:
+            pair = self.resolve(device_id)
+            if pair is None:
+                return None
+            return DeviceBinding(
+                tenant_id=pair[0],
+                shipment_id=pair[1],
+                domain="cold_chain_excursion",
+                subject_type="shipment",
+                subject_id=pair[1],
+            )
+
+    deps = _deps(devices=_Bound())
+    deps = IngestDependencies(
+        devices=_Bound(),
+        shipments=Shipments(),
+        configs=_Several(),
+        debounce=deps.debounce,
+        incidents=deps.incidents,
+        dedupe=deps.dedupe,
+        executions=deps.executions,
+        state_machine_arn=deps.state_machine_arn,
+        clock=deps.clock,
+    )
+    handler(_event("several-1"), None, dependencies=deps)
+    started = handler(_event("several-2", detail={"seq": 8}), None, dependencies=deps)
+
+    incident = deps.incidents.get("t1", started["incident_id"])
+    assert incident.domain == "cold_chain_excursion"
+    assert deps.executions.calls[0]["input"]["workflow"]["domain"] == "cold_chain_excursion"
+
+
+def test_an_unresolvable_event_opens_no_incident() -> None:
+    class _Several:
+        def domains(self, tenant_id: str) -> tuple[str, ...]:
+            return ("cold_chain_excursion", "building_fire_alert")
+
+        def get(self, tenant_id: str, domain: str):
+            raise AssertionError("config is not read when the domain cannot be resolved")
+
+    incidents = _CountingIncidents()
+    deps = _deps()
+    deps = IngestDependencies(
+        devices=Devices(),
+        shipments=Shipments(),
+        configs=_Several(),
+        debounce=deps.debounce,
+        incidents=incidents,
+        dedupe=deps.dedupe,
+        executions=deps.executions,
+        state_machine_arn=deps.state_machine_arn,
+        clock=deps.clock,
+    )
+
+    result = handler(_event("unresolved"), None, dependencies=deps)
+
+    assert result == {
+        "status": "ignored",
+        "reason": "unresolvable_domain",
+        "event_id": result["event_id"],
+    }
+    assert incidents.creates == 0
+    assert deps.executions.calls == []
+
+
+def test_a_device_of_another_tenant_does_not_resolve() -> None:
+    class _Foreign(Devices):
+        def load(self, device_id: str) -> DeviceBinding:
+            return DeviceBinding(
+                tenant_id="t2",
+                shipment_id="VX-1",
+                domain="cold_chain_excursion",
+                subject_type="shipment",
+                subject_id="VX-1",
+            )
+
+    incidents = _CountingIncidents()
+    deps = _deps(devices=_Foreign())
+    deps = IngestDependencies(
+        devices=deps.devices,
+        shipments=deps.shipments,
+        configs=deps.configs,
+        debounce=deps.debounce,
+        incidents=incidents,
+        dedupe=deps.dedupe,
+        executions=deps.executions,
+        state_machine_arn=deps.state_machine_arn,
+        clock=deps.clock,
+    )
+
+    result = handler(_event("foreign"), None, dependencies=deps)
+
+    assert result["reason"] == "unresolvable_domain"
+    assert incidents.creates == 0
+    assert deps.executions.calls == []
 
 
 def test_first_breach_waits_for_configured_threshold_and_second_starts_once() -> None:

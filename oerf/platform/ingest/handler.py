@@ -46,15 +46,20 @@ from oerf.platform.incidents.repository import IncidentStore
 from oerf.platform.observability.logging import get_logger, log
 from oerf.platform.rules.trigger import TemperatureEvent, breach_reason, evaluate_trigger
 from oerf.platform.storage.dynamo import is_conditional_failure, iso_z, key, n, text
-from oerf.platform.tenancy.config_resolver import ResolvedConfig, get_config
+from oerf.platform.tenancy.config_resolver import FileConfigRepository, ResolvedConfig, get_config
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
+from oerf.platform.tenancy.registry import (
+    DeviceBinding,
+    DomainResolutionError,
+    TenantDomains,
+    resolve_domain,
+)
 
 logger = get_logger(__name__)
 logger.setLevel(logging.INFO)
 
 SOURCE = "sim.reefer"
 DETAIL_TYPE = "TemperatureReading"
-DOMAIN = "cold_chain_excursion"
 EVENT_RETENTION_SECONDS = 7 * 24 * 60 * 60
 _EXECUTION_NAME = re.compile(r"[^A-Za-z0-9_-]")
 _EXECUTION_NAME_LIMIT = 80
@@ -139,16 +144,32 @@ class DynamoDeviceResolver:
         self._table = routing_table
 
     def resolve(self, device_id: str) -> tuple[str, str] | None:
+        item = self._item(device_id)
+        if not item:
+            return None
+        return text(item["tenant_id"]), text(item["shipment_id"])
+
+    def load(self, device_id: str) -> DeviceBinding | None:
+        """The device row, including domain and subject when they are stored."""
+
+        item = self._item(device_id)
+        if not item:
+            return None
+        return DeviceBinding(
+            tenant_id=text(item["tenant_id"]),
+            shipment_id=_optional_text(item, "shipment_id"),
+            domain=_optional_text(item, "domain"),
+            subject_type=_optional_text(item, "subject_type"),
+            subject_id=_optional_text(item, "subject_id"),
+        )
+
+    def _item(self, device_id: str) -> dict[str, Any] | None:
         loaded = self._client.get_item(
             TableName=self._table,
             Key=key(f"DEVICE#{device_id}", "META"),
         )
         item = loaded.get("Item")
-        if not item:
-            return None
-        tenant = text(item["tenant_id"])
-        shipment = text(item["shipment_id"])
-        return tenant, shipment
+        return item if item else None
 
 
 class DynamoShipmentReader:
@@ -263,6 +284,12 @@ def handler(
         if reading.shipment_id is not None and reading.shipment_id != shipment_id:
             return {"status": "ignored", "reason": "shipment_mismatch", "event_id": event_id}
 
+        binding = _device_binding(ports.devices, reading.device_id, tenant_id, shipment_id)
+        try:
+            domain = resolve_domain(_tenant_domains(ports, tenant_id), binding)
+        except DomainResolutionError:
+            return {"status": "ignored", "reason": "unresolvable_domain", "event_id": event_id}
+
         shipment = ports.shipments.get(tenant_id, shipment_id)
         if shipment is None:
             return {"status": "ignored", "reason": "unknown_shipment", "event_id": event_id}
@@ -272,7 +299,7 @@ def handler(
         if not profile_id:
             return {"status": "ignored", "reason": "shipment_missing_profile", "event_id": event_id}
 
-        config = ports.configs.get(tenant_id, DOMAIN)
+        config = ports.configs.get(tenant_id, domain)
         reading_event = TemperatureEvent(
             tenant_id=tenant_id,
             shipment_id=shipment_id,
@@ -316,6 +343,7 @@ def handler(
             config_version=config.version,
             config_snapshot=config.model_dump(mode="json"),
             product_profile_id=profile_id,
+            domain=domain,
         )
         first = ports.debounce.first_reading(
             tenant_id=tenant_id,
@@ -350,7 +378,7 @@ def handler(
                 "shipment_id": shipment_id,
                 "context": {},
                 "workflow": {
-                    "domain": DOMAIN,
+                    "domain": domain,
                     "trigger": {
                         "device_id": reading.device_id,
                         "timestamp": reading.ts.isoformat(),
@@ -442,6 +470,43 @@ class _DynamoConfigReader:
 
     def get(self, tenant_id: str, domain: str) -> ResolvedConfig:
         return get_config(tenant_id, domain, repository=self._repository)
+
+    def domains(self, tenant_id: str) -> tuple[str, ...]:
+        return self._repository.domains(tenant_id)
+
+
+def _device_binding(
+    devices: DeviceResolver,
+    device_id: str,
+    tenant_id: str,
+    shipment_id: str,
+) -> DeviceBinding:
+    """The device row when the resolver can load it, otherwise the identity pair."""
+
+    loader = getattr(devices, "load", None)
+    if callable(loader):
+        loaded = loader(device_id)
+        if isinstance(loaded, DeviceBinding):
+            return loaded
+    return DeviceBinding(tenant_id=tenant_id, shipment_id=shipment_id)
+
+
+def _tenant_domains(ports: IngestDependencies, tenant_id: str) -> TenantDomains:
+    """Subscriptions from the config port, or the packaged tenant seed."""
+
+    reader = getattr(ports.configs, "domains", None)
+    if callable(reader):
+        listed = reader(tenant_id)
+    else:
+        listed = FileConfigRepository().domains(tenant_id)
+    return TenantDomains(tenant_id=tenant_id, domains=tuple(listed))
+
+
+def _optional_text(item: Mapping[str, Any], name: str) -> str | None:
+    if name not in item:
+        return None
+    value = text(item[name]).strip()
+    return value or None
 
 
 def _record_reading(

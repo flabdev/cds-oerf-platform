@@ -1,6 +1,8 @@
 # OERF interface contract
 
-**FROZEN v1.65** — authored 2026-10-18 by OERF-304 (Ananda).
+**FROZEN v1.66** — authored 2026-10-18 by OERF-304 (Ananda).
+
+- v1.66 (2026-11-29, ADR-044 §4) A tenant's `PK=TENANT#{tid}` / `SK=META` `domains` list is the authoritative subscription. `DEVICE#{id}` / `META` also stores `domain`, `subject_type`, and `subject_id` beside `tenant_id`, `shipment_id`, and `asset_id`. Cold-chain seed rows use `subject_type` `shipment` and the shipment id as `subject_id`. Ingest resolves one domain from the device's `domain` when it is set, otherwise from a tenant subscribed to exactly one domain, and rejects a domain the tenant does not subscribe to. An event that cannot be resolved is ignored (`unresolvable_domain`) and opens no incident. The resolved domain is the one `get_config` pins into `config_snapshot`, the `domain` attribute on incident `SK=META`, and `workflow.domain` on the playbook execution input. `EngageDriverDiagnosis` and `EngageFacilityAccept` pass that value into the nested `oerf-engage-party` input as `domain`.
 
 - v1.65 (2026-11-23, ADR-043) Interpret asks up to two proposers for a `critical_field` free-text reply, in order: Jev when `JEV_API_KEY_PARAM` is set (the `/oerf[/dev]/jev/api-key` SecureString; context `jev:enabled`), then AgentCore when `AGENTCORE_ENABLED` is `true`. Each proposal goes through the same `validate_proposal`, floor, and routing. A proposer that raises, or whose confidence is missing or below the tenant floor, hands over to the next; a confident proposal stops there even when it clarifies, and with no usable floor no second proposer is asked. When every proposer fails the reply clarifies. The response carries `source` (`jev` or `llm`) for the proposer whose proposal decided it; Interpret sets it, the proposer cannot, and keyword answers and clarifications without a proposal have none. Jev (`oerf/platform/cadence/jev_classifier.py`, pinned `JEV_MODEL`, default `jev-1.14.0`) receives only the reply text and the question. A fault code is proposed only when exactly one pattern candidate is in the tenant catalog; `setpoint_temp_c` is not proposed. Budget: after a Jev try AgentCore gets one attempt instead of `AGENTCORE_MAX_ATTEMPTS`. Worst case is the tenant read (3 s) + the key read (3 s, first call per container) + Jev (`JEV_TIMEOUT_SECONDS`, 3, at most 5) + one AgentCore attempt (1 + 10 s) = 20 s, at most 22 s, under the unchanged 30-second Interpret timeout. Assess now requires approval only when the recommended option's action (`facility` → `divert`, `continue`) is in `approval.required_for` and the pre-approved limits do not cover it: an approved facility whose `emergency_fee_usd` is known and at most `max_spend` (USD). GatherContext copies `emergency_fee_usd` onto the facility candidate when the row has it. **Until the approver request is built, a divert over the pre-approved limits escalates:** `Approval` has no verdict to read, raises `MissingStepInput`, and the run goes to `RecordFailure` and `Escalate`.
 
@@ -178,7 +180,7 @@ Publish result, as produced by [oerf/platform/tenancy/publisher.py](../oerf/plat
 }
 ```
 
-ADR-013: incident open stores `config_version` and `config_snapshot` on the incident. Later publishes apply only to new incidents. Tenant keys: `PK=TENANT#{tid}`, `SK=CONFIG#{domain}#v{n}` and `SK=CONFIG#{domain}#ACTIVE`.
+ADR-013: incident open stores `config_version` and `config_snapshot` on the incident. Later publishes apply only to new incidents. Tenant keys: `PK=TENANT#{tid}`, `SK=CONFIG#{domain}#v{n}` and `SK=CONFIG#{domain}#ACTIVE`. `PK=TENANT#{tid}` / `SK=META` carries `domains`, the list of domain ids the tenant subscribes to (ADR-044 §4). The list is authoritative. An empty list is not a cold-chain default.
 
 ### 3.2 Dashboard actions
 
@@ -270,7 +272,7 @@ The simulator keeps `tenant_id` and `shipment_id` on `Detail` (OERF-118). Bus na
 }
 ```
 
-Ingest loads `PK=DEVICE#{device_id}`, `SK=META` on the routing table. That item's tenant and shipment are the ones used to open or update the incident. The event is dropped when `Detail.tenant_id` is present and differs from the registry tenant. An unknown device is dropped. OERF-116 writes the row through `register_device` with `tenant_id`, `shipment_id`, and `asset_id`. Demo rows come from `sim/seed/*/shipments.json` (`device`, `truck`). Ingest only reads the row. The EventBridge rule matches source and detail-type only. Thresholds stay in tenant config.
+Ingest loads `PK=DEVICE#{device_id}`, `SK=META` on the routing table. That item's tenant and shipment are the ones used to open or update the incident. The row also carries `domain`, `subject_type`, and `subject_id` (ADR-044 §4). `tenant_id`, `shipment_id`, and `asset_id` stay. For cold chain, `subject_type` is `shipment` and `subject_id` is the shipment id. Ingest uses the device's `domain` when it is set. Otherwise a tenant whose `META.domains` has exactly one id uses that id. A domain the tenant does not subscribe to, a device registered to another tenant, or several subscriptions with no device domain is `unresolvable_domain`: the event is ignored and no incident is opened. The event is also dropped when `Detail.tenant_id` is present and differs from the registry tenant. An unknown device is dropped. OERF-116 writes the row through `register_device`. Demo rows come from `sim/seed/*/shipments.json` (`device`, `truck`) and the tenant's `domains` list. Ingest only reads the row. The EventBridge rule matches source and detail-type only. Thresholds stay in tenant config.
 
 ### 4.2 Lifecycle
 
@@ -426,7 +428,7 @@ Correlation keys, agreed by the LLD and [oerf/platform/storage/dynamo.py](../oer
 
 Owner: OERF-112 for the repository (Mudita). Data-stack owner for indexes. Authoritative incident key, from the LLD and `incident_pk()`:
 
-`PK=TENANT#{tid}#INC#{iid}`, `SK=META`. Create writes `product_profile_id`, the profile ingest resolved from the shipment row. Timeline rows: `SK=EVT#{iso-timestamp}#{seq}`. Temperature rows, written by `IncidentStore.record_reading` only while `OPEN_INCIDENT` is present and the incident is not terminal: `SK=READ#{ts}#{seq}#{sha256}`. `ts` is `YYYY-MM-DDTHH:MM:SSZ`. `seq` is twelve digits. `sha256` is the hex SHA-256 of `event_id`. Stored attributes are `pk`, `sk`, `tenant_id`, `ts`, `temperature_c`, and `expires_at` (epoch seconds of `ts` plus 90 days). `device_id`, coordinates, `shipment_id`, and `event_id` are not attributes. A second put of the same key does not replace the row.
+`PK=TENANT#{tid}#INC#{iid}`, `SK=META`. Create writes `domain`, the domain ingest resolved for this incident (ADR-044 §4), and `product_profile_id`, the profile ingest resolved from the shipment row. The `config_snapshot` is the configuration resolved for that same domain. Timeline rows: `SK=EVT#{iso-timestamp}#{seq}`. Temperature rows, written by `IncidentStore.record_reading` only while `OPEN_INCIDENT` is present and the incident is not terminal: `SK=READ#{ts}#{seq}#{sha256}`. `ts` is `YYYY-MM-DDTHH:MM:SSZ`. `seq` is twelve digits. `sha256` is the hex SHA-256 of `event_id`. Stored attributes are `pk`, `sk`, `tenant_id`, `ts`, `temperature_c`, and `expires_at` (epoch seconds of `ts` plus 90 days). `device_id`, coordinates, `shipment_id`, and `event_id` are not attributes. A second put of the same key does not replace the row.
 
 Ingest writes the authoritative key. The retired trigger route no longer writes a separate incident item.
 
@@ -434,14 +436,14 @@ Lock item (ADR-016): `PK=TENANT#{tid}#SHIP#{sid}`, `SK=OPEN_INCIDENT`, condition
 
 | # | Pattern | Table | Key |
 | --- | --- | --- | --- |
-| 1 | Tenant profile | tenant | `PK=TENANT#{tid}`, `SK=META` |
+| 1 | Tenant profile, including `domains` | tenant | `PK=TENANT#{tid}`, `SK=META` |
 | 2 | Active domain config | tenant | `SK=CONFIG#{d}#ACTIVE`, then `SK=CONFIG#{d}#v{n}` |
 | 3 | Config versions | tenant | `SK` begins_with `CONFIG#{d}#v` |
 | 4 | Cadence, comms profile, calendar | tenant | `SK=CADENCE#{p}#v{n}`, `COMMS#{p}#v{n}`, `CALENDAR#{id}` |
 | 5 | Contacts, facilities, fault codes | tenant | `SK` begins_with `CONTACT#`, `FACILITY#`, `FAULTCODE#` |
 | 6 | Shipment | tenant | `SK=SHIPMENT#{id}` |
 | 7 | Config audit | tenant | `SK` begins_with `AUDIT#` |
-| 8 | Device → tenant, asset, shipment | routing | `PK=DEVICE#{id}`, `SK=META` |
+| 8 | Device → tenant, asset, shipment, domain, subject | routing | `PK=DEVICE#{id}`, `SK=META` |
 | 9 | Open incident for a shipment | incident | lock item, pattern above |
 | 10 | Full incident | incident | `PK=TENANT#{tid}#INC#{iid}` |
 | 11 | Timeline in order | incident | `SK` begins_with `EVT#` |
@@ -499,7 +501,7 @@ Owner: Mudita (OERF-302) for routes and the subscribe message. Ananda (OERF-308)
 
 | Route | Contract |
 | --- | --- |
-| `GET /incidents/{id}` | Incident for the token tenant and path id. META fields: `incident_id`, `tenant_id`, `shipment_id`, `state`, `stage`, `version`, `reason`, `opened_at`, `config_version`, `config_snapshot`, `product_profile_id`. `version` is `event_seq` when `version` is absent. `range_c` and `allowance_remaining` use the profile named by `product_profile_id` in the pinned snapshot. A META row without that id uses the shipment row (`PK=TENANT#{tid}`, `SK=SHIPMENT#{sid}`, `product_profile` or `product_profile_id`). Both are null when that profile is unknown. `allowance_remaining` is also null when the readings cannot compute it. The first snapshot profile is not used. Also `driver_label` (a name, blank when it looks like a phone), `qa_review_pending` (true only while `SK=QA_REVIEW` exists; the token is not returned), `evidence` (`fault_codes`, plus `photos` when `last_analyzed_key` is set), `recommendation`, `options`, `engagement_id`, `engagement_status`, `timeline`, and `readings`. Timeline and readings are the tenant's incident partition, `EVT#` and `READ#`, paged, oldest first. `pk`, `sk`, task tokens, and raw step output stay off the wire. |
+| `GET /incidents/{id}` | Incident for the token tenant and path id. META fields: `incident_id`, `tenant_id`, `shipment_id`, `domain`, `state`, `stage`, `version`, `reason`, `opened_at`, `config_version`, `config_snapshot`, `product_profile_id`. `domain` is null when the incident was opened before it was stored. `version` is `event_seq` when `version` is absent. `range_c` and `allowance_remaining` use the profile named by `product_profile_id` in the pinned snapshot. A META row without that id uses the shipment row (`PK=TENANT#{tid}`, `SK=SHIPMENT#{sid}`, `product_profile` or `product_profile_id`). Both are null when that profile is unknown. `allowance_remaining` is also null when the readings cannot compute it. The first snapshot profile is not used. Also `driver_label` (a name, blank when it looks like a phone), `qa_review_pending` (true only while `SK=QA_REVIEW` exists; the token is not returned), `evidence` (`fault_codes`, plus `photos` when `last_analyzed_key` is set), `recommendation`, `options`, `engagement_id`, `engagement_status`, `timeline`, and `readings`. Timeline and readings are the tenant's incident partition, `EVT#` and `READ#`, paged, oldest first. `pk`, `sk`, task tokens, and raw step output stay off the wire. |
 | `GET /incidents` | List for the token tenant. Blocked on GSI1 (pattern 12). Each row is `incident_id`, `state`, `stage`, `version`, and `shipment_id` when META has one. |
 
 Dashboard `POST /incidents/{id}/actions` is section 3.2 on the same REST API. Ingest (`sim.reefer` / `TemperatureReading`) is the only way an incident and its execution start.
@@ -616,7 +618,7 @@ IAM column is the target. Current wildcards are called out and are not the targe
 
 Incident ids are allocated on the tenant table, `pk=TENANT#{tid}` / `sk=COUNTER#INCIDENT`, attribute `n`. `ADD` of 1 with `ReturnValues=UPDATED_NEW` yields `INC-{n:06d}`. Two tenants each start at `INC-000001`. Reset does not delete that row, tenant config, `INGEST#` dedupe rows, or `reports/{tid}/`. Reset does delete `TENANT#{tid}#OUTBOX#` rows on the routing table.
 
-The execution input's `workflow.shipment` is a copy of the tenant shipment row. When that row has `product_profile` and no `product_profile_id`, ingest sets `product_profile_id` to the profile value. `PH-2841` stores `product_profile` `PP-2-8-45`, so GatherContext receives `product_profile_id` `PP-2-8-45`. The stored row is not rewritten. The start input does not include `cancel_requested`. A missing flag is not a cancel: `CancelRequested?` and each `CancelAfter*` choice require `IsPresent` before `BooleanEquals`.
+The execution input's `workflow.domain` is the domain ingest resolved (ADR-044 §4). `EngageDriverDiagnosis` and `EngageFacilityAccept` copy it to the nested `oerf-engage-party` input as `domain`. The execution input's `workflow.shipment` is a copy of the tenant shipment row. When that row has `product_profile` and no `product_profile_id`, ingest sets `product_profile_id` to the profile value. `PH-2841` stores `product_profile` `PP-2-8-45`, so GatherContext receives `product_profile_id` `PP-2-8-45`. The stored row is not rewritten. The start input does not include `cancel_requested`. A missing flag is not a cancel: `CancelRequested?` and each `CancelAfter*` choice require `IsPresent` before `BooleanEquals`.
 
 The evidence bucket enables EventBridge notifications (not an S3 Lambda notification, to avoid a data/compute stack dependency cycle). Compute owns `EvidenceObjectCreatedRule`, matching `aws.s3` / `Object Created`, the evidence bucket, and `tenants/*/inbound/*/*/*.jpg`, `.png`, or `.webp` key patterns (five path segments); it targets `oerf-evidence-analyzer`. The analyzer derives tenant and incident only from the matching key and writes analysis/verification to the canonical incident META item. The analyzer does not write objects, so it cannot recursively trigger itself. PDFs are retained but excluded from automatic vision analysis. The existing tenant-only `tenant_key` guard remains as a compatibility check for direct invocation; object-event parsing accepts only incident-scoped inbound image keys.
 

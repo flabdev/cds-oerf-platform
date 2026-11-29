@@ -269,6 +269,7 @@ def test_nested_engagement_is_a_token_waiting_state_machine_and_runs_before_asse
 
     assert definition["StartAt"] == "ComputeNextRung"
     assert parent["Resource"] == "arn:aws:states:::states:startExecution.sync:2"
+    assert parent["Parameters"]["Input"]["domain.$"] == "$.workflow.domain"
     assert parent["Parameters"]["Input"]["role"] == "driver"
     assert parent["Parameters"]["Input"]["ask"] == "diagnose"
     assert parent["Parameters"]["Input"]["engagement_id.$"] == "$.workflow.diagnosis.engagement_id"
@@ -1553,6 +1554,7 @@ def test_facility_decline_loops_once_to_the_next_facility() -> None:
     assert engage_facility["Parameters"]["Input"] == {
         "tenant_id.$": "$.tenant_id",
         "incident_id.$": "$.incident_id",
+        "domain.$": "$.workflow.domain",
         "engagement_id.$": "$.workflow.facility_request.engagement_id",
         "role.$": "$.workflow.facility_request.role",
         "ask.$": "$.workflow.facility_request.ask",
