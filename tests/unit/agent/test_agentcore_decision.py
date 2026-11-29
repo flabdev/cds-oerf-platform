@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+import types
 from dataclasses import dataclass
 
 import pytest
@@ -157,9 +159,54 @@ def test_both_key_shapes_stay_tenant_scoped() -> None:
     assert all("TENANT#t1" in shape["pk"] for shape in shapes)
 
 
-def test_the_agent_is_absent_until_the_sdk_is_installed() -> None:
+def _hide_strands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``import strands`` fail, whether or not the SDK is installed."""
+
+    class _StrandsAbsent:
+        def find_spec(self, fullname: str, path: object = None, target: object = None) -> None:
+            if fullname == "strands" or fullname.startswith("strands."):
+                raise ModuleNotFoundError("strands is not installed")
+            return None
+
+    hidden = [name for name in sys.modules if name == "strands" or name.startswith("strands.")]
+    for name in hidden:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.setattr(sys, "meta_path", [_StrandsAbsent(), *sys.meta_path])
+
+
+def _install_fake_strands(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    """Expose a strands stand-in so ``build_agent`` can run without the SDK."""
+
+    built: dict[str, object] = {}
+
+    class _BedrockModel:
+        def __init__(self, **kwargs: object) -> None:
+            built["model_kwargs"] = kwargs
+
+    class _Agent:
+        def __init__(self, **kwargs: object) -> None:
+            built["agent_kwargs"] = kwargs
+            built["agent"] = self
+
+    strands = types.ModuleType("strands")
+    models = types.ModuleType("strands.models")
+    strands.Agent = _Agent
+    models.BedrockModel = _BedrockModel
+    monkeypatch.setitem(sys.modules, "strands", strands)
+    monkeypatch.setitem(sys.modules, "strands.models", models)
+    return built
+
+
+def test_the_agent_is_absent_until_the_sdk_is_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _hide_strands(monkeypatch)
     assert advisory.build_agent() is None
     assert advisory.note_for("ASSESSING", "EXCURSION", [], agent=None) is None
+
+
+def test_an_importable_sdk_builds_an_advisory_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    built = _install_fake_strands(monkeypatch)
+
+    assert advisory.build_agent() is built["agent"]
 
 
 def test_a_note_is_whitespace_collapsed_and_capped() -> None:
