@@ -7,6 +7,8 @@ would, and the module's own schema and policy rules decide the outcome.
 
 from __future__ import annotations
 
+import sys
+import types
 from dataclasses import dataclass
 
 import pytest
@@ -132,9 +134,54 @@ def test_an_empty_nonstring_or_oversized_reply_never_calls_the_model(reply: obje
     assert agent.prompts == []
 
 
-def test_without_an_agent_there_is_no_proposal() -> None:
+def _hide_strands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``import strands`` fail, whether or not the SDK is installed."""
+
+    class _StrandsAbsent:
+        def find_spec(self, fullname: str, path: object = None, target: object = None) -> None:
+            if fullname == "strands" or fullname.startswith("strands."):
+                raise ModuleNotFoundError("strands is not installed")
+            return None
+
+    hidden = [name for name in sys.modules if name == "strands" or name.startswith("strands.")]
+    for name in hidden:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.setattr(sys, "meta_path", [_StrandsAbsent(), *sys.meta_path])
+
+
+def _install_fake_strands(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    """Expose a strands stand-in so ``build_agent`` can run without the SDK."""
+
+    built: dict[str, object] = {}
+
+    class _BedrockModel:
+        def __init__(self, **kwargs: object) -> None:
+            built["model_kwargs"] = kwargs
+
+    class _Agent:
+        def __init__(self, **kwargs: object) -> None:
+            built["agent_kwargs"] = kwargs
+            built["agent"] = self
+
+    strands = types.ModuleType("strands")
+    models = types.ModuleType("strands.models")
+    strands.Agent = _Agent
+    models.BedrockModel = _BedrockModel
+    monkeypatch.setitem(sys.modules, "strands", strands)
+    monkeypatch.setitem(sys.modules, "strands.models", models)
+    return built
+
+
+def test_without_an_agent_there_is_no_proposal(monkeypatch: pytest.MonkeyPatch) -> None:
     assert classifier.classify_reply("running", policy=_policy(), agent=None) is None
-    assert classifier.build_agent() is None  # the SDK is absent in the unit suite
+    _hide_strands(monkeypatch)
+    assert classifier.build_agent() is None
+
+
+def test_an_importable_sdk_builds_a_classifier_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    built = _install_fake_strands(monkeypatch)
+
+    assert classifier.build_agent() is built["agent"]
 
 
 def test_the_real_sdk_metrics_object_still_yields_a_proposal() -> None:
