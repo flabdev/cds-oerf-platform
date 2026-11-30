@@ -543,6 +543,7 @@ def _detail_body(item: dict[str, Any]) -> dict[str, Any]:
         "config_version": item.get("config_version"),
         "config_snapshot": item.get("config_snapshot"),
         "product_profile_id": item.get("product_profile_id") or None,
+        "domain": item.get("domain") if isinstance(item.get("domain"), str) else None,
         "allowance_remaining": item.get("allowance_remaining"),
         "range_c": item.get("range_c"),
         "evidence": item.get("evidence")

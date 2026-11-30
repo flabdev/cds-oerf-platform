@@ -24,6 +24,7 @@ from oerf.platform.api.claims import (
     parse_cognito_groups,
     resolve_role,
 )
+from oerf.platform.api.dashboard import _detail_body
 from oerf.platform.observability.logging import get_logger, log
 
 logger = get_logger(__name__)
@@ -153,4 +154,4 @@ def _get_incident(tenant_id: str, incident_id: str) -> dict[str, Any]:
         return cors_response(404, {"error": "not_found"})
     if item is None:
         return cors_response(404, {"error": "not_found"})
-    return cors_response(200, item)
+    return cors_response(200, _detail_body(item))
