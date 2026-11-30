@@ -1,6 +1,8 @@
 # OERF interface contract
 
-**FROZEN v1.68** — authored 2026-10-18 by OERF-304 (Ananda).
+**FROZEN v1.69** — authored 2026-10-18 by OERF-304 (Ananda).
+
+- v1.69 (2026-11-30) `GET /incidents/{id}` on the REST dashboard handler returns top-level `domain` from incident META. The read layer always loaded it; the dashboard detail projection now passes it through (`null` when absent).
 
 - v1.68 (2026-11-30) `META.domains` is stored as a JSON array string, the same JSON-string shape as the other document fields on META. A native string list is also read. A bare string, an empty value, or any other shape is invalid and is not iterated. `scripts.migrate_tenant_domains` treats an empty or unparseable value as missing and a dry run lists that row.
 

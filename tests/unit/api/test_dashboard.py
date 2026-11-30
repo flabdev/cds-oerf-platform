@@ -1,9 +1,11 @@
 """Tenant isolation, SQS actions, and the T2 allowance publish flow."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
 
+from oerf.platform.api import dashboard
 from oerf.platform.api.dashboard import (
     DashboardServices,
     MemoryActionQueue,
@@ -14,7 +16,10 @@ from oerf.platform.api.dashboard import (
     dispatch,
     handler,
 )
+from oerf.platform.api.queries import DynamoIncidentQuery
+from oerf.platform.incidents.dynamo import incident_pk
 from oerf.platform.incidents.repository import IncidentRepository
+from oerf.platform.storage.dynamo import key, s
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.publisher import ConfigPublisher
 from tests.unit.support.fake_dynamo import FakeDynamoClient
@@ -43,6 +48,61 @@ def test_unauthenticated_request_is_rejected() -> None:
     response = handler({"httpMethod": "GET", "path": "/incidents"}, None)
 
     assert response["statusCode"] == 401
+
+
+def test_rest_get_incident_returns_domain_from_the_handler_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The REST integration invokes ``dashboard.handler`` and ``_detail_body``."""
+
+    client = FakeDynamoClient()
+    for incident_id, domain in (("INC-151", "cold_chain_excursion"), ("INC-152", None)):
+        item = {
+            **key(incident_pk("t1", incident_id), "META"),
+            "incident_id": s(incident_id),
+            "tenant_id": s("t1"),
+            "shipment_id": s("PH-2841"),
+            "state": s("DIAGNOSING"),
+            "opened_at": s("2026-10-20T09:00:00Z"),
+        }
+        if domain is not None:
+            item["domain"] = s(domain)
+        client.put_item(TableName="incidents", Item=item)
+    queries = DynamoIncidentQuery(client, "incidents")
+    monkeypatch.setattr(
+        dashboard,
+        "services_from_env",
+        lambda: DashboardServices(queries=queries),
+    )
+    claims = {
+        "sub": "user-1",
+        "custom:tenant_id": "t1",
+        "cognito:groups": "ops_user",
+    }
+
+    stored = handler(
+        {
+            "httpMethod": "GET",
+            "path": "/incidents/INC-151",
+            "requestContext": {"authorizer": {"claims": claims}},
+        },
+        None,
+    )
+    legacy = handler(
+        {
+            "httpMethod": "GET",
+            "path": "/incidents/INC-152",
+            "requestContext": {"authorizer": {"claims": claims}},
+        },
+        None,
+    )
+
+    assert stored["statusCode"] == 200
+    body = json.loads(stored["body"])
+    assert "domain" in body
+    assert body["domain"] == "cold_chain_excursion"
+    assert legacy["statusCode"] == 200
+    assert json.loads(legacy["body"])["domain"] is None
 
 
 def test_handler_allows_the_dashboard_origin(monkeypatch: pytest.MonkeyPatch) -> None:

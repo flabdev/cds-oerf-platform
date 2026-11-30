@@ -61,6 +61,8 @@ def test_list_and_detail_stay_in_one_tenant_and_hide_secrets() -> None:
     }
     assert listed[1]["incidents"][0]["shipment_id"] == "PH-2841"
     assert detail[1]["shipment_id"] == "PH-2841"
+    assert "domain" in detail[1]
+    assert detail[1]["domain"] is None
     assert detail[1]["config_snapshot"]["fault_code"] == "E17"
     assert "phone" not in detail[1]["config_snapshot"]
     assert "secret-token" not in encoded
