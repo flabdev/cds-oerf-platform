@@ -92,3 +92,17 @@ def test_the_tenant_table_reader_queries_only_that_tenant() -> None:
     assert calls[0]["Key"]["pk"]["S"] == "TENANT#t1"
     assert calls[1]["ExpressionAttributeValues"][":pk"]["S"] == "TENANT#t1"
     assert calls[1]["ExpressionAttributeValues"][":prefix"]["S"] == "FAULTCODE#"
+
+def test_policy_resolves_the_requested_non_cold_chain_domain() -> None:
+    tenant, config = policy.memory_readers(
+        tenants={"t1": {"tenant_id": "t1", "domains": ["food_quality"]}},
+        codes={"t1": {"E17"}},
+    )
+
+    resolved = policy.resolve_policy(
+        "t1", tenant=tenant, config=config, domain="food_quality"
+    )
+
+    assert resolved.tenant_id == "t1"
+    assert resolved.min_confidence == policy.FALLBACK_MIN_CONFIDENCE
+    assert resolved.source == "tenant_config"

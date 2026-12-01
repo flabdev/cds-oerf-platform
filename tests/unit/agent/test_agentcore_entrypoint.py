@@ -13,6 +13,7 @@ from oerf.platform.agent.agentcore import app, decision
 _ENVELOPE = {
     "tenant_id": "t1",
     "incident_id": "INC-1",
+    "domain": "cold_chain_excursion",
     "task": "diagnose",
     "inputs": {"note": "do-not-echo"},
     "trace_id": "trace-1",
@@ -23,6 +24,7 @@ _INCIDENT = {
     "sk": "META",
     "tenant_id": "t1",
     "incident_id": "INC-1",
+    "domain": "cold_chain_excursion",
     "shipment_id": "PH-2841",
     "state": "ASSESSING",
     "reason": "EXCURSION",
@@ -164,6 +166,7 @@ def test_a_code_outside_the_tenant_catalog_is_flagged_not_trusted(
 _INTERPRET = {
     "tenant_id": "t1",
     "incident_id": "INC-1",
+    "domain": "cold_chain_excursion",
     "task": "interpret",
     "inputs": {"reply_text": "the unit is running"},
     "trace_id": "trace-1",

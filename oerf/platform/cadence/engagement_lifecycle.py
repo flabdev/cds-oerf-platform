@@ -8,8 +8,6 @@ from typing import Any
 from oerf.platform.cadence.workflow import callback_pause
 from oerf.platform.tenancy.config_resolver import get_config
 
-DOMAIN = "cold_chain_excursion"
-
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     """Handle callback pauses, ladder resets, final questions, and exhaustion."""
@@ -113,7 +111,10 @@ def apply_exhaust_action(workflow: dict[str, Any]) -> dict[str, Any]:
 
 def _config(workflow: dict[str, Any]) -> Any:
     tenant_id = _required_text(workflow.get("tenant_id"), "tenant_id")
-    return get_config(tenant_id, DOMAIN)
+    domain = workflow.get("domain")
+    if not isinstance(domain, str) or not domain.strip():
+        domain = "cold_chain_excursion"
+    return get_config(tenant_id, domain)
 
 
 def _deadline(workflow: dict[str, Any]) -> datetime:

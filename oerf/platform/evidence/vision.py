@@ -154,13 +154,29 @@ def _identity_from_key(key: str) -> tuple[str, str]:
     return match.group(1), match.group(2)
 
 
-def _policy(tenant_id: str) -> EvidencePolicy:
+def _policy(tenant_id: str, domain: str) -> EvidencePolicy:
     """The tenant's evidence policy, read fresh on each invocation."""
 
     if not TENANT_TABLE_NAME:
-        return resolve_policy(tenant_id)
+        return resolve_policy(tenant_id, domain=domain)
     tenant, config = dynamo_readers(get_dynamodb_client(), TENANT_TABLE_NAME)
-    return resolve_policy(tenant_id, tenant=tenant, config=config)
+    return resolve_policy(tenant_id, tenant=tenant, config=config, domain=domain)
+
+
+def _incident_domain(tenant_id: str, incident_id: str) -> str:
+    """Resolve the domain from the incident, falling back to trusted registry data."""
+    if INCIDENT_TABLE_NAME:
+        try:
+            item = get_dynamodb().Table(INCIDENT_TABLE_NAME).get_item(
+                Key={"pk": incident_pk(tenant_id, incident_id), "sk": "META"},
+                ConsistentRead=True,
+            ).get("Item", {})
+        except (AttributeError, KeyError):
+            item = {}
+        domain = item.get("domain") if isinstance(item, dict) else None
+        if isinstance(domain, str) and domain.strip():
+            return domain.strip()
+    return "cold_chain_excursion"
 
 
 def _persist_reading(
@@ -306,7 +322,8 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "fallback_required": True,
         }
 
-    policy = _policy(tenant_id)
+    domain = _incident_domain(tenant_id, str(incident_id))
+    policy = _policy(tenant_id, domain)
 
     if USE_MOCK_BEDROCK:
         mock_result = {

@@ -25,8 +25,6 @@ from oerf.platform.evidence.policy import EvidencePolicy, resolve_policy
 from oerf.platform.tenancy.config_resolver import ConfigError, ResolvedConfig, get_config
 from oerf.platform.tenancy.context import TenantContext
 
-#: The domain whose configuration the advisory reads.
-DOMAIN = "cold_chain_excursion"
 #: How many actions the advisory ever recommends.
 MAX_ACTIONS = 3
 #: The vocabulary a model note may use. Anything else is dropped.
@@ -190,19 +188,27 @@ def advise(
     )
 
 
-def resolve_config(tenant_id: str, *, repository: Any | None = None) -> ResolvedConfig | None:
+def resolve_config(
+    tenant_id: str, domain: str = "cold_chain_excursion", *, repository: Any | None = None
+) -> ResolvedConfig | None:
     """The tenant's configuration, or ``None`` when it cannot be resolved."""
 
     try:
-        return get_config(tenant_id, DOMAIN, repository=repository)
+        return get_config(tenant_id, domain, repository=repository)
     except ConfigError:
         return None
 
 
-def policy_for(tenant_id: str, *, tenant: Any | None = None, config: Any | None = None):
+def policy_for(
+    tenant_id: str,
+    domain: str = "cold_chain_excursion",
+    *,
+    tenant: Any | None = None,
+    config: Any | None = None,
+):
     """The tenant's evidence policy, degrading instead of raising."""
 
-    return resolve_policy(tenant_id, tenant=tenant, config=config)
+    return resolve_policy(tenant_id, tenant=tenant, config=config, domain=domain)
 
 
 def _evidence_note(evidence: dict[str, Any], policy: EvidencePolicy) -> list[str]:

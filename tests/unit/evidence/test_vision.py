@@ -333,7 +333,9 @@ def test_the_tenant_floor_and_catalog_govern_the_verdict(
     monkeypatch.setattr(
         vision,
         "_policy",
-        lambda tenant_id: policy.resolve_policy(tenant_id, tenant=tenant, config=config),
+        lambda tenant_id, domain="cold_chain_excursion": policy.resolve_policy(
+            tenant_id, tenant=tenant, config=config, domain=domain
+        ),
     )
 
     result = vision.handler(_EVENT, None)
