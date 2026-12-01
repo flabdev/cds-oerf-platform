@@ -17,23 +17,14 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
+from oerf.platform.tenancy.config_errors import (
+    ConfigError,
+    ConfigInvalid,
+    DomainNotFound,
+    TenantNotFound,
+)
 from oerf.platform.tenancy.context import TenantContext
-
-
-class ConfigError(Exception):
-    """Base error for configuration resolution."""
-
-
-class TenantNotFound(ConfigError):
-    """The requested tenant has no seed or stored record."""
-
-
-class DomainNotFound(ConfigError):
-    """The domain is unknown, or the tenant is not subscribed to it."""
-
-
-class ConfigInvalid(ConfigError):
-    """The merged configuration does not match the domain schema."""
+from oerf.platform.tenancy.schema_registry import DomainSchemaRegistry
 
 
 class ProductProfile(BaseModel):
@@ -212,6 +203,7 @@ class FileConfigRepository:
         else:
             self.domains_dir = root / "domains"
             self.seed_dir = root / "sim" / "seed"
+        self.schema_registry = DomainSchemaRegistry(self.domains_dir)
 
     def list_tenant_ids(self) -> set[str]:
         if not self.seed_dir.is_dir():
@@ -241,10 +233,7 @@ class FileConfigRepository:
         return _read_object(path, kind="defaults")
 
     def read_schema(self, domain: str) -> dict[str, Any]:
-        path = self.domains_dir / domain / "schema.json"
-        if not path.is_file():
-            raise ConfigInvalid(f"domain {domain!r} has no schema")
-        return _read_object(path, kind="schema")
+        return self.schema_registry.schema_for(domain)
 
     def read_tenant_config(self, tenant_id: str, domain: str) -> dict[str, Any]:
         path = self.seed_dir / tenant_id / "domains" / f"{domain}.json"
