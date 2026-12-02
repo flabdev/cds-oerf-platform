@@ -227,12 +227,24 @@ class DynamoDebounce:
         sequence = item.get("first_seq", {}).get("N")
         if temperature is None or sequence is None:
             return None
-        return {
+        result = {
             "event_id": event_id,
             "timestamp": timestamp,
             "temperature_c": float(temperature),
             "sequence": int(sequence),
         }
+        if "first_metric" in item:
+            result["measurement"] = {
+                "metric": text(item["first_metric"]),
+                "value": float(item["first_value"]["N"]),
+                "unit": text(item["first_unit"]),
+                "time": text(item["first_time"]),
+                "location": {
+                    name: float(attribute["N"])
+                    for name, attribute in item.get("first_location", {}).get("M", {}).items()
+                },
+            }
+        return result
 
     def clear(self, *, tenant_id: str, shipment_id: str, device_id: str) -> None:
         context = TenantContext(tenant_id=tenant_id)
@@ -257,12 +269,29 @@ def _reading_attributes(reading: dict[str, Any] | None) -> dict[str, Any]:
         return {}
     if not isinstance(sequence, int) or isinstance(sequence, bool):
         return {}
-    return {
+    measurement = reading.get("measurement")
+    attributes = {
         "first_event_id": s(event_id),
         "first_ts": s(timestamp),
         "first_temperature_c": {"N": str(temperature)},
         "first_seq": n(sequence),
     }
+    if isinstance(measurement, dict):
+        attributes.update(
+            {
+                "first_metric": s(str(measurement["metric"])),
+                "first_value": {"N": str(measurement["value"])},
+                "first_unit": s(str(measurement["unit"])),
+                "first_time": s(str(measurement["time"])),
+                "first_location": {
+                    "M": {
+                        name: {"N": str(value)}
+                        for name, value in (measurement.get("location") or {}).items()
+                    }
+                },
+            }
+        )
+    return attributes
 
 
 def _identity(tenant_id: str, shipment_id: str, device_id: str) -> tuple[str, str]:

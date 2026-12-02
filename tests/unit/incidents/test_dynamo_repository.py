@@ -17,6 +17,7 @@ from oerf.platform.incidents.repository import (
     IncidentStore,
     StaleIncidentUpdate,
 )
+from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE
 from tests.unit.support.fake_dynamo import FakeDynamoClient
 
 
@@ -138,9 +139,16 @@ def test_record_reading_writes_an_idempotent_read_row_for_open_incident() -> Non
     suffix = hashlib.sha256(b"event-1").hexdigest()
     sk = f"READ#{stamp}#000000000007#{suffix}"
 
-    assert store.record_reading("t1", "PH-2841", **_reading()) is True
+    measurement = COLD_CHAIN_TEMPERATURE.normalize(
+        {"temperature_c": 8.4, "ts": "2026-10-20T10:16:00Z", "lat": 17.4, "lon": 78.3}
+    )
+    assert store.record_reading(
+        "t1", "PH-2841", **_reading(), measurement=measurement
+    ) is True
+    assert memory.record_reading(
+        "t1", "PH-2841", **_reading(), measurement=measurement
+    ) is True
     assert store.record_reading("t1", "PH-2841", **_reading()) is False
-    assert memory.record_reading("t1", "PH-2841", **_reading()) is True
     assert memory.record_reading("t1", "PH-2841", **_reading()) is False
 
     rows = client.query(
@@ -149,12 +157,23 @@ def test_record_reading_writes_an_idempotent_read_row_for_open_incident() -> Non
         ExpressionAttributeValues={":pk": {"S": incident.pk}, ":prefix": {"S": "READ#"}},
     )["Items"]
     assert len(rows) == 1
-    assert set(rows[0]) == {"pk", "sk", "tenant_id", "ts", "temperature_c", "expires_at"}
+    assert set(rows[0]) == {
+        "pk", "sk", "tenant_id", "ts", "temperature_c", "expires_at",
+        "metric", "value", "unit", "location", "time",
+    }
     assert rows[0]["pk"]["S"] == incident.pk
     assert rows[0]["sk"]["S"] == sk
     assert rows[0]["tenant_id"]["S"] == "t1"
     assert rows[0]["ts"]["S"] == stamp
     assert rows[0]["temperature_c"]["N"] == "8.4"
+    assert rows[0]["metric"]["S"] == "temperature_c"
+    assert rows[0]["value"]["N"] == "8.4"
+    assert rows[0]["unit"]["S"] == "Cel"
+    assert rows[0]["time"]["S"] == stamp
+    assert rows[0]["location"]["M"] == {
+        "latitude": {"N": "17.4"},
+        "longitude": {"N": "78.3"},
+    }
     assert rows[0]["expires_at"]["N"] == str(expires_at)
     remembered_rows = memory.readings("t1", remembered.incident_id)
     assert remembered_rows == [
@@ -164,6 +183,11 @@ def test_record_reading_writes_an_idempotent_read_row_for_open_incident() -> Non
             "tenant_id": "t1",
             "ts": stamp,
             "temperature_c": 8.4,
+            "metric": "temperature_c",
+            "value": 8.4,
+            "unit": "Cel",
+            "location": {"latitude": 17.4, "longitude": 78.3},
+            "time": stamp,
             "expires_at": expires_at,
         }
     ]
@@ -173,6 +197,11 @@ def test_record_reading_writes_an_idempotent_read_row_for_open_incident() -> Non
             "ts": stamp,
             "temperature_c": 8.4,
             "sk": sk,
+            "metric": "temperature_c",
+            "value": 8.4,
+            "unit": "Cel",
+            "time": stamp,
+            "location": {"latitude": 17.4, "longitude": 78.3},
         }
     ]
 

@@ -43,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from oerf.platform.incidents.debounce import DebounceStore, observe
 from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.incidents.repository import IncidentStore
+from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE, signal_for_event
 from oerf.platform.observability.logging import emit_count, get_logger, log
 from oerf.platform.rules.trigger import TemperatureEvent, breach_reason, evaluate_trigger
 from oerf.platform.storage.dynamo import is_conditional_failure, iso_z, key, n, text
@@ -63,8 +64,8 @@ from oerf.platform.tenancy.registry import (
 logger = get_logger(__name__)
 logger.setLevel(logging.INFO)
 
-SOURCE = "sim.reefer"
-DETAIL_TYPE = "TemperatureReading"
+SOURCE = COLD_CHAIN_TEMPERATURE.source
+DETAIL_TYPE = COLD_CHAIN_TEMPERATURE.detail_type
 EVENT_RETENTION_SECONDS = 7 * 24 * 60 * 60
 _EXECUTION_NAME = re.compile(r"[^A-Za-z0-9_-]")
 _EXECUTION_NAME_LIMIT = 80
@@ -258,11 +259,13 @@ def handler(
     """Process one EventBridge reading; malformed/unknown input is safely ignored."""
     del context
     event_id = _event_identity(event)
-    if event.get("source") != SOURCE or event.get("detail-type") != DETAIL_TYPE:
+    signal = signal_for_event(event.get("source"), event.get("detail-type"))
+    if signal is None or signal != COLD_CHAIN_TEMPERATURE:
         return {"status": "ignored", "reason": "unsupported_event"}
     try:
         reading = Reading.model_validate(event.get("detail"))
-    except (ValidationError, TypeError):
+        measurement = signal.normalize(event.get("detail"))
+    except (ValidationError, TypeError, ValueError):
         log(
             logger,
             logging.INFO,
@@ -318,6 +321,7 @@ def handler(
             "timestamp": iso_z(reading.ts),
             "temperature_c": reading.temperature_c,
             "sequence": reading.seq,
+            "measurement": measurement.model_dump(mode="json"),
         }
         streak = observe(
             ports.debounce,
@@ -334,7 +338,7 @@ def handler(
             consecutive_breaches=max(1, streak),
         )
         if not decision.triggered:
-            _record_reading(ports, tenant_id, shipment_id, reading, event_id)
+            _record_reading(ports, tenant_id, shipment_id, reading, event_id, measurement)
             return {
                 "status": "accepted",
                 "reason": "debouncing" if streak else "within_range",
@@ -364,8 +368,12 @@ def handler(
                 timestamp=str(first["timestamp"]),
                 temperature_c=float(first["temperature_c"]),
                 sequence=int(first["sequence"]),
+                measurement=first.get("measurement")
+                or COLD_CHAIN_TEMPERATURE.normalize(
+                    {"temperature_c": first["temperature_c"], "ts": first["timestamp"]}
+                ),
             )
-        _record_reading(ports, tenant_id, shipment_id, reading, event_id)
+        _record_reading(ports, tenant_id, shipment_id, reading, event_id, measurement)
         execution_name = _execution_name(tenant_id, incident.incident_id)
         if ports.incidents.get(tenant_id, incident.incident_id).state != "OPEN":
             return {
@@ -521,8 +529,9 @@ def _record_reading(
     shipment_id: str,
     reading: Reading,
     event_id: str,
+    measurement: Any,
 ) -> None:
-    """Store the reading on the open incident. ``record_reading`` is the only writer."""
+    """Store a generic measurement on the open incident; keep legacy cold-chain fields."""
 
     ports.incidents.record_reading(
         tenant_id,
@@ -531,6 +540,7 @@ def _record_reading(
         timestamp=iso_z(reading.ts),
         temperature_c=reading.temperature_c,
         sequence=reading.seq,
+        measurement=measurement,
     )
 
 

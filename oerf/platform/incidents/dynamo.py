@@ -22,6 +22,7 @@ from oerf.platform.incidents.repository import (
     ensure_transition,
     reading_item,
 )
+from oerf.platform.ingest.signals import GenericMeasurement
 from oerf.platform.storage.dynamo import (
     Item,
     incident_pk,
@@ -246,6 +247,7 @@ class DynamoIncidentStore:
                 "ts": text(item["ts"]),
                 "temperature_c": float(item["temperature_c"]["N"]),
                 "sk": text(item["sk"]),
+                **_measurement_fields(item),
             }
             for item in response.get("Items", [])
         ]
@@ -259,6 +261,7 @@ class DynamoIncidentStore:
         timestamp: str,
         temperature_c: float,
         sequence: int,
+        measurement: GenericMeasurement | dict[str, Any] | None = None,
     ) -> bool:
         context = TenantContext(tenant_id=tenant_id)
         shipment = required_text(shipment_id, "shipment_id")
@@ -276,6 +279,7 @@ class DynamoIncidentStore:
             timestamp=timestamp,
             temperature_c=temperature_c,
             sequence=sequence,
+            measurement=measurement,
         )
         row: Item = {
             **key(plain["pk"], plain["sk"]),
@@ -284,6 +288,23 @@ class DynamoIncidentStore:
             "temperature_c": {"N": _plain_temperature(plain["temperature_c"])},
             "expires_at": n(plain["expires_at"]),
         }
+        if "metric" in plain:
+            row.update(
+                {
+                    "metric": s(str(plain["metric"])),
+                    "value": {"N": _plain_temperature(float(plain["value"]))},
+                    "unit": s(str(plain["unit"])),
+                    "time": s(str(plain["time"])),
+                }
+            )
+            location = plain.get("location")
+            if isinstance(location, dict):
+                row["location"] = {
+                    "M": {
+                        name: {"N": _plain_temperature(float(value))}
+                        for name, value in location.items()
+                    }
+                }
         try:
             self._client.put_item(
                 TableName=self._table,
@@ -527,6 +548,27 @@ def _optional_text(item: Item, name: str) -> str | None:
         return None
     value = text(item[name]).strip()
     return value or None
+
+
+def _measurement_fields(item: Item) -> dict[str, Any]:
+    """Decode optional normalized measurement attributes from a DynamoDB row."""
+    if "metric" not in item:
+        return {}
+    fields: dict[str, Any] = {
+        "metric": text(item["metric"]),
+        "value": float(item["value"]["N"]),
+        "unit": text(item["unit"]),
+        "time": text(item["time"]),
+    }
+    location = item.get("location", {}).get("M")
+    if isinstance(location, dict):
+        fields["location"] = {
+            name: float(attribute["N"]) for name, attribute in location.items()
+        }
+    else:
+        fields["location"] = None
+    return fields
+
 
 
 def _optional_number(item: Item, name: str) -> int | None:
