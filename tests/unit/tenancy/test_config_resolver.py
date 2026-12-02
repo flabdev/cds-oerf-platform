@@ -33,6 +33,9 @@ def test_t1_cold_chain_config_resolves_product_profiles() -> None:
     assert config.assessment.unload_min == 4
     assert config.trigger.condition == "above_upper"
     assert config.trigger.debounce_readings == 2
+    assert config.communication_profile.tone == "direct"
+    assert config.communication_profile.locale == "en"
+    assert config.communication_profile.branding == "Acme Pharma Logistics"
 
 
 def test_unknown_tenant_is_rejected() -> None:
@@ -105,10 +108,14 @@ def test_subscribed_domain_without_template_is_rejected(tmp_path: Path) -> None:
 def test_domain_and_seed_files_are_package_resources() -> None:
     defaults = files("domains").joinpath("cold_chain_excursion", "defaults.json")
     schema = files("domains").joinpath("cold_chain_excursion", "schema.json")
+    pack = files("domains").joinpath("cold_chain_excursion", "pack.json")
+    domain_schema = files("domains").joinpath("cold_chain_excursion", "domain_schema.json")
     tenant = files("sim").joinpath("seed", "t1", "tenant.json")
 
     assert defaults.is_file()
     assert schema.is_file()
+    assert pack.is_file()
+    assert domain_schema.is_file()
     assert tenant.is_file()
     repository = FileConfigRepository()
     assert repository.read_defaults("cold_chain_excursion")["domain"] == "cold_chain_excursion"

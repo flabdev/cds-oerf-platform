@@ -75,7 +75,11 @@ _MEMORY_DEFAULTS: dict[str, Any] = {
     "cadence": {"driver": "PT2M"},
     "callback_roles": {"driver": "ops_user"},
     "callback": {"wait": "PT5M"},
-    "communication_profile": "default",
+    "communication_profile": {
+        "tone": "direct",
+        "locale": "en",
+        "branding": "OERF",
+    },
     "calendar": "default",
     "channels": {"priority": ["whatsapp", "sms", "email"], "rcs_for_roles": ["driver"]},
     "evidence": {"min_confidence": FALLBACK_MIN_CONFIDENCE},

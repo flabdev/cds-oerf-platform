@@ -143,6 +143,63 @@ class MessagingConfig(BaseModel):
     default_language: str
 
 
+class CommunicationProfile(BaseModel):
+    """Tone, locale, and branding. Channel order and credentials stay out of this object."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    tone: str
+    locale: str
+    branding: str
+
+
+PLATFORM_KEYS = frozenset(
+    {"domain", "version", "status", "evidence", "calendar", "communication_profile"}
+)
+
+PLATFORM_SCHEMA: dict[str, Any] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": False,
+    "required": sorted(PLATFORM_KEYS),
+    "properties": {
+        "domain": {"type": "string", "minLength": 1},
+        "version": {"type": "integer", "minimum": 1},
+        "status": {"enum": ["draft", "published"]},
+        "calendar": {"type": "string", "minLength": 1},
+        "evidence": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["min_confidence"],
+            "properties": {"min_confidence": {"type": "number", "minimum": 0, "maximum": 1}},
+        },
+        "communication_profile": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["tone", "locale", "branding"],
+            "properties": {
+                "tone": {"type": "string", "minLength": 1},
+                "locale": {"type": "string", "minLength": 1},
+                "branding": {"type": "string", "minLength": 1},
+            },
+        },
+    },
+}
+
+
+class PlatformConfig(BaseModel):
+    """Platform section shared by every domain pack."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    domain: str
+    version: int
+    status: str
+    evidence: EvidenceConfig
+    calendar: str
+    communication_profile: CommunicationProfile
+
+
 class ResolvedConfig(BaseModel):
     """Effective domain configuration for one tenant."""
 
@@ -161,7 +218,7 @@ class ResolvedConfig(BaseModel):
     cadence: dict[str, str]
     callback_roles: dict[str, str]
     callback: CallbackConfig
-    communication_profile: str
+    communication_profile: CommunicationProfile
     calendar: str
     channels: ChannelConfig
     evidence: EvidenceConfig
@@ -246,6 +303,24 @@ class FileConfigRepository:
             raise ConfigInvalid(f"domain {domain!r} has no schema")
         return _read_object(path, kind="schema")
 
+    def read_pack(self, domain: str) -> dict[str, Any]:
+        path = self.domains_dir / domain / "pack.json"
+        if not path.is_file():
+            raise ConfigInvalid(f"domain {domain!r} has no pack.json")
+        pack = _read_object(path, kind="pack")
+        if pack.get("id") != domain:
+            raise ConfigInvalid(f"pack {domain!r} id does not match its directory")
+        if not isinstance(pack.get("domain_schema"), str) or not pack["domain_schema"]:
+            raise ConfigInvalid(f"pack {domain!r} is missing domain_schema")
+        return pack
+
+    def read_domain_schema(self, domain: str) -> dict[str, Any]:
+        name = self.read_pack(domain)["domain_schema"]
+        path = _pack_file(self.domains_dir / domain, name)
+        if not path.is_file():
+            raise ConfigInvalid(f"domain {domain!r} domain schema {name!r} is missing")
+        return _read_object(path, kind="domain schema")
+
     def read_tenant_config(self, tenant_id: str, domain: str) -> dict[str, Any]:
         path = self.seed_dir / tenant_id / "domains" / f"{domain}.json"
         if not path.is_file():
@@ -265,7 +340,9 @@ def get_config(
     """Return the validated configuration for a tenant and domain.
 
     Tenant overrides replace domain defaults. Nested objects merge; lists and
-    scalars from the tenant replace the default value.
+    scalars from the tenant replace the default value. A repository that can
+    read ``pack.json`` also validates the platform section and the pack's
+    domain section separately. Cold chain still returns ``ResolvedConfig``.
     """
 
     context = TenantContext(tenant_id=tenant_id)
@@ -286,6 +363,7 @@ def get_config(
         store.read_tenant_config(context.tenant_id, domain_name),
     )
     _validate_schema(merged, store.read_schema(domain_name), domain_name)
+    _validate_pack(store, merged, domain_name)
     try:
         return ResolvedConfig.model_validate({**merged, "tenant_id": context.tenant_id})
     except ValidationError as exc:
@@ -318,6 +396,60 @@ def find_repo_root() -> Path:
     raise ConfigError("repository root not found")
 
 
+def split_config(document: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Split a merged document into the platform section and the pack section."""
+
+    platform = {key: document[key] for key in PLATFORM_KEYS if key in document}
+    section = {key: value for key, value in document.items() if key not in PLATFORM_KEYS}
+    return platform, section
+
+
+def validate_config_sections(
+    platform: Mapping[str, Any],
+    section: Mapping[str, Any],
+    *,
+    platform_schema: Mapping[str, Any],
+    domain_schema: Mapping[str, Any],
+    pack_id: str,
+) -> None:
+    """Validate the two sections with JSON Schema only.
+
+    This does not construct a cold-chain model. A pack whose section is not a
+    cold-chain document can pass here.
+    """
+
+    _validate_schema(platform, platform_schema, pack_id)
+    _validate_schema(section, domain_schema, pack_id)
+
+
+def _validate_pack(store: Any, merged: Mapping[str, Any], domain: str) -> None:
+    """Validate a pack when the repository can read one.
+
+    In-memory readers that only serve a complete document skip this step.
+    """
+
+    read_pack = getattr(store, "read_pack", None)
+    read_domain_schema = getattr(store, "read_domain_schema", None)
+    if read_pack is None or read_domain_schema is None:
+        return
+    pack = read_pack(domain)
+    pack_id = pack.get("id")
+    if not isinstance(pack_id, str) or not pack_id:
+        raise ConfigInvalid(f"pack {domain!r} is missing id")
+    platform, section = split_config(merged)
+    validate_config_sections(
+        platform,
+        section,
+        platform_schema=PLATFORM_SCHEMA,
+        domain_schema=read_domain_schema(domain),
+        pack_id=pack_id,
+    )
+    try:
+        PlatformConfig.model_validate(platform)
+    except ValidationError as exc:
+        raise ConfigInvalid(str(exc)) from exc
+
+
 def _validate_schema(document: Mapping[str, Any], schema: Mapping[str, Any], domain: str) -> None:
     try:
         validator = Draft202012Validator(schema)
@@ -336,6 +468,16 @@ def _read_json(path: Path) -> Any:
         raise ConfigInvalid(f"missing configuration file {path}") from exc
     except json.JSONDecodeError as exc:
         raise ConfigInvalid(f"configuration file {path} is not valid JSON") from exc
+
+
+def _pack_file(root: Path, name: str) -> Path:
+    relative = Path(name)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ConfigInvalid("domain schema path must stay inside the pack")
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise ConfigInvalid("domain schema path must stay inside the pack")
+    return path
 
 
 def _read_object(path: Path, *, kind: str) -> dict[str, Any]:

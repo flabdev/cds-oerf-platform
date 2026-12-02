@@ -75,6 +75,12 @@ class DynamoConfigRepository:
     def read_schema(self, domain: str) -> dict[str, Any]:
         return self._files.read_schema(domain)
 
+    def read_pack(self, domain: str) -> dict[str, Any]:
+        return self._files.read_pack(domain)
+
+    def read_domain_schema(self, domain: str) -> dict[str, Any]:
+        return self._files.read_domain_schema(domain)
+
     def read_tenant_config(self, tenant_id: str, domain: str) -> dict[str, Any]:
         context = TenantContext(tenant_id=tenant_id)
         domain_name = required_text(domain, "domain")
