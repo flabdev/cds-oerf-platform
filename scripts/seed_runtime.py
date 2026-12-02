@@ -36,7 +36,6 @@ from collections.abc import Collection
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from oerf.platform.agent.context import DOMAIN
 from oerf.platform.channels.address import (
     demo_number_name,
     demo_numbers_prefix,
@@ -547,14 +546,14 @@ def _publish_config(
     if not isinstance(document, dict):
         return 0
     repository = DynamoConfigRepository(client, table_name)
-    stored = repository.read_tenant_config(tenant_id, DOMAIN)
+    stored = repository.read_tenant_config(tenant_id, "cold_chain_excursion")
     if _config_matches(stored, document):
         return 0
     if apply:
         draft = {name: value for name, value in document.items() if name not in _DRAFT_SKIP}
         publisher = ConfigPublisher(repository)
-        publisher.save_draft(tenant_id, DOMAIN, draft)
-        publisher.publish(tenant_id, DOMAIN, published_by="seed_runtime")
+        publisher.save_draft(tenant_id, "cold_chain_excursion", draft)
+        publisher.publish(tenant_id, "cold_chain_excursion", published_by="seed_runtime")
     return 1
 
 

@@ -101,8 +101,11 @@ def _interpret(event: dict[str, object]) -> dict[str, object]:
     if not isinstance(reply_text, str) or not reply_text.strip():
         return dict(_PLACEHOLDER)
     tenant_id = str(event.get("tenant_id", ""))
+    domain = event.get("domain")
+    if not isinstance(domain, str) or not domain.strip():
+        return dict(_PLACEHOLDER)
     try:
-        policy = _interpret_policy(tenant_id)
+        policy = _interpret_policy(tenant_id, domain.strip())
         agent = classifier.build_agent()
         proposal = classifier.classify_reply(reply_text, policy=policy, agent=agent)
     except Exception:  # noqa: BLE001 - a classifier failure is the fallback
@@ -121,7 +124,7 @@ def _interpret(event: dict[str, object]) -> dict[str, object]:
     return {"status": "proposal", "fallback": False, "proposal": proposal}
 
 
-def _interpret_policy(tenant_id: str) -> Any:
+def _interpret_policy(tenant_id: str, domain: str) -> Any:
     """The tenant's evidence policy, so only a catalog-known code survives.
 
     Any read or resolution failure degrades to a policy with an empty catalog:
@@ -140,7 +143,7 @@ def _interpret_policy(tenant_id: str) -> Any:
         return EvidencePolicy(tenant_id=tenant_id, min_confidence=FALLBACK_MIN_CONFIDENCE)
     try:
         tenant_reader, config_reader = dynamo_readers(client, tenant_table)
-        return policy_for(tenant_id, tenant=tenant_reader, config=config_reader)
+        return policy_for(tenant_id, domain, tenant=tenant_reader, config=config_reader)
     except Exception:  # noqa: BLE001 - an unreadable catalog is an empty catalog
         log(
             logger,
@@ -178,8 +181,13 @@ def _advisory(envelope: dict[str, str]) -> dict[str, object]:
     tenant_reader, config_reader = (
         dynamo_readers(client, tenant_table) if readable else (None, None)
     )
-    policy = policy_for(envelope["tenant_id"], tenant=tenant_reader, config=config_reader)
-    config = resolve_config(envelope["tenant_id"], repository=config_reader)
+    domain = stored.get("domain")
+    if not isinstance(domain, str) or not domain.strip():
+        raise ValueError("stored incident has no domain")
+    policy = policy_for(
+        envelope["tenant_id"], domain, tenant=tenant_reader, config=config_reader
+    )
+    config = resolve_config(envelope["tenant_id"], domain, repository=config_reader)
 
     note = _model_note(stored, policy)
     advisory = advise(incident=stored, policy=policy, config=config, model_note=note)

@@ -26,7 +26,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from oerf.platform.agent.context import DOMAIN
 from oerf.platform.channels.devices import register_device, registration_fields
 from oerf.platform.storage.dynamo import device_pk, key
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
@@ -363,13 +362,15 @@ def _reseed_config(clients: ResetClients, tenant_id: str, *, apply: bool) -> int
     if not isinstance(seed, dict):
         return 0
     repository = DynamoConfigRepository(clients.dynamodb, clients.tenant_table)
-    if _allowance(repository.read_tenant_config(tenant_id, DOMAIN)) == _allowance(seed):
+    if _allowance(
+        repository.read_tenant_config(tenant_id, "cold_chain_excursion")
+    ) == _allowance(seed):
         return 0
     if apply:
         draft = {name: value for name, value in seed.items() if name not in _DRAFT_SKIP}
         publisher = ConfigPublisher(repository)
-        publisher.save_draft(tenant_id, DOMAIN, draft)
-        publisher.publish(tenant_id, DOMAIN, published_by="demo_reset")
+        publisher.save_draft(tenant_id, "cold_chain_excursion", draft)
+        publisher.publish(tenant_id, "cold_chain_excursion", published_by="demo_reset")
     return 1
 
 

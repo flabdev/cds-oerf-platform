@@ -37,8 +37,6 @@ from oerf.platform.tenancy.config_resolver import (
 from oerf.platform.tenancy.context import TenantContext
 from oerf.platform.tenancy.facilities import FacilityCatalog
 
-DOMAIN = "cold_chain_excursion"
-
 #: ``current_stage`` per step. A stage that is not an incident state (the QA
 #: gate) is reported without a transition.
 STAGE_BY_STEP: dict[str, str] = {
@@ -277,8 +275,9 @@ def pinned_config(incident: Incident, dependencies: StepDependencies) -> PinnedC
             version = int(raw) if isinstance(raw, (int, float)) else None
         return PinnedConfig(resolved=resolved, version=version)
     try:
+        domain = incident.domain or "cold_chain_excursion"
         resolved = as_cold_chain(
-            get_config(incident.tenant_id, DOMAIN, repository=dependencies.config)
+            get_config(incident.tenant_id, domain, repository=dependencies.config)
         )
     except ConfigError as exc:
         raise ConfigPinError(

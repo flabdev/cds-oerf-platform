@@ -283,6 +283,33 @@ def test_known_keyword_does_not_invoke_classifier() -> None:
     assert result["response"]["intent"] == "unit_running"
 
 
+def test_classifier_payload_uses_the_workflow_domain(monkeypatch: pytest.MonkeyPatch) -> None:
+    from oerf.platform.cadence import interpret
+
+    monkeypatch.setenv("AGENTCORE_ENABLED", "true")
+    from oerf.platform.evidence.policy import EvidencePolicy
+
+    monkeypatch.setattr(
+        interpret,
+        "_tenant_policy",
+        lambda tenant_id: EvidencePolicy(tenant_id=tenant_id, min_confidence=0.8),
+    )
+    payloads: list[dict] = []
+
+    def classify(*_args: object) -> dict:
+        payloads.append({"domain": interpret._classifier_domain.get()})
+        return _running_proposal()
+
+    monkeypatch.setattr(interpret, "_runtime_classifier", classify)
+    event = _free_text_event()
+    event["workflow"]["domain"] = "food_quality"
+
+    result = interpret.handler(event, None)["response"]
+
+    assert result["intent"] == "unit_running"
+    assert payloads == [{"domain": "food_quality"}]
+
+
 def test_the_runtime_envelope_is_unwrapped_and_a_fallback_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -300,14 +327,20 @@ def test_the_runtime_envelope_is_unwrapped_and_a_fallback_fails_closed(
         def __init__(self, body: bytes) -> None:
             self._body = body
 
-        def invoke_agent_runtime(self, **_kwargs: object) -> dict:
+        def invoke_agent_runtime(self, **kwargs: object) -> dict:
+            import json
+
+            payload = json.loads(kwargs["payload"].decode())
+            assert payload["domain"] in {"food_quality", "cold_chain_excursion"}
             return {"response": self._body}
 
     def _with(body: dict) -> object:
         monkeypatch.setattr(
             "boto3.client", lambda _service, **_kwargs: _Client(json.dumps(body).encode())
         )
-        return interpret._runtime_classifier("t1", "INC-1", "the unit is running", None)
+        return interpret._runtime_classifier(
+            "t1", "INC-1", "the unit is running", None, domain="food_quality"
+        )
 
     proposal = _with(
         {
@@ -422,7 +455,7 @@ def test_handler_uses_the_tenant_confidence_floor(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(interpret, "_runtime_classifier", lambda *_args: _running_proposal())
 
     def configured(floor: float):
-        def policy(tenant_id: str) -> EvidencePolicy:
+        def policy(tenant_id: str, _domain: str = "cold_chain_excursion") -> EvidencePolicy:
             return EvidencePolicy(
                 tenant_id=tenant_id,
                 min_confidence=floor,
@@ -439,14 +472,17 @@ def test_handler_uses_the_tenant_confidence_floor(monkeypatch: pytest.MonkeyPatc
     loose = interpret.handler(_free_text_event(), None)["response"]
     assert loose["intent"] == "unit_running" and loose["valid"] is True
 
-    monkeypatch.setattr(interpret, "_tenant_policy", lambda _tenant: None)
+    monkeypatch.setattr(
+        interpret, "_tenant_policy",
+        lambda _tenant, _domain="cold_chain_excursion": None,
+    )
     missing = interpret.handler(_free_text_event(), None)["response"]
     assert missing["intent"] == "clarify" and missing["valid"] is False
 
     monkeypatch.setattr(
         interpret,
         "_tenant_policy",
-        lambda tenant_id: EvidencePolicy(
+        lambda tenant_id, _domain="cold_chain_excursion": EvidencePolicy(
             tenant_id=tenant_id, min_confidence=0.8, source="fallback"
         ),
     )
@@ -467,7 +503,7 @@ def test_handler_accepts_only_the_loaded_tenants_fault_codes(
         lambda *_args: _running_proposal(fields={"fault_code": "E17"}),
     )
 
-    def policy(tenant_id: str) -> EvidencePolicy:
+    def policy(tenant_id: str, _domain: str = "cold_chain_excursion") -> EvidencePolicy:
         codes = frozenset({"E17"}) if tenant_id == "t1" else frozenset()
         return EvidencePolicy(
             tenant_id=tenant_id,
@@ -488,7 +524,7 @@ def test_handler_accepts_only_the_loaded_tenants_fault_codes(
     monkeypatch.setattr(
         interpret,
         "_tenant_policy",
-        lambda tenant_id: EvidencePolicy(
+        lambda tenant_id, _domain="cold_chain_excursion": EvidencePolicy(
             tenant_id=tenant_id,
             min_confidence=0.8,
             known_fault_codes=frozenset(),
@@ -506,7 +542,10 @@ def test_handler_accepts_only_the_loaded_tenants_fault_codes(
         def knows_fault_code(self, _code: str) -> bool:
             raise RuntimeError("catalog unreadable")
 
-    monkeypatch.setattr(interpret, "_tenant_policy", lambda _tenant: _Unreadable())
+    monkeypatch.setattr(
+        interpret, "_tenant_policy",
+        lambda _tenant, _domain="cold_chain_excursion": _Unreadable(),
+    )
     unreadable = interpret.handler(_free_text_event(), None)["response"]
     assert unreadable["intent"] == "clarify" and unreadable["fields"] == {}
 
@@ -526,7 +565,7 @@ def test_a_classifier_timeout_clarifies_instead_of_failing(
     monkeypatch.setattr(
         interpret,
         "_tenant_policy",
-        lambda tenant_id: EvidencePolicy(
+        lambda tenant_id, _domain="cold_chain_excursion": EvidencePolicy(
             tenant_id=tenant_id, min_confidence=0.8, source="tenant_config"
         ),
     )
@@ -634,7 +673,7 @@ def test_handler_skips_the_tenant_table_unless_the_policy_is_critical_field(
 
     monkeypatch.setenv("AGENTCORE_ENABLED", "true")
 
-    def refuse_policy(_tenant: str) -> object:
+    def refuse_policy(_tenant: str, _domain: str = "cold_chain_excursion") -> object:
         raise AssertionError("tenant table must stay unread")
 
     def refuse_classifier(*_args: object) -> object:

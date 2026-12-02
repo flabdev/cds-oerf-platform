@@ -30,6 +30,10 @@ _AGENTCORE_MAX_ATTEMPTS = 2
 #: AgentCore (1 + 10 s) is 20 seconds, at most 22, under the 30-second Lambda.
 _JEV_TIMEOUT = 3
 _agentcore_attempt_cap: ContextVar[int | None] = ContextVar("agentcore_attempt_cap", default=None)
+_classifier_domain: ContextVar[str] = ContextVar(
+    "classifier_domain", default="cold_chain_excursion"
+)
+_policy_domain: ContextVar[str | None] = ContextVar("policy_domain", default=None)
 CATEGORIES = frozenset({"answer", "decline", "help", "concern", "call-me", "unrelated"})
 INTENTS = frozenset({"unit_running", "unit_stopped", "unknown", "decline", "call_me", "clarify"})
 _PROPOSAL_KEYS = frozenset({"category", "intent", "fields", "confidence"})
@@ -98,7 +102,20 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         and isinstance(tenant_id, str)
         and map_reply(text if isinstance(text, str) else None, policy_id) is None
     )
-    policy = _tenant_policy(tenant_id) if needs_policy else None
+    domain = workflow.get("domain")
+    domain = (
+        domain.strip()
+        if isinstance(domain, str) and domain.strip()
+        else "cold_chain_excursion"
+    )
+    if needs_policy:
+        policy_domain_token = _policy_domain.set(domain)
+        try:
+            policy = _tenant_policy(tenant_id)
+        finally:
+            _policy_domain.reset(policy_domain_token)
+    else:
+        policy = None
 
     def knows_fault_code(checked: str, code: str) -> bool:
         return _policy_knows(policy, checked, code)
@@ -128,7 +145,8 @@ def _agentcore_enabled() -> bool:
 
 
 def _agentcore_after_jev(
-    tenant_id: str, incident_id: str, reply_text: str, policy_id: str | None
+    tenant_id: str, incident_id: str, reply_text: str, policy_id: str | None,
+    *, domain: str = "cold_chain_excursion",
 ) -> object:
     """AgentCore with one attempt, so the cascade stays inside the Lambda budget."""
 
@@ -286,10 +304,19 @@ def _classify_reply(
         return _clarification()
     decided: dict[str, Any] | None = None
     for source, classify in proposers:
+        domain = workflow.get("domain")
+        effective_domain = (
+            domain.strip() if isinstance(domain, str) and domain.strip() else "cold_chain_excursion"
+        )
+        token = _classifier_domain.set(effective_domain)
+        policy_domain_token = _policy_domain.set(effective_domain)
         try:
             proposal = classify(tenant_id, incident_id, text, policy_id)
         except Exception:  # noqa: BLE001 - failures never fail the engagement
             continue
+        finally:
+            _classifier_domain.reset(token)
+            _policy_domain.reset(policy_domain_token)
         decided = validate_proposal(
             proposal,
             tenant_id=tenant_id,
@@ -440,7 +467,7 @@ def _policy_knows(policy: EvidencePolicy | None, tenant_id: str, code: str) -> b
         return False
 
 
-def _tenant_policy(tenant_id: str) -> EvidencePolicy | None:
+def _tenant_policy(tenant_id: str, domain: str | None = None) -> EvidencePolicy | None:
     """Read one tenant's evidence policy, or ``None`` when that read cannot be trusted."""
 
     table = os.environ.get("TENANT_TABLE_NAME", "").strip()
@@ -454,7 +481,10 @@ def _tenant_policy(tenant_id: str) -> EvidencePolicy | None:
         tenant_reader, config_reader = dynamo_readers(
             boto3.client("dynamodb", config=tenant_client_config()), table
         )
-        return resolve_policy(tenant_id, tenant=tenant_reader, config=config_reader)
+        return resolve_policy(
+            tenant_id, tenant=tenant_reader, config=config_reader,
+            domain=domain or _policy_domain.get() or "cold_chain_excursion",
+        )
     except Exception:  # noqa: BLE001 - an unreadable tenant config fails closed
         return None
 
@@ -503,7 +533,8 @@ def _bounded_int(name: str, default: int, *, low: int, high: int) -> int:
 
 
 def _runtime_classifier(
-    tenant_id: str, incident_id: str, reply_text: str, policy_id: str | None
+    tenant_id: str, incident_id: str, reply_text: str, policy_id: str | None,
+    *, domain: str | None = None,
 ) -> object:
     """Invoke the classifier with only the bounded reply and routing context."""
 
@@ -516,6 +547,7 @@ def _runtime_classifier(
     payload = {
         "tenant_id": tenant_id,
         "incident_id": incident_id,
+        "domain": domain if domain is not None else _classifier_domain.get(),
         "task": "interpret",
         "inputs": {"reply_text": reply_text},
         "trace_id": incident_id,

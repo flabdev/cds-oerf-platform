@@ -25,7 +25,7 @@ def _config():
     from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 
     _, config_reader = memory_readers(tenants={"t1": {"tenant_id": "t1"}})
-    return as_cold_chain(get_config("t1", decision.DOMAIN, repository=config_reader))
+    return as_cold_chain(get_config("t1", "cold_chain_excursion", repository=config_reader))
 
 
 def _incident(**overrides: object) -> dict:

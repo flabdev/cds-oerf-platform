@@ -39,7 +39,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from oerf.platform.agent.context import DOMAIN
 from oerf.platform.ingest.handler import DETAIL_TYPE, SOURCE
 from oerf.platform.storage.dynamo import incident_pk, iso_z, key
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
@@ -776,7 +775,9 @@ def safe_range(dynamodb: Any, table: str, tenant_id: str, shipment_id: str) -> t
     profile_id = _text(shipment, "product_profile") or _text(shipment, "product_profile_id")
     if not profile_id:
         raise DemoError(f"shipment {shipment_id} has no product profile")
-    document = DynamoConfigRepository(dynamodb, table).read_tenant_config(tenant_id, DOMAIN)
+    document = DynamoConfigRepository(dynamodb, table).read_tenant_config(
+        tenant_id, "cold_chain_excursion"
+    )
     band = _range_for(document, profile_id)
     if band is None:
         raise DemoError(f"shipment {shipment_id} has no safe range")

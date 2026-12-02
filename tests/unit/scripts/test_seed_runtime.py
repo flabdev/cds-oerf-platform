@@ -6,7 +6,6 @@ from decimal import Decimal
 
 import pytest
 
-from oerf.platform.agent.context import DOMAIN
 from oerf.platform.channels.address import (
     driver_demo_number_name,
     resolve_party_address,
@@ -55,7 +54,7 @@ def test_seed_round_trip_matches_the_workflow_readers() -> None:
     }
     repository = DynamoConfigRepository(client, TABLE)
     assert repository.subscribed_domains("t1") == {"cold_chain_excursion"}
-    config = as_cold_chain(get_config("t1", DOMAIN, repository=repository))
+    config = as_cold_chain(get_config("t1", "cold_chain_excursion", repository=repository))
     profile = config.product_profile("PP-2-8-45")
     assert profile.excursion_allowance_min == 45
     assert profile.range_c == [2, 8]

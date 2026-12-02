@@ -31,8 +31,6 @@ from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 logger = get_logger(__name__)
 logger.setLevel(logging.INFO)
 
-#: The domain the cold-chain MVP configures evidence for.
-DOMAIN = "cold_chain_excursion"
 #: A tenant's catalog entries are keyed under this sort-key prefix, pattern 5.
 FAULTCODE_PREFIX = "FAULTCODE#"
 #: Used only when a tenant has no readable configuration at all.
@@ -41,7 +39,8 @@ FALLBACK_MIN_CONFIDENCE = 0.8
 #: The shape the in-memory reader serves. It mirrors the keys ``ResolvedConfig``
 #: requires, so a test never reaches the packaged JSON and the suite stays fast.
 _MEMORY_DEFAULTS: dict[str, Any] = {
-    "domain": DOMAIN,
+    # Fixture defaults only; runtime callers pass the incident's domain.
+    "domain": "cold_chain_excursion",
     "version": 1,
     "status": "published",
     "trigger": {"metric": "temperature_c", "condition": "above", "debounce_readings": 2},
@@ -135,6 +134,7 @@ def resolve_policy(
     *,
     tenant: FaultCodeReader | None = None,
     config: ConfigReader | None = None,
+    domain: str = "cold_chain_excursion",
 ) -> EvidencePolicy:
     """Build the tenant's evidence policy from configuration and catalog.
 
@@ -145,7 +145,7 @@ def resolve_policy(
 
     context = TenantContext(tenant_id=tenant_id)
     codes = _codes(tenant, context.tenant_id)
-    resolved = _config(config, context.tenant_id)
+    resolved = _config(config, context.tenant_id, domain)
     if resolved is None:
         return EvidencePolicy(
             tenant_id=context.tenant_id,
@@ -178,9 +178,11 @@ def _codes(tenant: FaultCodeReader | None, tenant_id: str) -> set[str]:
         return set()
 
 
-def _config(config: ConfigReader | None, tenant_id: str) -> ResolvedDocument | None:
+def _config(
+    config: ConfigReader | None, tenant_id: str, domain: str
+) -> ResolvedDocument | None:
     try:
-        return get_config(tenant_id, DOMAIN, repository=config)
+        return get_config(tenant_id, domain, repository=config)
     except ConfigError:
         log(
             logger,
@@ -215,7 +217,7 @@ def memory_readers(
     """Build the readers over in-memory documents, for tests and local runs.
 
     ``tenants`` are the tenant ``META`` rows and the domains they subscribe to.
-    A tenant key with no ``domains`` list subscribes to :data:`DOMAIN`.
+    A tenant key with no ``domains`` list subscribes to the cold-chain fixture domain.
     ``configs`` are the per-tenant overrides merged onto the packaged defaults.
     """
 
@@ -291,10 +293,10 @@ class _MemoryConfig:
         domains = row.get("domains")
         if isinstance(domains, list) and domains:
             return {str(domain) for domain in domains}
-        return {DOMAIN}
+        return {"cold_chain_excursion"}
 
     def read_defaults(self, domain: str) -> dict[str, Any]:
-        return dict(_MEMORY_DEFAULTS)
+        return {**_MEMORY_DEFAULTS, "domain": domain}
 
     def read_schema(self, domain: str) -> dict[str, Any]:
         return {}
@@ -306,7 +308,8 @@ class _MemoryConfig:
         return {"type": "object"}
 
     def read_tenant_config(self, tenant_id: str, domain: str) -> dict[str, Any]:
-        return deep_merge(_MEMORY_DEFAULTS, self._configs.get(tenant_id, {}))
+        defaults = {**_MEMORY_DEFAULTS, "domain": domain}
+        return deep_merge(defaults, self._configs.get(tenant_id, {}))
 
     def read_version(self, tenant_id: str, domain: str, version: int) -> dict[str, Any] | None:
         return self.read_tenant_config(tenant_id, domain)

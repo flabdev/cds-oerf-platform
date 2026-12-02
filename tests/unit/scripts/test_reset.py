@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from oerf.platform.agent.context import DOMAIN
 from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.storage.dynamo import key, s
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
@@ -149,7 +148,7 @@ def _world() -> tuple[FakeDynamoClient, _Steps, _Objects, ResetClients]:
         dynamo,
         TENANT_TABLE,
         "TENANT#t1",
-        f"CONFIG#{DOMAIN}#v1",
+        "CONFIG#cold_chain_excursion#v1",
         document=json.dumps(
             {"product_profiles": [{"id": "PP-2-8-45", "excursion_allowance_min": 30}]}
         ),
@@ -222,7 +221,7 @@ def test_dry_run_writes_nothing_and_a_second_apply_is_zero() -> None:
     assert _exists(dynamo, ROUTING, "DEVICE#RF-7781", "META")
     assert _text_tenant(dynamo, "DEVICE#RF-7781") == "t2"
     assert _exists(dynamo, TENANT_TABLE, "TENANT#t1", "COUNTER#INCIDENT")
-    assert _exists(dynamo, TENANT_TABLE, "TENANT#t1", f"CONFIG#{DOMAIN}#v1")
+    assert _exists(dynamo, TENANT_TABLE, "TENANT#t1", "CONFIG#cold_chain_excursion#v1")
     assert _exists(dynamo, INCIDENT, "TENANT#t2#SHIP#PH-9", "OPEN_INCIDENT")
     assert not _exists(dynamo, INCIDENT, "TENANT#t1#SHIP#PH-1", "OPEN_INCIDENT")
     assert applied["shipment_locks"] == 3
@@ -264,7 +263,9 @@ def test_reseed_restores_only_the_target_allowance() -> None:
 
     first = reset_tenant(clients, "t1", apply=True, reseed=True)
     second = reset_tenant(clients, "t1", apply=True, reseed=True)
-    current = DynamoConfigRepository(dynamo, TENANT_TABLE).read_tenant_config("t1", DOMAIN)
+    current = DynamoConfigRepository(dynamo, TENANT_TABLE).read_tenant_config(
+        "t1", "cold_chain_excursion"
+    )
 
     assert first["config"] == 1
     assert second["config"] == 0
