@@ -152,7 +152,16 @@
         "wait": { "type": "string", "minLength": 1 }
       }
     },
-    "communication_profile": { "type": "string", "minLength": 1 },
+    "communication_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tone", "locale", "branding"],
+      "properties": {
+        "tone": { "type": "string", "minLength": 1 },
+        "locale": { "type": "string", "minLength": 1 },
+        "branding": { "type": "string", "minLength": 1 }
+      }
+    },
     "calendar": { "type": "string", "minLength": 1 },
     "channels": {
       "type": "object",

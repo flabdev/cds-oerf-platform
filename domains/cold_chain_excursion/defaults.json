@@ -62,7 +62,11 @@
     "qa": "qa_lead"
   },
   "callback": { "wait": "PT5M" },
-  "communication_profile": "cp_default_v1",
+  "communication_profile": {
+    "tone": "direct",
+    "locale": "en",
+    "branding": "Acme Pharma Logistics"
+  },
   "calendar": "cal_24x7",
   "channels": {
     "priority": ["whatsapp", "sms", "voice", "email"],

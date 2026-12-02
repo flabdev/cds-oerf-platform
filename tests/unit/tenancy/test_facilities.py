@@ -50,7 +50,7 @@ def test_diagnose_maps_decoded_facility_rows_into_context_candidates() -> None:
     from oerf.platform.agent.handlers import HANDLERS
     from oerf.platform.agent.idempotency import MemoryStepResultStore
     from oerf.platform.incidents.repository import IncidentRepository
-    from oerf.platform.tenancy.config_resolver import get_config
+    from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
     from tests.unit.agent.test_handlers import NOW, SHIPMENT, TENANT
 
     client = FakeDynamoClient()
@@ -61,7 +61,7 @@ def test_diagnose_maps_decoded_facility_rows_into_context_candidates() -> None:
 
     catalog = DynamoFacilityCatalog(client, TABLE)
     incidents = IncidentRepository(clock=lambda: NOW)
-    config = get_config(TENANT, "cold_chain_excursion")
+    config = as_cold_chain(get_config(TENANT, "cold_chain_excursion"))
     incident = incidents.create(
         tenant_id=TENANT,
         shipment_id=SHIPMENT,

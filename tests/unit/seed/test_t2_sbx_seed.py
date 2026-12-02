@@ -2,13 +2,13 @@
 
 import json
 
-from oerf.platform.tenancy.config_resolver import find_repo_root, get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, find_repo_root, get_config
 from sim.seed.load import load_seed
 
 
 def test_t2_keeps_the_seed_allowance_and_changes_identity() -> None:
     seed = load_seed("t2")
-    config = get_config(tenant_id="t2", domain="cold_chain_excursion")
+    config = as_cold_chain(get_config(tenant_id="t2", domain="cold_chain_excursion"))
 
     assert seed["tenant"]["tenant_id"] == "t2"
     assert seed["tenant"]["brand_name"] == "Sample Vaccine 3PL"
@@ -27,7 +27,7 @@ def test_t2_keeps_the_seed_allowance_and_changes_identity() -> None:
 
 def test_sbx_is_a_demo_tenant_with_one_seed_shipment() -> None:
     seed = load_seed("sbx")
-    config = get_config(tenant_id="sbx", domain="cold_chain_excursion")
+    config = as_cold_chain(get_config(tenant_id="sbx", domain="cold_chain_excursion"))
 
     assert seed["tenant"]["brand_name"] == "OERF Sandbox"
     assert seed["tenant"]["demo"] is True

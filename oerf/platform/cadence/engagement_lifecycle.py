@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from oerf.platform.cadence.workflow import callback_pause
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
@@ -114,7 +114,7 @@ def _config(workflow: dict[str, Any]) -> Any:
     domain = workflow.get("domain")
     if not isinstance(domain, str) or not domain.strip():
         domain = "cold_chain_excursion"
-    return get_config(tenant_id, domain)
+    return as_cold_chain(get_config(tenant_id, domain))
 
 
 def _deadline(workflow: dict[str, Any]) -> datetime:

@@ -21,7 +21,7 @@ from oerf.platform.incidents.repository import IncidentRepository
 from oerf.platform.ingest.handler import IngestDependencies, handler
 from oerf.platform.report.generator import handler as report_handler
 from oerf.platform.report.store import MemoryReportStore
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 from oerf.platform.tenancy.registry import DeviceBinding
 
 NOW = datetime(2026, 10, 20, 10, 16, tzinfo=UTC)
@@ -47,7 +47,7 @@ class Shipments:
 
 class Configs:
     def get(self, tenant_id: str, domain: str):
-        return get_config(tenant_id, domain)
+        return as_cold_chain(get_config(tenant_id, domain))
 
 
 class Dedupe:
@@ -169,7 +169,7 @@ def test_a_device_domain_wins_when_the_tenant_has_several() -> None:
 
         def get(self, tenant_id: str, domain: str):
             assert domain == "cold_chain_excursion"
-            return get_config(tenant_id, domain)
+            return as_cold_chain(get_config(tenant_id, domain))
 
     class _Bound(Devices):
         def load(self, device_id: str) -> DeviceBinding | None:
@@ -648,7 +648,8 @@ def test_report_temperature_section_uses_stored_readings(
         (datetime.fromisoformat(stamp.replace("Z", "+00:00")), float(temperature))
         for stamp, temperature, _unit in (line.split() for line in _list_items(section))
     ]
-    limit = get_config("t1", "cold_chain_excursion").product_profile("PP-2-8-45").range_c[1]
+    limit = as_cold_chain(get_config("t1", "cold_chain_excursion")).product_profile("PP-2-8-45")
+    limit = limit.range_c[1]
     minutes = sum(
         (end - start).total_seconds() / 60
         for (start, temperature), (end, _following) in zip(points, points[1:])

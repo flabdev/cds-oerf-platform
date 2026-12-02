@@ -21,7 +21,7 @@ from typing import Any, Protocol
 from oerf.platform.observability.logging import get_logger, log
 from oerf.platform.tenancy.config_resolver import (
     ConfigError,
-    ResolvedConfig,
+    ResolvedDocument,
     deep_merge,
     get_config,
 )
@@ -42,7 +42,7 @@ _MEMORY_DEFAULTS: dict[str, Any] = {
     # Fixture defaults only; runtime callers pass the incident's domain.
     "domain": "cold_chain_excursion",
     "version": 1,
-    "status": "ACTIVE",
+    "status": "published",
     "trigger": {"metric": "temperature_c", "condition": "above", "debounce_readings": 2},
     "product_profiles": [
         {
@@ -74,7 +74,11 @@ _MEMORY_DEFAULTS: dict[str, Any] = {
     "cadence": {"driver": "PT2M"},
     "callback_roles": {"driver": "ops_user"},
     "callback": {"wait": "PT5M"},
-    "communication_profile": "default",
+    "communication_profile": {
+        "tone": "direct",
+        "locale": "en",
+        "branding": "OERF",
+    },
     "calendar": "default",
     "channels": {"priority": ["whatsapp", "sms", "email"], "rcs_for_roles": ["driver"]},
     "evidence": {"min_confidence": FALLBACK_MIN_CONFIDENCE},
@@ -176,7 +180,7 @@ def _codes(tenant: FaultCodeReader | None, tenant_id: str) -> set[str]:
 
 def _config(
     config: ConfigReader | None, tenant_id: str, domain: str
-) -> ResolvedConfig | None:
+) -> ResolvedDocument | None:
     try:
         return get_config(tenant_id, domain, repository=config)
     except ConfigError:
@@ -296,6 +300,12 @@ class _MemoryConfig:
 
     def read_schema(self, domain: str) -> dict[str, Any]:
         return {}
+
+    def read_pack(self, domain: str) -> dict[str, Any]:
+        return {"id": domain, "version": 1, "domain_schema": "inline"}
+
+    def read_domain_schema(self, domain: str) -> dict[str, Any]:
+        return {"type": "object"}
 
     def read_tenant_config(self, tenant_id: str, domain: str) -> dict[str, Any]:
         defaults = {**_MEMORY_DEFAULTS, "domain": domain}

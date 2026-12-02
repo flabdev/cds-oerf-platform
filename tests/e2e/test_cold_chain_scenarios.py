@@ -25,7 +25,7 @@ from oerf.platform.cadence.interpret import interpret_workflow
 from oerf.platform.incidents.debounce import MemoryDebounce
 from oerf.platform.incidents.repository import IncidentRepository
 from oerf.platform.ingest.handler import IngestDependencies, handler as ingest
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 from oerf.platform.tenancy.facilities import MemoryFacilityCatalog
 from sim.scenarios import scenario_events
 
@@ -76,7 +76,7 @@ class _Shipments:
 
 class _Configs:
     def get(self, tenant_id: str, domain: str):
-        return get_config(tenant_id, domain)
+        return as_cold_chain(get_config(tenant_id, domain))
 
 
 class _Dedupe:
@@ -145,7 +145,7 @@ class _Scenario:
             clock=self.clock,
         )
         self.reporter = _Reports()
-        config = get_config(tenant_id, "cold_chain_excursion")
+        config = as_cold_chain(get_config(tenant_id, "cold_chain_excursion"))
         self.qa_reviews = MemoryQAReviewStore()
         self.rise_during_qa = False
         self.qa_rise_recorded = False

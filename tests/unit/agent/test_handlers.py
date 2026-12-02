@@ -18,7 +18,7 @@ from oerf.platform.agent.handlers import HANDLERS
 from oerf.platform.agent.idempotency import MemoryStepResultStore
 from oerf.platform.agent.reports import ReportPublishError
 from oerf.platform.incidents.repository import IncidentRepository
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 
 
 class _Reporter:
@@ -59,7 +59,7 @@ _PATH = (
 
 
 def _dependencies(state: str, *, clock=lambda: NOW) -> StepDependencies:
-    config = get_config(TENANT, "cold_chain_excursion")
+    config = as_cold_chain(get_config(TENANT, "cold_chain_excursion"))
     incidents = IncidentRepository(clock=clock)
     incident = incidents.create(
         tenant_id=TENANT,
@@ -666,7 +666,7 @@ def _approval_workflow(**values: Any) -> dict[str, Any]:
 def _at_awaiting_approval() -> StepDependencies:
     """Dependencies for an incident that has reached ``AWAITING_APPROVAL``."""
 
-    config = get_config(TENANT, "cold_chain_excursion")
+    config = as_cold_chain(get_config(TENANT, "cold_chain_excursion"))
     incidents = IncidentRepository(clock=lambda: NOW)
     incident = incidents.create(
         tenant_id=TENANT,

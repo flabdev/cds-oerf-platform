@@ -14,7 +14,7 @@ from oerf.platform.channels.engagement_send import _request
 from oerf.platform.channels.registry import DynamoPhoneRegistry
 from oerf.platform.ingest.handler import DynamoShipmentReader
 from oerf.platform.storage.dynamo import key
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.facilities import DynamoFacilityCatalog
 from scripts.demo_reply import _address
@@ -54,7 +54,7 @@ def test_seed_round_trip_matches_the_workflow_readers() -> None:
     }
     repository = DynamoConfigRepository(client, TABLE)
     assert repository.subscribed_domains("t1") == {"cold_chain_excursion"}
-    config = get_config("t1", "cold_chain_excursion", repository=repository)
+    config = as_cold_chain(get_config("t1", "cold_chain_excursion", repository=repository))
     profile = config.product_profile("PP-2-8-45")
     assert profile.excursion_allowance_min == 45
     assert profile.range_c == [2, 8]
