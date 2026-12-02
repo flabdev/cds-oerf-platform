@@ -57,6 +57,24 @@ def test_a_non_object_domain_schema_is_rejected(tmp_path: Path) -> None:
         registry.schema("sample_alarm")
 
 
+def test_parent_files_are_not_readable_through_a_domain_id(tmp_path: Path) -> None:
+    (tmp_path / "schema.json").write_text(
+        json.dumps({"type": "object", "title": "ESCAPED"}) + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "defaults.json").write_text(
+        json.dumps({"leaked": True}) + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "domains").mkdir()
+    repository = FileConfigRepository(tmp_path)
+
+    with pytest.raises(ConfigInvalid, match="valid domain id"):
+        repository.read_schema("..")
+    with pytest.raises(ConfigInvalid, match="valid domain id"):
+        repository.read_defaults("..")
+
+
 def test_file_and_dynamo_lookups_reject_an_escaping_domain() -> None:
     files = FileConfigRepository()
     dynamo = DynamoConfigRepository(FakeDynamoClient(), "tenant")
