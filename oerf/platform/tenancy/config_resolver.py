@@ -17,23 +17,14 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
+from oerf.platform.tenancy.config_errors import (
+    ConfigError,
+    ConfigInvalid,
+    DomainNotFound,
+    TenantNotFound,
+)
 from oerf.platform.tenancy.context import TenantContext
-
-
-class ConfigError(Exception):
-    """Base error for configuration resolution."""
-
-
-class TenantNotFound(ConfigError):
-    """The requested tenant has no seed or stored record."""
-
-
-class DomainNotFound(ConfigError):
-    """The domain is unknown, or the tenant is not subscribed to it."""
-
-
-class ConfigInvalid(ConfigError):
-    """The merged configuration does not match the domain schema."""
+from oerf.platform.tenancy.schema_registry import DomainSchemaRegistry
 
 
 class ProductProfile(BaseModel):
@@ -307,6 +298,7 @@ class FileConfigRepository:
         else:
             self.domains_dir = root / "domains"
             self.seed_dir = root / "sim" / "seed"
+        self.schema_registry = DomainSchemaRegistry(self.domains_dir)
 
     def list_tenant_ids(self) -> set[str]:
         if not self.seed_dir.is_dir():
@@ -330,22 +322,29 @@ class FileConfigRepository:
         return set(self.domains(tenant_id))
 
     def read_defaults(self, domain: str) -> dict[str, Any]:
-        path = self.domains_dir / domain / "defaults.json"
+        path = self.schema_registry.path(domain, "defaults.json")
         if not path.is_file():
             raise DomainNotFound(f"domain {domain!r} does not exist")
-        return _read_object(path, kind="defaults")
+        return self.schema_registry.read(domain, "defaults.json", kind="defaults")
 
     def read_schema(self, domain: str) -> dict[str, Any]:
-        path = self.domains_dir / domain / "schema.json"
+        """Return the legacy whole-document schema.
+
+        Resolution uses :meth:`read_domain_schema`, which follows the file
+        named by the pack. This method remains for publishers that still
+        check the combined document.
+        """
+
+        path = self.schema_registry.path(domain, "schema.json")
         if not path.is_file():
             raise ConfigInvalid(f"domain {domain!r} has no schema")
-        return _read_object(path, kind="schema")
+        return self.schema_registry.read(domain, "schema.json", kind="schema")
 
     def read_pack(self, domain: str) -> dict[str, Any]:
-        path = self.domains_dir / domain / "pack.json"
+        path = self.schema_registry.path(domain, "pack.json")
         if not path.is_file():
             raise ConfigInvalid(f"domain {domain!r} has no pack.json")
-        pack = _read_object(path, kind="pack")
+        pack = self.schema_registry.read(domain, "pack.json", kind="pack")
         if pack.get("id") != domain:
             raise ConfigInvalid(f"pack {domain!r} id does not match its directory")
         if not isinstance(pack.get("domain_schema"), str) or not pack["domain_schema"]:
@@ -353,11 +352,8 @@ class FileConfigRepository:
         return pack
 
     def read_domain_schema(self, domain: str) -> dict[str, Any]:
-        name = self.read_pack(domain)["domain_schema"]
-        path = _pack_file(self.domains_dir / domain, name)
-        if not path.is_file():
-            raise ConfigInvalid(f"domain {domain!r} domain schema {name!r} is missing")
-        return _read_object(path, kind="domain schema")
+        self.read_pack(domain)
+        return self.schema_registry.schema(domain)
 
     def read_tenant_config(self, tenant_id: str, domain: str) -> dict[str, Any]:
         path = self.seed_dir / tenant_id / "domains" / f"{domain}.json"
@@ -529,16 +525,6 @@ def _read_json(path: Path) -> Any:
         raise ConfigInvalid(f"missing configuration file {path}") from exc
     except json.JSONDecodeError as exc:
         raise ConfigInvalid(f"configuration file {path} is not valid JSON") from exc
-
-
-def _pack_file(root: Path, name: str) -> Path:
-    relative = Path(name)
-    if relative.is_absolute() or ".." in relative.parts:
-        raise ConfigInvalid("domain schema path must stay inside the pack")
-    path = (root / relative).resolve()
-    if not path.is_relative_to(root.resolve()):
-        raise ConfigInvalid("domain schema path must stay inside the pack")
-    return path
 
 
 def _read_object(path: Path, *, kind: str) -> dict[str, Any]:
