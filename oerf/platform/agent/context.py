@@ -28,7 +28,12 @@ from oerf.platform.incidents.repository import (
     StaleIncidentUpdate,
     ensure_transition,
 )
-from oerf.platform.tenancy.config_resolver import ConfigError, ResolvedConfig, get_config
+from oerf.platform.tenancy.config_resolver import (
+    ConfigError,
+    ResolvedConfig,
+    as_cold_chain,
+    get_config,
+)
 from oerf.platform.tenancy.context import TenantContext
 from oerf.platform.tenancy.facilities import FacilityCatalog
 
@@ -272,7 +277,9 @@ def pinned_config(incident: Incident, dependencies: StepDependencies) -> PinnedC
             version = int(raw) if isinstance(raw, (int, float)) else None
         return PinnedConfig(resolved=resolved, version=version)
     try:
-        resolved = get_config(incident.tenant_id, DOMAIN, repository=dependencies.config)
+        resolved = as_cold_chain(
+            get_config(incident.tenant_id, DOMAIN, repository=dependencies.config)
+        )
     except ConfigError as exc:
         raise ConfigPinError(
             f"incident {incident.incident_id} has no config snapshot and the live "

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from oerf.platform.cadence.workflow import callback_pause
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 
 DOMAIN = "cold_chain_excursion"
 
@@ -113,7 +113,7 @@ def apply_exhaust_action(workflow: dict[str, Any]) -> dict[str, Any]:
 
 def _config(workflow: dict[str, Any]) -> Any:
     tenant_id = _required_text(workflow.get("tenant_id"), "tenant_id")
-    return get_config(tenant_id, DOMAIN)
+    return as_cold_chain(get_config(tenant_id, DOMAIN))
 
 
 def _deadline(workflow: dict[str, Any]) -> datetime:

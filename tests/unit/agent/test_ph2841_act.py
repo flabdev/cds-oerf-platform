@@ -21,7 +21,7 @@ from oerf.platform.channels.templates import parameter_values, render_message
 from oerf.platform.inbound.dedupe import InboundDedupe
 from oerf.platform.inbound.handler import InboundDependencies, process_message
 from oerf.platform.incidents.repository import IncidentRepository
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 from oerf.platform.tenancy.facilities import MemoryFacilityCatalog
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -144,7 +144,7 @@ def test_ph2841_reaches_act_on_the_recommended_option() -> None:
     messages = json.loads(
         (ROOT / "domains" / "cold_chain_excursion" / "messages.json").read_text()
     )
-    config = get_config(TENANT, "cold_chain_excursion")
+    config = as_cold_chain(get_config(TENANT, "cold_chain_excursion"))
     dependencies = _dependencies(facilities, config)
     gathered = HANDLERS["GatherContext"](
         _envelope(
@@ -470,7 +470,7 @@ def _open(shipment_id: str = SHIPMENT, temperature_c: float = 8.1):
     shipment["product_profile_id"] = shipment["product_profile"]
     messages = json.loads((ROOT / "domains" / "cold_chain_excursion" / "messages.json").read_text())
     dependencies = _dependencies(
-        facilities, get_config(TENANT, "cold_chain_excursion"), shipment_id
+        facilities, as_cold_chain(get_config(TENANT, "cold_chain_excursion")), shipment_id
     )
     gathered = HANDLERS["GatherContext"](
         _envelope(

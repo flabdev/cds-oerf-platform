@@ -5,7 +5,7 @@ import json
 import pytest
 
 from oerf.platform.storage.dynamo import key, n, s
-from oerf.platform.tenancy.config_resolver import ConfigInvalid, get_config
+from oerf.platform.tenancy.config_resolver import ConfigInvalid, as_cold_chain, get_config
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from tests.unit.support.fake_dynamo import FakeDynamoClient
 
@@ -80,7 +80,7 @@ def test_seed_v1_row_resolves_without_an_active_pointer() -> None:
         },
     )
 
-    config = get_config("t1", "cold_chain_excursion", repository=repository)
+    config = as_cold_chain(get_config("t1", "cold_chain_excursion", repository=repository))
 
     assert config.version == 1
     assert config.product_profile("PP-2-8-45").excursion_allowance_min == 45
@@ -112,7 +112,7 @@ def test_resolution_uses_domain_defaults_then_tenant_override() -> None:
         },
     )
 
-    config = get_config("t1", "cold_chain_excursion", repository=repository)
+    config = as_cold_chain(get_config("t1", "cold_chain_excursion", repository=repository))
 
     assert config.product_profile("PP-2-8-45").excursion_allowance_min == 30
     assert config.assessment.unload_min == 4

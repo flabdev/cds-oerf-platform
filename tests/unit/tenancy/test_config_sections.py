@@ -1,6 +1,7 @@
 """Platform section and pack section validate independently of cold-chain models."""
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -8,13 +9,56 @@ import pytest
 from oerf.platform.tenancy.config_resolver import (
     PLATFORM_SCHEMA,
     ConfigInvalid,
+    FileConfigRepository,
     PlatformConfig,
+    ResolvedDocument,
+    as_cold_chain,
     find_repo_root,
+    get_config,
     split_config,
     validate_config_sections,
 )
 
 _PACK = find_repo_root() / "tests" / "fixtures" / "packs" / "sample_alarm"
+
+
+def test_second_pack_resolves_through_the_repository(tmp_path: Path) -> None:
+    root = _repository_root(tmp_path)
+    override = root / "sim" / "seed" / "t9" / "domains"
+    override.mkdir(parents=True)
+    (override / "sample_alarm.json").write_text(
+        json.dumps({"alarm_code": "A2"}),
+        encoding="utf-8",
+    )
+
+    resolved = get_config(
+        "t9",
+        "sample_alarm",
+        repository=FileConfigRepository(root),
+    )
+
+    assert isinstance(resolved, ResolvedDocument)
+    assert resolved.domain == "sample_alarm"
+    assert resolved.section == {"alarm_code": "A2"}
+    assert resolved.communication_profile.tone == "urgent"
+    assert "product_profiles" not in resolved.section
+    assert "ResolvedConfig" not in get_config.__code__.co_names
+    assert "read_schema" not in get_config.__code__.co_names
+    with pytest.raises(ConfigInvalid, match="no cold-chain adapter"):
+        as_cold_chain(resolved)
+
+
+def test_second_pack_repository_rejects_a_section_the_schema_forbids(tmp_path: Path) -> None:
+    root = _repository_root(tmp_path)
+    override = root / "sim" / "seed" / "t9" / "domains"
+    override.mkdir(parents=True)
+    (override / "sample_alarm.json").write_text(
+        json.dumps({"alarm_code": 12}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigInvalid, match="sample_alarm"):
+        get_config("t9", "sample_alarm", repository=FileConfigRepository(root))
 
 
 def test_second_pack_validates_without_cold_chain_models() -> None:
@@ -86,6 +130,25 @@ def test_cold_chain_document_splits_platform_keys_out_of_the_domain_section() ->
     assert "product_profiles" in section
     assert "communication_profile" not in section
     assert "channels" not in platform["communication_profile"]
+
+
+def _repository_root(tmp_path: Path) -> Path:
+    pack = tmp_path / "domains" / "sample_alarm"
+    pack.mkdir(parents=True)
+    shutil.copy(_PACK / "pack.json", pack / "pack.json")
+    shutil.copy(_PACK / "domain_schema.json", pack / "domain_schema.json")
+    platform, section = _sample()
+    (pack / "defaults.json").write_text(
+        json.dumps({**platform, **section}),
+        encoding="utf-8",
+    )
+    tenant = tmp_path / "sim" / "seed" / "t9"
+    tenant.mkdir(parents=True)
+    (tenant / "tenant.json").write_text(
+        json.dumps({"tenant_id": "t9", "domains": ["sample_alarm"]}),
+        encoding="utf-8",
+    )
+    return tmp_path
 
 
 def _sample() -> tuple[dict, dict]:

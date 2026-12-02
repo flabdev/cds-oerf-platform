@@ -14,7 +14,7 @@ from oerf.platform.agent import runtime
 from oerf.platform.agent.context import StepDependencies
 from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.incidents.repository import IncidentNotFound
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 from tests.unit.support.fake_dynamo import FakeDynamoClient
 
 TENANT = "t1"
@@ -84,7 +84,7 @@ def _seeded(
 ) -> tuple[FakeDynamoClient, StepDependencies, str]:
     client = client if client is not None else FakeDynamoClient()
     store = DynamoIncidentStore(client, TABLE, clock=lambda: NOW)
-    config = get_config(TENANT, "cold_chain_excursion")
+    config = as_cold_chain(get_config(TENANT, "cold_chain_excursion"))
     incident = store.create(
         tenant_id=tenant_id,
         shipment_id=SHIPMENT,

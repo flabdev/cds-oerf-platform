@@ -4,7 +4,7 @@ import json
 
 from jsonschema import Draft202012Validator
 
-from oerf.platform.tenancy.config_resolver import find_repo_root, get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, find_repo_root, get_config
 from sim.seed.load import load_seed
 
 CATALOG_IDS = {
@@ -127,7 +127,7 @@ def test_seed_load_is_repeatable() -> None:
 
 
 def test_resolved_t1_config_still_validates() -> None:
-    config = get_config(tenant_id="t1", domain="cold_chain_excursion")
+    config = as_cold_chain(get_config(tenant_id="t1", domain="cold_chain_excursion"))
 
     assert config.product_profile("PP-2-8-45").excursion_allowance_min == 45
 

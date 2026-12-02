@@ -12,15 +12,20 @@ from oerf.platform.tenancy.config_resolver import (
     ConfigInvalid,
     DomainNotFound,
     FileConfigRepository,
+    ResolvedDocument,
     TenantNotFound,
+    as_cold_chain,
     find_repo_root,
     get_config,
 )
 
 
 def test_t1_cold_chain_config_resolves_product_profiles() -> None:
-    config = get_config(tenant_id="t1", domain="cold_chain_excursion")
+    resolved = get_config(tenant_id="t1", domain="cold_chain_excursion")
+    config = as_cold_chain(resolved)
 
+    assert isinstance(resolved, ResolvedDocument)
+    assert resolved.section["product_profiles"][0]["id"] == "PP-2-8-45"
     biologic = config.product_profile("PP-2-8-45")
     ambient = config.product_profile("PP-15-25-120")
 
@@ -65,10 +70,12 @@ def test_tenant_override_replaces_domain_default(tmp_path: Path) -> None:
     document["product_profiles"][0]["excursion_allowance_min"] = 30
     override.write_text(json.dumps(document), encoding="utf-8")
 
-    config = get_config(
-        tenant_id="t1",
-        domain="cold_chain_excursion",
-        repository=FileConfigRepository(root),
+    config = as_cold_chain(
+        get_config(
+            tenant_id="t1",
+            domain="cold_chain_excursion",
+            repository=FileConfigRepository(root),
+        )
     )
 
     assert config.product_profile("PP-2-8-45").excursion_allowance_min == 30

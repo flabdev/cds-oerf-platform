@@ -21,7 +21,7 @@ from typing import Any, Protocol
 from oerf.platform.observability.logging import get_logger, log
 from oerf.platform.tenancy.config_resolver import (
     ConfigError,
-    ResolvedConfig,
+    ResolvedDocument,
     deep_merge,
     get_config,
 )
@@ -43,7 +43,7 @@ FALLBACK_MIN_CONFIDENCE = 0.8
 _MEMORY_DEFAULTS: dict[str, Any] = {
     "domain": DOMAIN,
     "version": 1,
-    "status": "ACTIVE",
+    "status": "published",
     "trigger": {"metric": "temperature_c", "condition": "above", "debounce_readings": 2},
     "product_profiles": [
         {
@@ -178,7 +178,7 @@ def _codes(tenant: FaultCodeReader | None, tenant_id: str) -> set[str]:
         return set()
 
 
-def _config(config: ConfigReader | None, tenant_id: str) -> ResolvedConfig | None:
+def _config(config: ConfigReader | None, tenant_id: str) -> ResolvedDocument | None:
     try:
         return get_config(tenant_id, DOMAIN, repository=config)
     except ConfigError:
@@ -298,6 +298,12 @@ class _MemoryConfig:
 
     def read_schema(self, domain: str) -> dict[str, Any]:
         return {}
+
+    def read_pack(self, domain: str) -> dict[str, Any]:
+        return {"id": domain, "version": 1, "domain_schema": "inline"}
+
+    def read_domain_schema(self, domain: str) -> dict[str, Any]:
+        return {"type": "object"}
 
     def read_tenant_config(self, tenant_id: str, domain: str) -> dict[str, Any]:
         return deep_merge(_MEMORY_DEFAULTS, self._configs.get(tenant_id, {}))

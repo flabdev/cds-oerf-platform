@@ -46,7 +46,12 @@ from oerf.platform.incidents.repository import IncidentStore
 from oerf.platform.observability.logging import emit_count, get_logger, log
 from oerf.platform.rules.trigger import TemperatureEvent, breach_reason, evaluate_trigger
 from oerf.platform.storage.dynamo import is_conditional_failure, iso_z, key, n, text
-from oerf.platform.tenancy.config_resolver import FileConfigRepository, ResolvedConfig, get_config
+from oerf.platform.tenancy.config_resolver import (
+    FileConfigRepository,
+    ResolvedConfig,
+    as_cold_chain,
+    get_config,
+)
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.registry import (
     DeviceBinding,
@@ -470,7 +475,7 @@ class _DynamoConfigReader:
         self._repository = repository
 
     def get(self, tenant_id: str, domain: str) -> ResolvedConfig:
-        return get_config(tenant_id, domain, repository=self._repository)
+        return as_cold_chain(get_config(tenant_id, domain, repository=self._repository))
 
     def domains(self, tenant_id: str) -> tuple[str, ...]:
         return self._repository.domains(tenant_id)

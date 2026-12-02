@@ -200,6 +200,44 @@ class PlatformConfig(BaseModel):
     communication_profile: CommunicationProfile
 
 
+class ResolvedDocument(BaseModel):
+    """Configuration returned by ``get_config``.
+
+    ``platform`` is the shared section. ``section`` is the pack's domain
+    section after JSON Schema validation. It is not a cold-chain model.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    tenant_id: str
+    platform: PlatformConfig
+    section: dict[str, Any]
+
+    @property
+    def domain(self) -> str:
+        return self.platform.domain
+
+    @property
+    def version(self) -> int:
+        return self.platform.version
+
+    @property
+    def status(self) -> str:
+        return self.platform.status
+
+    @property
+    def evidence(self) -> EvidenceConfig:
+        return self.platform.evidence
+
+    @property
+    def calendar(self) -> str:
+        return self.platform.calendar
+
+    @property
+    def communication_profile(self) -> CommunicationProfile:
+        return self.platform.communication_profile
+
+
 class ResolvedConfig(BaseModel):
     """Effective domain configuration for one tenant."""
 
@@ -336,13 +374,14 @@ def get_config(
     domain: str,
     *,
     repository: ConfigRepository | None = None,
-) -> ResolvedConfig:
-    """Return the validated configuration for a tenant and domain.
+) -> ResolvedDocument:
+    """Return the platform section and the pack's domain section.
 
     Tenant overrides replace domain defaults. Nested objects merge; lists and
-    scalars from the tenant replace the default value. A repository that can
-    read ``pack.json`` also validates the platform section and the pack's
-    domain section separately. Cold chain still returns ``ResolvedConfig``.
+    scalars from the tenant replace the default value. The merged document is
+    split and validated against the platform schema and the pack's domain
+    schema. This does not validate ``schema.json`` and does not build a
+    cold-chain model. Call :func:`as_cold_chain` for that adapter.
     """
 
     context = TenantContext(tenant_id=tenant_id)
@@ -362,10 +401,39 @@ def get_config(
         store.read_defaults(domain_name),
         store.read_tenant_config(context.tenant_id, domain_name),
     )
-    _validate_schema(merged, store.read_schema(domain_name), domain_name)
-    _validate_pack(store, merged, domain_name)
+    platform_data, section = split_config(merged)
+    pack = _read_pack(store, domain_name)
+    validate_config_sections(
+        platform_data,
+        section,
+        platform_schema=PLATFORM_SCHEMA,
+        domain_schema=_read_domain_schema(store, domain_name),
+        pack_id=str(pack["id"]),
+    )
     try:
-        return ResolvedConfig.model_validate({**merged, "tenant_id": context.tenant_id})
+        platform = PlatformConfig.model_validate(platform_data)
+    except ValidationError as exc:
+        raise ConfigInvalid(str(exc)) from exc
+    return ResolvedDocument(
+        tenant_id=context.tenant_id,
+        platform=platform,
+        section=dict(section),
+    )
+
+
+def as_cold_chain(document: ResolvedDocument) -> ResolvedConfig:
+    """Adapt a resolved cold-chain pack into the typed cold-chain model."""
+
+    if document.domain != "cold_chain_excursion":
+        raise ConfigInvalid(f"domain {document.domain!r} has no cold-chain adapter")
+    try:
+        return ResolvedConfig.model_validate(
+            {
+                **document.platform.model_dump(),
+                **document.section,
+                "tenant_id": document.tenant_id,
+            }
+        )
     except ValidationError as exc:
         raise ConfigInvalid(str(exc)) from exc
 
@@ -422,32 +490,25 @@ def validate_config_sections(
     _validate_schema(section, domain_schema, pack_id)
 
 
-def _validate_pack(store: Any, merged: Mapping[str, Any], domain: str) -> None:
-    """Validate a pack when the repository can read one.
-
-    In-memory readers that only serve a complete document skip this step.
-    """
-
+def _read_pack(store: Any, domain: str) -> dict[str, Any]:
     read_pack = getattr(store, "read_pack", None)
-    read_domain_schema = getattr(store, "read_domain_schema", None)
-    if read_pack is None or read_domain_schema is None:
-        return
+    if read_pack is None:
+        raise ConfigInvalid(f"domain {domain!r} repository cannot read a pack")
     pack = read_pack(domain)
-    pack_id = pack.get("id")
+    pack_id = pack.get("id") if isinstance(pack, Mapping) else None
     if not isinstance(pack_id, str) or not pack_id:
         raise ConfigInvalid(f"pack {domain!r} is missing id")
-    platform, section = split_config(merged)
-    validate_config_sections(
-        platform,
-        section,
-        platform_schema=PLATFORM_SCHEMA,
-        domain_schema=read_domain_schema(domain),
-        pack_id=pack_id,
-    )
-    try:
-        PlatformConfig.model_validate(platform)
-    except ValidationError as exc:
-        raise ConfigInvalid(str(exc)) from exc
+    return dict(pack)
+
+
+def _read_domain_schema(store: Any, domain: str) -> dict[str, Any]:
+    read_domain_schema = getattr(store, "read_domain_schema", None)
+    if read_domain_schema is None:
+        raise ConfigInvalid(f"domain {domain!r} repository cannot read a pack schema")
+    schema = read_domain_schema(domain)
+    if not isinstance(schema, Mapping):
+        raise ConfigInvalid(f"domain {domain!r} pack schema must be an object")
+    return dict(schema)
 
 
 def _validate_schema(document: Mapping[str, Any], schema: Mapping[str, Any], domain: str) -> None:

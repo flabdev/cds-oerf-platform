@@ -15,7 +15,7 @@ from oerf.platform.incidents.debounce import MemoryDebounce
 from oerf.platform.incidents.repository import IncidentRepository
 from oerf.platform.ingest.handler import IngestDependencies, handler as ingest
 from oerf.platform.storage.dynamo import incident_pk
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 
 NOW = datetime(2026, 10, 20, 10, 16, tzinfo=UTC)
 
@@ -35,7 +35,7 @@ class _Shipments:
 
 class _Configs:
     def get(self, tenant_id: str, domain: str):
-        return get_config(tenant_id, domain)
+        return as_cold_chain(get_config(tenant_id, domain))
 
 
 class _Dedupe:
