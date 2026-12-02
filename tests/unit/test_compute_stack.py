@@ -11,6 +11,8 @@ import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Template
 
+from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE, SIGNAL_REGISTRY
+
 from infra.naming import Stage
 from infra.stacks.api_stack import OerfApiStack
 from infra.stacks.compute_stack import OerfComputeStack
@@ -1001,19 +1003,29 @@ def test_temperature_rule_retries_to_a_dlq_and_limits_ingest_concurrency(
         for logical_id, rule in rules.items()
         if rule["Properties"]["EventPattern"].get("source") == ["sim.reefer"]
     }
-    assert len(ingest_rules) == 1
-    props = next(iter(ingest_rules.values()))["Properties"]
-    pattern = props["EventPattern"]
-    if isinstance(pattern, str):
-        pattern = json.loads(pattern)
-    assert pattern["source"] == ["sim.reefer"]
-    assert pattern["detail-type"] == ["TemperatureReading"]
+    assert len(ingest_rules) == len(SIGNAL_REGISTRY)
+    assert next(iter(ingest_rules.values()))["Properties"]["EventPattern"]["detail-type"] == [
+        COLD_CHAIN_TEMPERATURE.detail_type
+    ]
+    for signal in SIGNAL_REGISTRY:
+        rules = [
+            rule["Properties"]
+            for rule in template.find_resources("AWS::Events::Rule").values()
+            if rule["Properties"]["EventPattern"].get("source") == [signal.source]
+            and rule["Properties"]["EventPattern"].get("detail-type") == [signal.detail_type]
+        ]
+        assert len(rules) == 1
+        props = rules[0]
+        pattern = props["EventPattern"]
+        if isinstance(pattern, str):
+            pattern = json.loads(pattern)
+        assert pattern["source"] == [signal.source]
+        assert pattern["detail-type"] == [signal.detail_type]
+        target = props["Targets"][0]
+        assert target["RetryPolicy"]["MaximumRetryAttempts"] == 2
+        assert target["RetryPolicy"]["MaximumEventAgeInSeconds"] == 3600
+        assert "Arn" in target["DeadLetterConfig"]
     assert "oerf.incident" not in json.dumps(template.to_json())
-
-    target = props["Targets"][0]
-    assert target["RetryPolicy"]["MaximumRetryAttempts"] == 2
-    assert target["RetryPolicy"]["MaximumEventAgeInSeconds"] == 3600
-    assert "Arn" in target["DeadLetterConfig"]
 
     ingest = functions_by_name(template)["oerf-ingest"]
     assert ingest["ReservedConcurrentExecutions"] == 5

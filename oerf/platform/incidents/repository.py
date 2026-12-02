@@ -18,6 +18,7 @@ from typing import Any, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict
 
 from oerf.platform.incidents.lock import OpenIncidentLock
+from oerf.platform.ingest.signals import GenericMeasurement
 from oerf.platform.storage.dynamo import iso_z
 from oerf.platform.tenancy.context import TenantContext
 
@@ -127,12 +128,12 @@ class IncidentStore(Protocol):
         timestamp: str,
         temperature_c: float,
         sequence: int,
+        measurement: GenericMeasurement | dict[str, Any] | None = None,
     ) -> bool:
-        """Persist one reading when the shipment has a non-terminal incident.
+        """Persist one generic measurement when the shipment has an open incident.
 
-        ``shipment_id`` selects the open lock. ``event_id`` is only the sort-key
-        suffix. The row is ``pk``, ``sk``, ``tenant_id``, ``ts``, ``temperature_c``,
-        and ``expires_at``.
+        ``temperature_c`` remains as a compatibility field for cold-chain reports;
+        ``measurement`` carries the domain-neutral metric/value/unit/location/time.
         """
 
     def transition(
@@ -246,6 +247,7 @@ class IncidentRepository:
         timestamp: str,
         temperature_c: float,
         sequence: int,
+        measurement: GenericMeasurement | dict[str, Any] | None = None,
     ) -> bool:
         context = TenantContext(tenant_id=tenant_id)
         with self._guard:
@@ -264,6 +266,7 @@ class IncidentRepository:
                 timestamp=timestamp,
                 temperature_c=temperature_c,
                 sequence=sequence,
+                measurement=measurement,
             )
             stored = self._readings[key]
             if row["sk"] in stored:
@@ -368,13 +371,14 @@ def reading_item(
     timestamp: str,
     temperature_c: float,
     sequence: int,
+    measurement: GenericMeasurement | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One ``READ#`` item. Both stores write this shape, including the key suffix."""
+    """Build one generic ``READ#`` item, retaining temperature compatibility."""
 
     moment = _reading_moment(timestamp)
     stamp = iso_z(moment)
     suffix = hashlib.sha256(event_id.encode("utf-8")).hexdigest()
-    return {
+    item = {
         "pk": pk,
         "sk": f"READ#{stamp}#{sequence:012d}#{suffix}",
         "tenant_id": tenant_id,
@@ -382,6 +386,14 @@ def reading_item(
         "temperature_c": temperature_c,
         "expires_at": int(moment.timestamp()) + READING_RETENTION_SECONDS,
     }
+    if measurement is not None:
+        normalized = (
+            measurement.model_dump(mode="json")
+            if isinstance(measurement, GenericMeasurement)
+            else GenericMeasurement.model_validate(measurement).model_dump(mode="json")
+        )
+        item.update(normalized)
+    return item
 
 
 def _reading_moment(timestamp: str) -> datetime:

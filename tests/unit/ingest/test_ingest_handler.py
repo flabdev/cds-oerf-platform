@@ -343,7 +343,17 @@ def test_first_breach_waits_for_configured_threshold_and_second_starts_once() ->
         "ts",
         "temperature_c",
         "expires_at",
+        "metric",
+        "value",
+        "unit",
+        "location",
+        "time",
     }
+    assert readings[0]["metric"] == "temperature_c"
+    assert readings[0]["value"] == 9
+    assert readings[0]["unit"] == "Cel"
+    assert readings[0]["location"] == {"latitude": 17.4, "longitude": 78.3}
+    assert readings[0]["time"] == readings[0]["ts"]
 
 
 def test_ph2841_seed_profile_reaches_gather_context() -> None:
@@ -600,6 +610,11 @@ def test_one_accepted_reading_on_an_open_incident_creates_one_read_row() -> None
         "tenant_id": "t1",
         "ts": "2026-10-20T10:26:00Z",
         "temperature_c": 5.0,
+        "metric": "temperature_c",
+        "value": 5.0,
+        "unit": "Cel",
+        "location": {"latitude": 17.4, "longitude": 78.3},
+        "time": "2026-10-20T10:26:00Z",
         "expires_at": int(datetime(2026, 10, 20, 10, 26, tzinfo=UTC).timestamp())
         + 90 * 24 * 60 * 60,
     }

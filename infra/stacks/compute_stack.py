@@ -41,6 +41,7 @@ from infra.naming import Stage, qualify_dev_names
 from infra.runtime_asset import LAMBDA_RUNTIME, runtime_code_args
 from infra.stacks.data_stack import OerfDataStack
 from infra.step_functions import STEP_HANDLERS, step_function_names_for
+from oerf.platform.ingest.signals import SIGNAL_REGISTRY
 
 # Task-token APIs have no resource type in the IAM Service Authorization
 # Reference. The resource stays "*"; see docs/security/iam-exceptions.md.
@@ -791,23 +792,24 @@ class OerfComputeStack(Stack):
             enforce_ssl=True,
             retention_period=Duration.days(14),
         )
-        temperature_rule = events.Rule(
-            self,
-            "TemperatureReadingRule",
-            event_bus=data_stack.event_bus,
-            event_pattern=events.EventPattern(
-                source=["sim.reefer"],
-                detail_type=["TemperatureReading"],
-            ),
-        )
-        temperature_rule.add_target(
-            targets.LambdaFunction(
-                self.ingest_fn,
-                dead_letter_queue=self.ingest_dlq,
-                retry_attempts=2,
-                max_event_age=Duration.hours(1),
+        for signal in SIGNAL_REGISTRY:
+            signal_rule = events.Rule(
+                self,
+                signal.rule_id,
+                event_bus=data_stack.event_bus,
+                event_pattern=events.EventPattern(
+                    source=[signal.source],
+                    detail_type=[signal.detail_type],
+                ),
             )
-        )
+            signal_rule.add_target(
+                targets.LambdaFunction(
+                    self.ingest_fn,
+                    dead_letter_queue=self.ingest_dlq,
+                    retry_attempts=2,
+                    max_event_age=Duration.hours(1),
+                )
+            )
 
         # ---------------------------------------------------------
         # 9. AgentCore runtime (OERF-312). Off unless agentcore:enabled.
