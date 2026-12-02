@@ -1,10 +1,6 @@
 """Domain signal registry contract."""
 
-from oerf.platform.ingest.signals import (
-    COLD_CHAIN_TEMPERATURE,
-    SIGNAL_REGISTRY,
-    signal_for_event,
-)
+from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE, signal_for_event
 
 
 def test_cold_chain_temperature_declares_generic_measurement_mapping() -> None:

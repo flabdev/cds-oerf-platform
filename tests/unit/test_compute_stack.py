@@ -11,13 +11,12 @@ import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Template
 
-from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE, SIGNAL_REGISTRY
-
 from infra.naming import Stage
 from infra.stacks.api_stack import OerfApiStack
 from infra.stacks.compute_stack import OerfComputeStack
 from infra.stacks.data_stack import OerfDataStack
 from infra.stacks.observability import OerfObservabilityStack, lambda_functions
+from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE, SIGNAL_REGISTRY
 
 ACCOUNT = "123456789012"
 REGION = "us-east-1"

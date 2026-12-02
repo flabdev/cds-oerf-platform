@@ -17,7 +17,7 @@ from oerf.platform.incidents.repository import (
     IncidentStore,
     StaleIncidentUpdate,
 )
-from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE, GenericMeasurement
+from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE
 from tests.unit.support.fake_dynamo import FakeDynamoClient
 
 
