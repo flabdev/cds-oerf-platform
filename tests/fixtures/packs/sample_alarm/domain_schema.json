@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oerf.local/domains/sample_alarm/domain_schema.json",
+  "title": "Sample alarm domain section",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["alarm_code"],
+  "properties": {
+    "alarm_code": { "type": "string", "minLength": 1 }
+  }
+}

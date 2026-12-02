@@ -22,7 +22,12 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from oerf.platform.evidence.policy import EvidencePolicy, resolve_policy
-from oerf.platform.tenancy.config_resolver import ConfigError, ResolvedConfig, get_config
+from oerf.platform.tenancy.config_resolver import (
+    ConfigError,
+    ResolvedConfig,
+    as_cold_chain,
+    get_config,
+)
 from oerf.platform.tenancy.context import TenantContext
 
 #: The domain whose configuration the advisory reads.
@@ -194,7 +199,7 @@ def resolve_config(tenant_id: str, *, repository: Any | None = None) -> Resolved
     """The tenant's configuration, or ``None`` when it cannot be resolved."""
 
     try:
-        return get_config(tenant_id, DOMAIN, repository=repository)
+        return as_cold_chain(get_config(tenant_id, DOMAIN, repository=repository))
     except ConfigError:
         return None
 

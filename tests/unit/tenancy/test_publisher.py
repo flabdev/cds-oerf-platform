@@ -8,7 +8,12 @@ import pytest
 from oerf.platform.incidents.repository import IncidentRepository
 from oerf.platform.rules.options import AssessmentContext, RecoveryOption, rank_options
 from oerf.platform.storage.dynamo import key, n, s
-from oerf.platform.tenancy.config_resolver import ConfigInvalid, ResolvedConfig, get_config
+from oerf.platform.tenancy.config_resolver import (
+    ConfigInvalid,
+    ResolvedConfig,
+    as_cold_chain,
+    get_config,
+)
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.publisher import ConfigPublisher
 from tests.unit.support.fake_dynamo import FakeDynamoClient
@@ -42,7 +47,7 @@ def test_seeded_v1_without_active_publishes_version_2() -> None:
     publisher.save_draft("t2", "cold_chain_excursion", _profiles(30))
 
     published = publisher.publish("t2", "cold_chain_excursion", published_by="tenant_admin")
-    current = get_config("t2", "cold_chain_excursion", repository=repository)
+    current = as_cold_chain(get_config("t2", "cold_chain_excursion", repository=repository))
     seeded = repository.read_version("t2", "cold_chain_excursion", 1)
 
     assert published.config_version == 2
@@ -58,7 +63,7 @@ def test_publish_is_immutable_and_pins_open_incidents() -> None:
     publisher.save_draft("t2", "cold_chain_excursion", _profiles(45))
 
     first = publisher.publish("t2", "cold_chain_excursion", published_by="tenant_admin")
-    opened = get_config("t2", "cold_chain_excursion", repository=repository)
+    opened = as_cold_chain(get_config("t2", "cold_chain_excursion", repository=repository))
     incident = IncidentRepository(clock=_clock).create(
         tenant_id="t2",
         shipment_id="PH-1",
@@ -73,7 +78,7 @@ def test_publish_is_immutable_and_pins_open_incidents() -> None:
 
     publisher.save_draft("t2", "cold_chain_excursion", _profiles(30))
     second = publisher.publish("t2", "cold_chain_excursion", published_by="tenant_admin")
-    revised = get_config("t2", "cold_chain_excursion", repository=repository)
+    revised = as_cold_chain(get_config("t2", "cold_chain_excursion", repository=repository))
 
     assert second.config_version == 2
     assert second.previous_version == 1

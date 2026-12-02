@@ -22,10 +22,10 @@ def _config():
     """A complete resolved configuration from the in-memory readers."""
 
     from oerf.platform.evidence.policy import memory_readers
-    from oerf.platform.tenancy.config_resolver import get_config
+    from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 
     _, config_reader = memory_readers(tenants={"t1": {"tenant_id": "t1"}})
-    return get_config("t1", decision.DOMAIN, repository=config_reader)
+    return as_cold_chain(get_config("t1", decision.DOMAIN, repository=config_reader))
 
 
 def _incident(**overrides: object) -> dict:

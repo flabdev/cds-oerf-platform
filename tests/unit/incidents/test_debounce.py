@@ -6,7 +6,7 @@ import pytest
 
 from oerf.platform.incidents.debounce import TTL, DynamoDebounce, MemoryDebounce, observe
 from oerf.platform.rules.trigger import TemperatureEvent, evaluate_trigger
-from oerf.platform.tenancy import get_config
+from oerf.platform.tenancy import as_cold_chain, get_config
 from tests.unit.support.fake_dynamo import FakeDynamoClient
 
 
@@ -14,7 +14,7 @@ from tests.unit.support.fake_dynamo import FakeDynamoClient
 def test_two_breaches_fire_and_a_safe_reading_clears(kind: str) -> None:
     now = {"at": datetime(2026, 10, 20, 10, 0, tzinfo=UTC)}
     store = _store(kind, lambda: now["at"])
-    config = get_config("t1", "cold_chain_excursion")
+    config = as_cold_chain(get_config("t1", "cold_chain_excursion"))
     reading = TemperatureEvent(
         tenant_id="t1",
         shipment_id="PH-2841",

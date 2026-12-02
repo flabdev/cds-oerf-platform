@@ -4,7 +4,9 @@ from oerf.platform.tenancy.config_resolver import (
     ConfigInvalid,
     DomainNotFound,
     ResolvedConfig,
+    ResolvedDocument,
     TenantNotFound,
+    as_cold_chain,
     get_config,
 )
 from oerf.platform.tenancy.context import TenantContext, get_tenant_context
@@ -21,9 +23,11 @@ __all__ = [
     "DomainNotFound",
     "DomainResolutionError",
     "ResolvedConfig",
+    "ResolvedDocument",
     "TenantContext",
     "TenantDomains",
     "TenantNotFound",
+    "as_cold_chain",
     "get_config",
     "get_tenant_context",
     "resolve_domain",

@@ -6,11 +6,11 @@ import pytest
 from pydantic import ValidationError
 
 from oerf.platform.rules.trigger import evaluate_trigger
-from oerf.platform.tenancy.config_resolver import get_config
+from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 
 
 def test_two_breaches_above_the_configured_maximum_trigger() -> None:
-    config = get_config(tenant_id="t1", domain="cold_chain_excursion")
+    config = as_cold_chain(get_config(tenant_id="t1", domain="cold_chain_excursion"))
     upper = config.product_profile("PP-2-8-45").range_c[1]
     event = _event(upper + 0.1)
 
@@ -27,7 +27,7 @@ def test_two_breaches_above_the_configured_maximum_trigger() -> None:
 
 
 def test_one_breach_does_not_meet_debounce() -> None:
-    config = get_config(tenant_id="t1", domain="cold_chain_excursion")
+    config = as_cold_chain(get_config(tenant_id="t1", domain="cold_chain_excursion"))
     upper = config.product_profile("PP-2-8-45").range_c[1]
 
     decision = evaluate_trigger(
@@ -42,7 +42,7 @@ def test_one_breach_does_not_meet_debounce() -> None:
 
 
 def test_reading_inside_the_range_does_not_trigger() -> None:
-    config = get_config(tenant_id="t1", domain="cold_chain_excursion")
+    config = as_cold_chain(get_config(tenant_id="t1", domain="cold_chain_excursion"))
     lower, upper = config.product_profile("PP-2-8-45").range_c
 
     for temperature in (lower, (lower + upper) / 2, upper):
@@ -56,7 +56,7 @@ def test_reading_inside_the_range_does_not_trigger() -> None:
 
 
 def test_above_upper_ignores_a_low_reading() -> None:
-    config = get_config(tenant_id="t1", domain="cold_chain_excursion")
+    config = as_cold_chain(get_config(tenant_id="t1", domain="cold_chain_excursion"))
     lower = config.product_profile("PP-2-8-45").range_c[0]
 
     decision = evaluate_trigger(
@@ -84,7 +84,7 @@ def test_outside_range_triggers_below_the_minimum() -> None:
 
 
 def test_invalid_event_is_rejected() -> None:
-    config = get_config(tenant_id="t1", domain="cold_chain_excursion")
+    config = as_cold_chain(get_config(tenant_id="t1", domain="cold_chain_excursion"))
 
     with pytest.raises(ValidationError):
         evaluate_trigger(
