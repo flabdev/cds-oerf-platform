@@ -10,6 +10,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from oerf.platform.storage.dynamo import s
 from oerf.platform.tenancy.config_errors import ConfigInvalid, DomainNotFound
 from oerf.platform.tenancy.config_resolver import FileConfigRepository
 from oerf.platform.tenancy.schema_registry import require_domain_id
@@ -80,15 +81,30 @@ def provision(
 
 
 def delete_tenant_rows(client: Any, table: str, tenant_id: str) -> int:
-    """Delete every item stored under ``TENANT#{id}`` on one table."""
+    """Delete every item stored under ``TENANT#{id}`` on one table.
+
+    The partition key is the tenant, so this is a query rather than a table
+    scan. Query pages are followed until ``LastEvaluatedKey`` is absent.
+    """
 
     checked = check_tenant_id(tenant_id)
     pk = f"TENANT#{checked}"
-    response = client.scan(TableName=table)
+    start: dict[str, Any] | None = None
     count = 0
-    for item in response.get("Items", []):
-        if item.get("pk", {}).get("S") != pk:
-            continue
-        client.delete_item(TableName=table, Key={"pk": item["pk"], "sk": item["sk"]})
-        count += 1
-    return count
+    while True:
+        request: dict[str, Any] = {
+            "TableName": table,
+            "KeyConditionExpression": "pk = :pk",
+            "ExpressionAttributeValues": {":pk": s(pk)},
+        }
+        if start is not None:
+            request["ExclusiveStartKey"] = start
+        response = client.query(**request)
+        for item in response.get("Items", []):
+            if item.get("pk", {}).get("S") != pk:
+                continue
+            client.delete_item(TableName=table, Key={"pk": item["pk"], "sk": item["sk"]})
+            count += 1
+        start = response.get("LastEvaluatedKey")
+        if not start:
+            return count

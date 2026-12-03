@@ -222,7 +222,12 @@ def resolve_channels(
     country: str | None = None,
 ) -> ChannelAccount:
     fallback = packaged_channels(tenant_id)
-    selected = country if country is not None else fallback.country
+    if country is not None:
+        selected = country
+    elif store is not None:
+        selected = resolve_profile(tenant_id, store).country
+    else:
+        selected = fallback.country
     row = store.channels(tenant_id, selected) if store is not None else None
     if not isinstance(row, Mapping):
         return fallback

@@ -23,6 +23,7 @@ from oerf.platform.tenancy.published import (
     packaged_channels,
     platform_settings,
     policies_for,
+    resolve_channels,
     resolve_profile,
     version_pins,
     write_versioned,
@@ -208,6 +209,27 @@ def test_provision_publishes_once_and_rejects_an_unknown_domain() -> None:
         reject_secrets({"tenant_id": "t9", "domains": ["cold_chain_excursion"], "phone": "no"})
 
 
+def test_published_profile_country_selects_its_channel_row() -> None:
+    store = MemoryRows(
+        profiles={"t1": {"country": "ZZ", "locale": "en", "time_zone": "UTC"}},
+        channels={
+            ("t1", ""): {"version": 1, "priority": ["sms"], "locale": "en"},
+            ("t1", "ZZ"): {"version": 2, "priority": ["whatsapp"], "locale": "en"},
+        },
+    )
+
+    account = resolve_channels("t1", store)
+    override = resolve_channels("t1", store, country="")
+
+    assert account.country == "ZZ"
+    assert account.version == 2
+    assert account.priority == ["whatsapp"]
+    assert account.source == "dynamo"
+    assert override.country == ""
+    assert override.version == 1
+    assert override.priority == ["sms"]
+
+
 def test_delete_removes_only_that_tenant() -> None:
     client = FakeDynamoClient()
     repository = DynamoConfigRepository(client, "tenant")
@@ -219,3 +241,50 @@ def test_delete_removes_only_that_tenant() -> None:
     assert deleted == 1
     assert repository.domains("t9") == ()
     assert repository.domains("t2") == ("cold_chain_excursion",)
+
+
+def test_delete_follows_every_query_page() -> None:
+    client = _PagingTenantClient()
+
+    deleted = delete_tenant_rows(client, "tenant", "t9")
+
+    assert deleted == 2
+    assert len(client.queries) == 2
+    assert client.queries[1]["ExclusiveStartKey"] == {"pk": {"S": "TENANT#t9"}, "sk": {"S": "META"}}
+    assert ("tenant", "TENANT#t9", "META") not in client.items
+    assert ("tenant", "TENANT#t9", "PROFILE") not in client.items
+    assert ("tenant", "TENANT#t2", "META") in client.items
+
+
+class _PagingTenantClient:
+    """Two query pages for one tenant, plus a row that must stay."""
+
+    def __init__(self) -> None:
+        self.items = {
+            ("tenant", "TENANT#t9", "META"): {
+                "pk": {"S": "TENANT#t9"},
+                "sk": {"S": "META"},
+            },
+            ("tenant", "TENANT#t9", "PROFILE"): {
+                "pk": {"S": "TENANT#t9"},
+                "sk": {"S": "PROFILE"},
+            },
+            ("tenant", "TENANT#t2", "META"): {
+                "pk": {"S": "TENANT#t2"},
+                "sk": {"S": "META"},
+            },
+        }
+        self.queries: list[dict] = []
+
+    def query(self, **kwargs: object) -> dict:
+        self.queries.append(kwargs)
+        if kwargs.get("ExclusiveStartKey") is None:
+            return {
+                "Items": [self.items[("tenant", "TENANT#t9", "META")]],
+                "LastEvaluatedKey": {"pk": {"S": "TENANT#t9"}, "sk": {"S": "META"}},
+            }
+        return {"Items": [self.items[("tenant", "TENANT#t9", "PROFILE")]]}
+
+    def delete_item(self, *, TableName: str, Key: dict, **_: object) -> dict:
+        self.items.pop((TableName, Key["pk"]["S"], Key["sk"]["S"]), None)
+        return {}
