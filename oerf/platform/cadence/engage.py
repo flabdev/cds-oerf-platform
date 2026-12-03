@@ -13,6 +13,7 @@ from oerf.platform.cadence.calendar import SendingCalendar
 from oerf.platform.cadence.engine import SentRung
 from oerf.platform.cadence.policy import load_policies
 from oerf.platform.cadence.workflow import plan_next_rung
+from oerf.platform.tenancy.published import policies_for, published_store_from_env
 
 _KEEP = (
     "exhausted",
@@ -31,6 +32,15 @@ _KEEP = (
 )
 
 
+def _cadence_store() -> Any | None:
+    """Published cadence rows when the Lambda names a tenant table."""
+
+    try:
+        return published_store_from_env()
+    except Exception:
+        return None
+
+
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     """Plan the next rung, or record the rung that just finished."""
 
@@ -40,19 +50,31 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         raise ValueError("engagement cadence needs a workflow")
     now = datetime.now(UTC)
     if step == "EngagementComputeNextRung":
-        return compute_rung(workflow, now)
+        return compute_rung(workflow, now, store=_cadence_store())
     if step == "EngagementAdvanceRung":
         return advance_rung(workflow, now)
     raise ValueError(f"cadence function does not serve {step!r}")
 
 
-def compute_rung(workflow: dict[str, Any], now: datetime) -> dict[str, Any]:
+def compute_rung(
+    workflow: dict[str, Any],
+    now: datetime,
+    *,
+    store: Any | None = None,
+) -> dict[str, Any]:
     """Return the same engagement document with ``cadence`` filled in."""
 
     policy_id = workflow.get("policy_id")
     if not isinstance(policy_id, str) or not policy_id.strip():
         raise ValueError("engagement cadence needs policy_id")
-    policies = load_policies()
+    tenant_id = workflow.get("tenant_id")
+    if store is None:
+        policies = load_policies()
+    else:
+        policies = policies_for(
+            tenant_id if isinstance(tenant_id, str) else None,
+            store=store,
+        )
     policy = policies.get(policy_id.strip())
     if policy is None:
         raise ValueError(f"no cadence policy {policy_id!r}")

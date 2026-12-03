@@ -120,6 +120,32 @@ MAX_CALLBACK_BYTES = 8192
 _DEFAULT_MEDIA_MAX_BYTES = 10 * 1024 * 1024
 _MEDIA_URL_TTL_SECONDS = 300
 _MEDIA_REGION = "us-east-1"
+
+
+def _media_region() -> str:
+    """Media clients use the deployment region. The packaged default stays us-east-1."""
+
+    return os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or _MEDIA_REGION
+
+
+def _media_url_ttl() -> int:
+    """PLATFORM#SETTINGS overrides the URL lifetime. A missing row keeps 300 seconds."""
+
+    try:
+        from oerf.platform.tenancy.published import platform_settings, published_store_from_env
+
+        store = published_store_from_env()
+        if store is None:
+            return _MEDIA_URL_TTL_SECONDS
+        return platform_settings(store).media_url_ttl_seconds
+    except Exception:
+        return _MEDIA_URL_TTL_SECONDS
+
+
+def _opt_out_extra() -> tuple[str, ...]:
+    from oerf.platform.tenancy.published import opt_out_extra
+
+    return opt_out_extra()
 WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
 WA_PHONE_NUMBER_ID_PARAM = os.environ.get("WA_PHONE_NUMBER_ID_PARAM", "").strip()
 _MEDIA_EXTENSIONS = {
@@ -175,14 +201,14 @@ class WhatsAppMediaEvidenceStore:
 
     def _social_client(self) -> Any:
         if self._social is None:
-            self._social = boto3.client("socialmessaging", region_name=_MEDIA_REGION)
+            self._social = boto3.client("socialmessaging", region_name=_media_region())
         return self._social
 
     def _s3_client(self) -> Any:
         if self._s3 is None:
             self._s3 = boto3.client(
                 "s3",
-                region_name=_MEDIA_REGION,
+                region_name=_media_region(),
                 config=Config(signature_version="s3v4"),
             )
         return self._s3
@@ -221,7 +247,7 @@ class WhatsAppMediaEvidenceStore:
         url = self._s3_client().generate_presigned_url(
             ClientMethod="put_object",
             Params={"Bucket": self._bucket, "Key": evidence_key},
-            ExpiresIn=_MEDIA_URL_TTL_SECONDS,
+            ExpiresIn=_media_url_ttl(),
             HttpMethod="PUT",
         )
         self._read_media(
@@ -1084,7 +1110,7 @@ def _unowned_kind(
         return None
     if is_audience_join(message.text) and dependencies.audience_join_enabled:
         return None
-    if is_opt_out(message.text):
+    if is_opt_out(message.text, extra=_opt_out_extra()):
         if dependencies.registry is None:
             return None
         if dependencies.registry.resolve_sender(message.sender).unknown:

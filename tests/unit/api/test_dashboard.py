@@ -279,6 +279,50 @@ def test_review_qa_forbids_ops_and_rejects_invalid_verdict() -> None:
     assert services.queue.messages == []
 
 
+def test_platform_admin_provisions_and_deletes_a_tenant() -> None:
+    client = FakeDynamoClient()
+    repository = DynamoConfigRepository(client, "tenant")
+    services = DashboardServices(
+        queries=MemoryIncidentQuery([]),
+        repository=repository,
+        publisher=ConfigPublisher(repository, clock=lambda: CLOCK),
+        audits=MemoryAuditLog(),
+        clock=lambda: CLOCK,
+    )
+    admin = Principal(None, "platform_admin", "admin", True)
+
+    created = dispatch(
+        "POST",
+        "/admin/tenants",
+        admin,
+        {"tenant_id": "t9", "domains": ["cold_chain_excursion"]},
+        services,
+    )
+    rejected = dispatch(
+        "POST",
+        "/admin/tenants",
+        admin,
+        {"tenant_id": "t8", "domains": ["missing_pack"], "phone": "no"},
+        services,
+    )
+    removed = dispatch("DELETE", "/admin/tenants/t9", admin, {}, services)
+    forbidden = dispatch(
+        "DELETE",
+        "/admin/tenants/t9",
+        Principal("t9", "tenant_admin", "tenant-admin", True),
+        {},
+        services,
+    )
+
+    assert created[0] == 201
+    assert created[1]["domains"] == ["cold_chain_excursion"]
+    assert rejected[0] == 400
+    assert removed[0] == 200
+    assert removed[1]["deleted"] >= 1
+    assert forbidden[0] == 403
+    assert services.audits.events[-1]["operation"] == "delete_tenant"
+
+
 def _services() -> DashboardServices:
     repository = DynamoConfigRepository(FakeDynamoClient(), "tenant")
     repository.register_tenant("t2", ["cold_chain_excursion"])

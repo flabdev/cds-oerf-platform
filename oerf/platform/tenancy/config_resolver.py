@@ -24,7 +24,7 @@ from oerf.platform.tenancy.config_errors import (
     TenantNotFound,
 )
 from oerf.platform.tenancy.context import TenantContext
-from oerf.platform.tenancy.schema_registry import DomainSchemaRegistry
+from oerf.platform.tenancy.schema_registry import DomainSchemaRegistry, require_domain_id
 
 
 class ProductProfile(BaseModel):
@@ -356,7 +356,8 @@ class FileConfigRepository:
         return self.schema_registry.schema(domain)
 
     def read_tenant_config(self, tenant_id: str, domain: str) -> dict[str, Any]:
-        path = self.seed_dir / tenant_id / "domains" / f"{domain}.json"
+        domain_name = require_domain_id(domain)
+        path = self.seed_dir / tenant_id / "domains" / f"{domain_name}.json"
         if not path.is_file():
             return {}
         document = _read_object(path, kind="tenant config")

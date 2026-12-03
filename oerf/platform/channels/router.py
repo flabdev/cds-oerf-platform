@@ -421,6 +421,35 @@ def send_email(recipient: str, subject: str, body: str) -> dict[str, Any]:
         return {"success": False, "error": str(exc), "channel": "EMAIL"}
 
 
+def _eligible(tenant_id: str, requested: Any, account: Any) -> list[str]:
+    """Drop a channel the country row does not list. No row keeps the request."""
+
+    from oerf.platform.tenancy.published import (
+        ChannelAccount,
+        eligible_priority,
+        published_store_from_env,
+        resolve_channels,
+    )
+
+    channels = list(requested) if isinstance(requested, list) else ["WHATSAPP", "SMS", "EMAIL"]
+    parsed: ChannelAccount | None = None
+    if isinstance(account, dict):
+        parsed = ChannelAccount.model_validate(account)
+    else:
+        try:
+            store = published_store_from_env()
+        except Exception:
+            store = None
+        if store is not None:
+            try:
+                parsed = resolve_channels(tenant_id, store)
+            except Exception:
+                parsed = None
+    if parsed is None:
+        return channels
+    return eligible_priority(channels, parsed)
+
+
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Lambda entry point for channel router.
 
@@ -457,6 +486,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     message = event.get("message", "")
     subject = event.get("subject", "OERF Alert")
     channel_priority = event.get("channel_priority", ["WHATSAPP", "SMS", "EMAIL"])
+    channel_priority = _eligible(tenant_id, channel_priority, event.get("channel_account"))
 
     result = {"success": False, "attempts": []}
 

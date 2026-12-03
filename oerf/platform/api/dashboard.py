@@ -25,8 +25,10 @@ from oerf.platform.api.claims import (
     parse_cognito_groups,
     resolve_role,
 )
+from oerf.platform.tenancy.config_errors import DomainNotFound
 from oerf.platform.tenancy.config_resolver import ConfigInvalid, FileConfigRepository
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
+from oerf.platform.tenancy.lifecycle import delete_tenant_rows, provision, reject_secrets
 from oerf.platform.tenancy.publisher import ConfigPublisher
 
 _ACTIONS = frozenset({"confirm_transfer", "pick_option", "cancel", "review_qa"})
@@ -373,9 +375,19 @@ def _admin(
         domains = body.get("domains")
         if not tenant_id or not isinstance(domains, list) or not domains:
             return 400, {"error": "invalid_tenant"}
-        services.repository.register_tenant(tenant_id, [str(item) for item in domains])
+        try:
+            reject_secrets(body)
+            result = provision(
+                services.repository,
+                tenant_id,
+                [str(item) for item in domains],
+                actor=principal.sub or principal.role,
+                publisher=services.publisher,
+            )
+        except (ConfigInvalid, DomainNotFound) as exc:
+            return 400, {"error": "invalid_tenant", "message": str(exc)}
         _audit(services, principal, tenant_id, "register_tenant")
-        return 201, {"tenant_id": tenant_id}
+        return 201, {"tenant_id": result["tenant_id"], "domains": result["domains"]}
 
     tenant_id = _match(r"/admin/tenants/([^/]+)(?:/.*)?", path)
     if tenant_id is None:
@@ -383,6 +395,16 @@ def _admin(
     scoped = _admin_tenant(principal, tenant_id)
     if scoped is None:
         return 403, {"error": "forbidden"}
+    if method == "DELETE" and path == f"/admin/tenants/{tenant_id}":
+        if principal.role != PLATFORM_ADMIN_GROUP or services.repository is None:
+            return 403, {"error": "forbidden"}
+        deleted = delete_tenant_rows(
+            services.repository._client,
+            services.repository._table,
+            tenant_id,
+        )
+        _audit(services, principal, tenant_id, "delete_tenant")
+        return 200, {"deleted": deleted}
 
     catalog = _match(r"^/admin/tenants/[^/]+/(contacts|facilities|faultcodes)$", path)
     if catalog:

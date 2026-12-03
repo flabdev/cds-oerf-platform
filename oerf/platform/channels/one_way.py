@@ -182,6 +182,12 @@ def send_one_way(
     """Send one message, or return failed. This function does not raise for a send error."""
 
     built = ports if ports is not None else _ports()
+    if ports is None:
+        from oerf.platform.tenancy.published import catalog_for
+
+        tenant = event.get("tenant_id")
+        if isinstance(tenant, str):
+            built.messages = catalog_for(tenant, built.messages)
     try:
         return _send(event, built, now or datetime.now(UTC))
     except Exception as exc:

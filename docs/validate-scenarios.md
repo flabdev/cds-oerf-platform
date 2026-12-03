@@ -97,11 +97,11 @@ Expect a line like `applied t1 live-contacts driver 2`. A missing parameter prin
 
 `PH-2841` stays the continue story (`eta_min_at_excursion` 15). `PH-2842` is the distance reroute (`eta_min_at_excursion` 60, device `RF-7783`, driver `C-T1-DRV-ANANDA`): destination out of reach, FAC-A in reach. That ranking needs the Assess change that reads the shipment ETA. Drive it with `SHIPMENT=PH-2842` and `DEVICE=RF-7783`.
 
-The commands below use `PH-2841` / `RF-7781`. For a walk on Ananda's phone, use `PH-2842` / `RF-7783`. Vivek has no shipment row yet.
+The commands below use `PH-2841` / `RF-7781`. For the distance-reroute shipment, use `PH-2842` / `RF-7783`.
 
 ## Shared sensor
 
-Two readings above 8 °C open the incident. One reading opens nothing. `SCENARIO=excursion` ends on a single reading above 8 °C, so it does not open `PH-2841`. Publish temperatures instead. Each reading is stamped when it is published, and `--pause` is the gap Verify reads. `--backdate` stamps the series 30 seconds apart, ending when the command starts, and `--pause` only spaces the publishes. Twelve readings at 5.2 °C on that grid cover the 5-minute in-range window Verify uses (`stable_in_range` is 5 minutes, range 2–8 °C).
+Two readings above 8 °C open the incident. One reading opens nothing. `SCENARIO=excursion` ends on a single reading above 8 °C, so it does not open `PH-2841`. Publish temperatures instead. Each reading is stamped when it is published, and `--pause` is the gap Verify reads. `--backdate` stamps the series 30 seconds apart, ending when the command starts, and `--pause` only spaces the publishes. Twelve readings at 5.2 °C on that grid cover the 1-minute in-range window Verify uses (`stable_in_range` is `PT1M`, range 2–8 °C).
 
 ```text
 STAGE=dev .venv/bin/python -m scripts.demo sensor \
@@ -144,7 +144,7 @@ The child sends one session message, `Thanks, noted: Running. We're checking the
 
 ### QA review
 
-Verify reads the stored readings. The in-range series above is already long enough, so the first Verify can contain the excursion. The loop waits 60 seconds and tries again, up to 20 times, while the latest reading is still hot or the in-range run is shorter than 5 minutes.
+Verify reads the stored readings. The in-range series above is already long enough, so the first Verify can contain the excursion. The loop waits 60 seconds and tries again, up to 20 times, while the latest reading is still hot or the in-range run is shorter than 1 minute (`stable_in_range` is `PT1M`).
 
 After the report is generated, the run waits at `QAReviewWait` for a reviewer's verdict (up to 7 days). On the desk, a tenant admin or platform admin sees **QA review pending**, then **Approve** (release), **Reject — quarantine**, or **Reject**. An ops user sees the pending line and no verdict buttons. Re-open the incident if the buttons are not there yet: the callback row is not broadcast. The same verdict can still be given from the terminal:
 

@@ -16,4 +16,5 @@ def test_gitleaks_config_checksum_matches() -> None:
     assert "pr-32\\.diff" in text
     assert "sim[/\\\\]seed" not in text
     assert "docs[/\\\\]" not in text
+    assert "README" not in text
     assert ".jsii-cache" in text

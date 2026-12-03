@@ -1,0 +1,221 @@
+"""Published PROFILE, CHANNELS, CADENCE, COMMS, and PLATFORM#SETTINGS rows."""
+
+from datetime import UTC, datetime
+
+import pytest
+
+from oerf.platform.cadence.policy import load_policies
+from oerf.platform.tenancy.config_errors import ConfigInvalid, DomainNotFound
+from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
+from oerf.platform.tenancy.lifecycle import (
+    check_domains,
+    delete_tenant_rows,
+    provision,
+    reject_secrets,
+)
+from oerf.platform.tenancy.published import (
+    WHATSAPP_PHONE_PARAM,
+    ChannelAccount,
+    DynamoRows,
+    MemoryRows,
+    eligible_priority,
+    load_message_catalog,
+    packaged_channels,
+    platform_settings,
+    policies_for,
+    resolve_profile,
+    version_pins,
+    write_versioned,
+)
+from oerf.platform.tenancy.publisher import ConfigPublisher
+from tests.unit.support.fake_dynamo import FakeDynamoClient
+
+CLOCK = datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
+
+
+def test_packaged_profile_keeps_the_seed_timezone_and_no_country() -> None:
+    profile = resolve_profile("t1")
+
+    assert profile.time_zone == "Asia/Kolkata"
+    assert profile.locale == "en"
+    assert profile.country == ""
+    assert profile.region == ""
+    assert profile.source == "packaged"
+
+
+def test_packaged_channels_name_the_existing_parameter_and_file_priority() -> None:
+    account = packaged_channels("t1")
+
+    assert account.version == 0
+    assert account.whatsapp_phone_id_param == WHATSAPP_PHONE_PARAM
+    assert account.whatsapp_account_param == ""
+    assert account.priority[0] == "whatsapp"
+    assert "voice" in account.priority
+    assert account.source == "packaged"
+
+
+def test_router_drops_a_channel_the_account_does_not_list() -> None:
+    from oerf.platform.channels.router import _eligible
+
+    chosen = _eligible(
+        "t1",
+        ["WHATSAPP", "SMS"],
+        {
+            "country": "ZZ",
+            "version": 1,
+            "priority": ["sms"],
+            "locale": "en",
+            "whatsapp_phone_id_param": WHATSAPP_PHONE_PARAM,
+            "whatsapp_account_param": "",
+            "source": "dynamo",
+        },
+    )
+
+    assert chosen == ["SMS"]
+
+
+def test_a_channel_missing_from_the_country_row_is_not_eligible() -> None:
+    account = ChannelAccount(
+        country="ZZ",
+        version=2,
+        priority=["whatsapp", "email"],
+        locale="en",
+        source="dynamo",
+    )
+
+    assert eligible_priority(["WHATSAPP", "SMS", "EMAIL"], account) == ["WHATSAPP", "EMAIL"]
+
+
+def test_published_cadence_replaces_one_policy_and_a_missing_row_stays_packaged() -> None:
+    packaged = load_policies()["critical_field"].model_dump()
+    packaged["exhaust_after"] = "PT9M"
+    store = MemoryRows(cadence={("t1", "critical_field"): {"version": 4, "policy": packaged}})
+
+    resolved = policies_for("t1", store=store)
+
+    assert resolved["critical_field"].exhaust_after == "PT9M"
+    packaged_partner = load_policies()["partner_request"].exhaust_after
+    assert resolved["partner_request"].exhaust_after == packaged_partner
+    assert policies_for("t1")["critical_field"].exhaust_after != "PT9M"
+
+
+def test_published_comms_row_replaces_the_catalog() -> None:
+    packaged = load_message_catalog("t1")
+    store = MemoryRows(
+        comms={
+            ("t1", "default"): {
+                "version": 3,
+                "messages": {"driver_checkin": {"sms": "from-the-row"}},
+            }
+        }
+    )
+
+    loaded = load_message_catalog("t1", store=store)
+
+    assert packaged["source"] == "packaged"
+    assert packaged["version"] == 0
+    assert loaded["source"] == "dynamo"
+    assert loaded["version"] == 3
+    assert loaded["messages"]["driver_checkin"]["sms"] == "from-the-row"
+
+
+def test_missing_platform_settings_keep_the_current_constants() -> None:
+    settings = platform_settings(None)
+
+    assert settings.dedupe_ttl_days == 7
+    assert settings.media_url_ttl_seconds == 300
+    assert settings.opt_out_keywords == ("STOP", "UNSUBSCRIBE")
+    assert settings.sandbox_audience_tenant == "t1"
+    assert settings.media_region
+    assert settings.source == "packaged"
+
+
+def test_platform_settings_row_overrides_keywords_and_ttl() -> None:
+    settings = platform_settings(
+        MemoryRows(
+            settings={
+                "dedupe_ttl_days": 9,
+                "media_url_ttl_seconds": 120,
+                "opt_out_keywords": ["STOP", "CANCEL"],
+                "sandbox_audience_tenant": "t1",
+            }
+        )
+    )
+
+    assert settings.dedupe_ttl_days == 9
+    assert settings.media_url_ttl_seconds == 120
+    assert settings.opt_out_keywords == ("STOP", "CANCEL")
+    assert settings.source == "dynamo"
+
+
+def test_dynamo_cadence_row_round_trips_the_active_version() -> None:
+    packaged = load_policies()["critical_field"].model_dump()
+    packaged["exhaust_after"] = "PT9M"
+    client = FakeDynamoClient()
+    write_versioned(
+        client,
+        "tenant",
+        "t1",
+        "CADENCE#critical_field",
+        {"policy": packaged},
+        version=4,
+    )
+
+    found = DynamoRows(client, "tenant").cadence("t1", "critical_field")
+
+    assert found is not None
+    assert found["version"] == 4
+    assert found["policy"]["exhaust_after"] == "PT9M"
+
+
+def test_version_pins_use_zero_for_packaged_files() -> None:
+    pins = version_pins("t1", config_version=1)
+
+    assert pins.config == 1
+    assert pins.channels == 0
+    assert pins.comms == 0
+    assert pins.cadence["critical_field"] == 0
+
+
+def test_provision_publishes_once_and_rejects_an_unknown_domain() -> None:
+    client = FakeDynamoClient()
+    repository = DynamoConfigRepository(client, "tenant")
+    publisher = ConfigPublisher(repository, clock=lambda: CLOCK)
+
+    created = provision(
+        repository,
+        "t9",
+        ["cold_chain_excursion"],
+        actor="tester",
+        publisher=publisher,
+    )
+    again = provision(
+        repository,
+        "t9",
+        ["cold_chain_excursion"],
+        actor="tester",
+        publisher=publisher,
+    )
+
+    assert created["published"] == [{"domain": "cold_chain_excursion", "version": 1}]
+    assert again["published"] == []
+    assert created["audit"]["operation"] == "register_tenant"
+    with pytest.raises(DomainNotFound):
+        check_domains(["missing_pack"])
+    with pytest.raises(ConfigInvalid):
+        provision(repository, "T9", ["cold_chain_excursion"], actor="tester")
+    with pytest.raises(ConfigInvalid):
+        reject_secrets({"tenant_id": "t9", "domains": ["cold_chain_excursion"], "phone": "no"})
+
+
+def test_delete_removes_only_that_tenant() -> None:
+    client = FakeDynamoClient()
+    repository = DynamoConfigRepository(client, "tenant")
+    repository.register_tenant("t9", ["cold_chain_excursion"])
+    repository.register_tenant("t2", ["cold_chain_excursion"])
+
+    deleted = delete_tenant_rows(client, "tenant", "t9")
+
+    assert deleted == 1
+    assert repository.domains("t9") == ()
+    assert repository.domains("t2") == ("cold_chain_excursion",)
