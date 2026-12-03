@@ -37,6 +37,25 @@
         "debounce_readings": { "type": "integer", "minimum": 1 }
       }
     },
+    "generic_triggers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["metric", "operator", "threshold", "debounce_readings", "reason_code"],
+        "properties": {
+          "metric": { "type": "string", "minLength": 1 },
+          "operator": { "enum": ["above", "below", "at_or_above", "at_or_below", "equals", "not_equals", "outside_range"] },
+          "threshold": { "oneOf": [
+            { "type": "number" },
+            { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
+          ] },
+          "debounce_readings": { "type": "integer", "minimum": 1 },
+          "reason_code": { "enum": ["HC-013", "HC-014", "HC-022", "HC-023"] },
+          "window_seconds": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
     "product_profiles": {
       "type": "array",
       "minItems": 1,

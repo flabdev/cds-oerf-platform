@@ -7,6 +7,7 @@
     "condition": "above_upper",
     "debounce_readings": 2
   },
+  "generic_triggers": [],
   "product_profiles": [
     {
       "id": "PP-2-8-45",

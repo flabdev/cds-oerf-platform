@@ -316,9 +316,50 @@ def test_a_device_of_another_tenant_does_not_resolve() -> None:
     assert deps.executions.calls == []
 
 
+def test_generic_registered_measurement_opens_incident_using_configured_reason() -> None:
+    from oerf.platform.ingest.signals import GENERIC_SCALAR_SIGNAL
+
+    class GenericConfigs(Configs):
+        def get(self, tenant_id: str, domain: str):
+            from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
+
+            base = as_cold_chain(get_config(tenant_id, domain))
+            return base.model_copy(update={"generic_triggers": [GenericTriggerConfig(
+                metric=GENERIC_SCALAR_SIGNAL.metric,
+                operator="above",
+                threshold=10,
+                reason_code="HC-014",
+                debounce_readings=1,
+            )]})
+
+    deps = _deps()
+    deps = IngestDependencies(
+        devices=deps.devices, shipments=deps.shipments, configs=GenericConfigs(),
+        debounce=deps.debounce, incidents=deps.incidents, dedupe=deps.dedupe,
+        executions=deps.executions, state_machine_arn=deps.state_machine_arn, clock=deps.clock,
+    )
+    event = {
+        "id": "generic-1", "source": "sim.sensor", "detail-type": "MetricReading",
+        "detail": {"device_id": "RF-1", "value": 12.5, "ts": "2026-10-20T10:16:00Z", "seq": 1},
+    }
+
+    result = handler(event, None, dependencies=deps)
+
+    assert result["status"] == "triggered"
+    incident = deps.incidents.get("t1", result["incident_id"])
+    assert incident.reason == "HC-014"
+    assert incident.domain == "cold_chain_excursion"
+    workflow = deps.executions.calls[0]["input"]["workflow"]
+    assert workflow["trigger"]["metric"] == "generic_metric"
+    assert workflow["trigger"]["value"] == 12.5
+    assert workflow["trigger"]["reason"] == "HC-014"
+    readings = deps.incidents.readings("t1", incident.incident_id)
+    assert readings[-1]["metric"] == "generic_metric"
+    assert readings[-1]["value"] == 12.5
+    assert "temperature_c" not in readings[-1]
+
 def test_first_breach_waits_for_configured_threshold_and_second_starts_once() -> None:
     deps = _deps()
-
     first = handler(_event("evt-1"), None, dependencies=deps)
     second = handler(_event("evt-2", detail={"seq": 8}), None, dependencies=deps)
 

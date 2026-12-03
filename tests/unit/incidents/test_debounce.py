@@ -101,6 +101,19 @@ def test_first_breach_reading_is_kept_until_the_streak_clears(kind: str) -> None
     assert store.first_reading(tenant_id="t1", shipment_id="PH-1", device_id="RF-1") is None
 
 
+def test_configured_debounce_window_expires_memory_streak() -> None:
+    now = {"at": datetime(2026, 10, 20, 10, 0, tzinfo=UTC)}
+    store = MemoryDebounce(clock=lambda: now["at"])
+    assert observe(
+        store, tenant_id="t1", shipment_id="PH-1", device_id="RF-1",
+        in_breach=True, window_seconds=30,
+    ) == 1
+    now["at"] += timedelta(seconds=31)
+    assert observe(
+        store, tenant_id="t1", shipment_id="PH-1", device_id="RF-1",
+        in_breach=True, window_seconds=30,
+    ) == 1
+
 def _store(kind: str, clock):
     if kind == "memory":
         return MemoryDebounce(clock=clock)

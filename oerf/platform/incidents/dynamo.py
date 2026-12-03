@@ -285,9 +285,10 @@ class DynamoIncidentStore:
             **key(plain["pk"], plain["sk"]),
             "tenant_id": s(plain["tenant_id"]),
             "ts": s(plain["ts"]),
-            "temperature_c": {"N": _plain_temperature(plain["temperature_c"])},
             "expires_at": n(plain["expires_at"]),
         }
+        if "temperature_c" in plain:
+            row["temperature_c"] = {"N": _plain_temperature(plain["temperature_c"])}
         if "metric" in plain:
             row.update(
                 {
