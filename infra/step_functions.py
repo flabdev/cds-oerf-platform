@@ -1,47 +1,39 @@
-"""Fixed names for the cold-chain step functions.
+"""Fixed names for the cold-chain step functions, built from the pack (K13).
 
 ``OerfDataStack`` writes these names into the cold-chain state machine as
 literal Lambda ARNs. It does not reference ``OerfComputeStack``.
 ``OerfComputeStack`` creates the functions with the same names.
 
-The maps below are the main-stage names. ``names_for`` applies a ``Stage``.
+The maps below are the cold-chain projections of
+``domains/cold_chain_excursion/workflow.json``. ADR-044 section 3: one state
+machine and step-handler map per domain pack. ``workflow_for`` returns a pack's
+manifest; the ``*_for(domain, stage)`` helpers build another pack's maps from
+it, so a second pack needs no change here. ``_apply`` applies a ``Stage``.
 """
 
 from __future__ import annotations
 
 from infra.naming import Stage
+from oerf.platform.workflow import DomainWorkflow, cold_chain_workflow, load_workflow
 
-#: Phase name to the deployed function name.
-STEP_FUNCTION_NAMES = {
-    "open": "oerf-step-open",
-    "context": "oerf-step-context",
-    "diagnose": "oerf-step-diagnose",
-    "assess": "oerf-step-assess",
-    "approval": "oerf-step-approval",
-    "secure_facility": "oerf-step-secure-facility",
-    "act": "oerf-step-act",
-    "verify": "oerf-step-verify",
-    "record_containment": "oerf-step-record-containment",
-    "begin_disposition": "oerf-step-begin-disposition",
-    "handle_reopen": "oerf-step-handle-reopen",
-    "generate_report": "oerf-step-generate-report",
-    "qa": "oerf-step-qa",
-    "close": "oerf-step-close",
-    "no_response": "oerf-step-no-response",
-    "record_failure": "oerf-step-record-failure",
-    "escalate": "oerf-step-escalate",
-    "cancel": "oerf-step-cancel",
-}
+#: The platform's first pack. Named once so the cold-chain projections have a
+#: single source.
+COLD_CHAIN_DOMAIN = cold_chain_workflow().domain
+
+#: Phase name to the deployed function name, from the cold-chain pack.
+STEP_FUNCTION_NAMES = cold_chain_workflow().step_function_names()
 
 #: Engagement task to the deployed function name. ``SendViaRouter`` invokes the
 #: existing channel router; it does not get a function of its own.
-ENGAGE_FUNCTION_NAMES = {
-    "cadence": "oerf-engage-cadence",
-    "interpret": "oerf-engage-interpret",
-    "lifecycle": "oerf-engage-lifecycle",
-}
+ENGAGE_FUNCTION_NAMES = cold_chain_workflow().engage_function_names()
 
-CHANNEL_ROUTER_NAME = "oerf-channel-router"
+CHANNEL_ROUTER_NAME = cold_chain_workflow().channel_router or "oerf-channel-router"
+
+
+def workflow_for(domain: str) -> DomainWorkflow:
+    """The workflow manifest for one pack, read from ``domains/``."""
+
+    return load_workflow(domain)
 
 
 def _apply(stage: Stage, main_name: str) -> str:
@@ -54,68 +46,53 @@ def _apply(stage: Stage, main_name: str) -> str:
 
 
 def step_function_names_for(stage: Stage) -> dict[str, str]:
-    return {key: _apply(stage, name) for key, name in STEP_FUNCTION_NAMES.items()}
+    return step_function_names(workflow_for(COLD_CHAIN_DOMAIN), stage)
 
 
 def engage_function_names_for(stage: Stage) -> dict[str, str]:
-    return {key: _apply(stage, name) for key, name in ENGAGE_FUNCTION_NAMES.items()}
+    return engage_function_names(workflow_for(COLD_CHAIN_DOMAIN), stage)
 
 
 def channel_router_name_for(stage: Stage) -> str:
     return _apply(stage, CHANNEL_ROUTER_NAME)
 
+
+def step_function_names(workflow: DomainWorkflow, stage: Stage) -> dict[str, str]:
+    """One pack's phase to deployed-function-name map under a ``Stage``."""
+
+    return {
+        phase: _apply(stage, name) for phase, name in workflow.step_function_names().items()
+    }
+
+
+def engage_function_names(workflow: DomainWorkflow, stage: Stage) -> dict[str, str]:
+    """One pack's engagement-task to deployed-function-name map under a ``Stage``."""
+
+    return {
+        task: _apply(stage, name) for task, name in workflow.engage_function_names().items()
+    }
+
+
+def channel_router_name(workflow: DomainWorkflow, stage: Stage) -> str:
+    """One pack's channel-router function name under a ``Stage``."""
+
+    name = workflow.channel_router
+    if not name:
+        raise ValueError(f"pack {workflow.domain!r} declares no channel router")
+    return _apply(stage, name)
+
+
 #: Phase name to the frozen handler path in ``docs/interfaces.md`` section 8.
-STEP_HANDLERS = {
-    "open": "domains.cold_chain_excursion.steps.open.handler",
-    "context": "domains.cold_chain_excursion.steps.context.handler",
-    "approval": "domains.cold_chain_excursion.steps.approval.handler",
-    "secure_facility": "domains.cold_chain_excursion.steps.secure_facility.handler",
-    "record_containment": "domains.cold_chain_excursion.steps.record_containment.handler",
-    "begin_disposition": "domains.cold_chain_excursion.steps.begin_disposition.handler",
-    "handle_reopen": "domains.cold_chain_excursion.steps.handle_reopen.handler",
-    "generate_report": "domains.cold_chain_excursion.steps.generate_report.handler",
-    "no_response": "domains.cold_chain_excursion.steps.no_response.handler",
-    "diagnose": "domains.cold_chain_excursion.steps.diagnose.handler",
-    "assess": "domains.cold_chain_excursion.steps.assess.handler",
-    "act": "domains.cold_chain_excursion.steps.act.handler",
-    "verify": "domains.cold_chain_excursion.steps.verify.handler",
-    "qa": "domains.cold_chain_excursion.steps.qa.handler",
-    "close": "domains.cold_chain_excursion.steps.close.handler",
-    "record_failure": "domains.cold_chain_excursion.steps.record_failure.handler",
-    "escalate": "domains.cold_chain_excursion.steps.escalate.handler",
-    "cancel": "domains.cold_chain_excursion.steps.cancel.handler",
-}
+STEP_HANDLERS = cold_chain_workflow().step_handlers()
 
 #: ASL placeholder to the phase whose function replaces it.
-ASL_STEP_PLACEHOLDERS = {
-    "__STEP_OPEN_ARN__": "open",
-    "__STEP_CONTEXT_ARN__": "context",
-    "__STEP_DIAGNOSE_ARN__": "diagnose",
-    "__STEP_ASSESS_ARN__": "assess",
-    "__STEP_APPROVAL_ARN__": "approval",
-    "__STEP_SECURE_FACILITY_ARN__": "secure_facility",
-    "__STEP_ACT_ARN__": "act",
-    "__STEP_VERIFY_ARN__": "verify",
-    "__STEP_RECORD_CONTAINMENT_ARN__": "record_containment",
-    "__STEP_BEGIN_DISPOSITION_ARN__": "begin_disposition",
-    "__STEP_HANDLE_REOPEN_ARN__": "handle_reopen",
-    "__STEP_GENERATE_REPORT_ARN__": "generate_report",
-    "__STEP_QA_ARN__": "qa",
-    "__STEP_CLOSE_ARN__": "close",
-    "__STEP_NO_RESPONSE_ARN__": "no_response",
-    "__STEP_RECORD_FAILURE_ARN__": "record_failure",
-    "__STEP_ESCALATE_ARN__": "escalate",
-    "__STEP_CANCEL_ARN__": "cancel",
-}
+ASL_STEP_PLACEHOLDERS = cold_chain_workflow().asl_step_placeholders()
 
-ASL_ENGAGE_PLACEHOLDERS = {
-    "__ENGAGE_CADENCE_ARN__": "cadence",
-    "__ENGAGE_INTERPRET_ARN__": "interpret",
-    "__ENGAGE_LIFECYCLE_ARN__": "lifecycle",
-}
+ASL_ENGAGE_PLACEHOLDERS = cold_chain_workflow().asl_engage_placeholders()
 
 #: Cold-chain state name to the phase that serves it. ``VerifyLoop`` calls the
-#: verify handler; its payload step name stays ``Verify``.
+#: verify handler; its payload step name stays ``Verify``. This is cold-chain
+#: ASL structure, not pack metadata, so it stays here as test support.
 WIRED_STATES = {
     "OPEN": "open",
     "GatherContext": "context",

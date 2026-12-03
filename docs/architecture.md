@@ -136,6 +136,8 @@ The cold-chain label is the main line of `domains/cold_chain_excursion/statemach
 
 CDK (Python) deploys four application stacks in us-east-1. There is no VPC. The same app can synth **main** or **dev** (`-c stage=main` or `-c stage=dev`). Dev CloudFormation names are `*-dev` and physical names are `oerf-dev-*`. GitHub Actions assumes an OIDC deploy role (`OerfGitHubDeployRole` on main, `OerfGitHubDeployRole-dev` from `develop`). The data stack does not depend on the compute stack: state machines refer to Lambda functions by name.
 
+One state machine per domain pack (ADR-044 section 3). `domains/<domain_id>/workflow.json` is the pack's workflow manifest: it names its ASL file, its step-handler map, and the stage, status, and action metadata the timeline and desk read. `oerf/platform/workflow/registry.py` reads the manifest and `infra/step_functions.py` derives the deployed function names and handler map from it, so a second pack deploys without a change to core code. The cold-chain pack is the first; it reproduces today's `oerf-cold-chain` / `oerf-engage-party` machines and `oerf-step-*` names exactly.
+
 | Stack | What it holds |
 | --- | --- |
 | `OerfDataStack` | Four DynamoDB tables, evidence and report buckets, Cognito (tenant claim and pre-token trigger), `oerf-cold-chain`, `oerf-engage-party`, the deploy role. |
