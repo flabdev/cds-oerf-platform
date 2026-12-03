@@ -445,7 +445,12 @@ def handler(
         raise
 
 
-def _handle_generic_event(event: dict[str, Any], signal: SignalDefinition, event_id: str, dependencies: IngestDependencies | None) -> dict[str, Any]:
+def _handle_generic_event(
+    event: dict[str, Any],
+    signal: SignalDefinition,
+    event_id: str,
+    dependencies: IngestDependencies | None,
+) -> dict[str, Any]:
     """Ingest a generic scalar signal for a shipment-bound device."""
     detail = event.get("detail")
     try:
@@ -517,7 +522,9 @@ def _handle_generic_event(event: dict[str, Any], signal: SignalDefinition, event
                     "consecutive_breaches": streak, "event_id": event_id}
         incident = ports.incidents.create(
             tenant_id=tenant_id, shipment_id=shipment_id, reason=reason,
-            config_version=config.version, config_snapshot=config.model_dump(mode="json"), domain=domain,
+            config_version=config.version,
+            config_snapshot=config.model_dump(mode="json"),
+            domain=domain,
         )
         first = ports.debounce.first_reading(
             tenant_id=tenant_id,

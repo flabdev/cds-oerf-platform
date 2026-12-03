@@ -1,7 +1,6 @@
 """Tests for the temperature trigger evaluator."""
 
 from pathlib import Path
-
 from types import SimpleNamespace
 
 import pytest
@@ -158,8 +157,12 @@ def test_generic_trigger_obeys_configured_debounce_count() -> None:
         metric="humidity", operator="above", threshold=5,
         reason_code="HC-022", debounce_readings=3,
     )])
-    assert evaluate_measurement_trigger(6, config, metric="humidity", consecutive_breaches=2) is None
-    assert evaluate_measurement_trigger(6, config, metric="humidity", consecutive_breaches=3) == "HC-022"
+    assert evaluate_measurement_trigger(
+        6, config, metric="humidity", consecutive_breaches=2
+    ) is None
+    assert evaluate_measurement_trigger(
+        6, config, metric="humidity", consecutive_breaches=3
+    ) == "HC-022"
 
 
 def test_generic_outside_range_and_all_supported_reason_codes() -> None:
@@ -176,6 +179,7 @@ def test_generic_outside_range_and_all_supported_reason_codes() -> None:
 
 def test_generic_reason_code_is_validated() -> None:
     from pydantic import ValidationError
+
     from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
 
     with pytest.raises(ValidationError):

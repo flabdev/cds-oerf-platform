@@ -7,10 +7,10 @@ incident, and it does not call AWS.
 
 from __future__ import annotations
 
-from math import isfinite
 import json
 from collections.abc import Mapping
 from importlib.resources import files
+from math import isfinite
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -64,7 +64,6 @@ class GenericTriggerConfig(BaseModel):
     debounce_readings: int
     reason_code: str
     window_seconds: int = 600
-    window_seconds: int = 600
 
     @field_validator("reason_code")
     @classmethod
@@ -77,7 +76,11 @@ class GenericTriggerConfig(BaseModel):
     @classmethod
     def valid_threshold(cls, value: float | list[float]) -> float | list[float]:
         if isinstance(value, list):
-            if len(value) != 2 or not all(isfinite(float(item)) for item in value) or value[0] >= value[1]:
+            if len(value) != 2:
+                raise ValueError("range threshold must be finite [min, max] with min < max")
+            if not all(isfinite(float(item)) for item in value):
+                raise ValueError("range threshold must be finite [min, max] with min < max")
+            if value[0] >= value[1]:
                 raise ValueError("range threshold must be finite [min, max] with min < max")
         elif not isfinite(float(value)):
             raise ValueError("threshold must be finite")
@@ -90,8 +93,19 @@ class GenericTriggerConfig(BaseModel):
             raise ValueError("metric must be non-empty")
         return value.strip()
 
+    @field_validator("operator")
+    @classmethod
     def supported_operator(cls, value: str) -> str:
-        if value not in {"above", "below", "at_or_above", "at_or_below", "equals", "not_equals", "outside_range"}:
+        supported = {
+            "above",
+            "below",
+            "at_or_above",
+            "at_or_below",
+            "equals",
+            "not_equals",
+            "outside_range",
+        }
+        if value not in supported:
             raise ValueError("unsupported generic trigger operator")
         return value
 

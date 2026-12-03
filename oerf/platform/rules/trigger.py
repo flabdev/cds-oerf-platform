@@ -154,7 +154,16 @@ def evaluate_measurement_trigger(
     threshold = trigger.threshold
     reason_code = trigger.reason_code
     debounce = trigger.debounce_readings
-    if operator not in {"above", "below", "at_or_above", "at_or_below", "equals", "not_equals", "outside_range"}:
+    supported_operators = {
+        "above",
+        "below",
+        "at_or_above",
+        "at_or_below",
+        "equals",
+        "not_equals",
+        "outside_range",
+    }
+    if operator not in supported_operators:
         raise ValueError(f"unsupported trigger operator {operator!r}")
     if operator == "outside_range":
         if not isinstance(threshold, (list, tuple)) or len(threshold) != 2:
