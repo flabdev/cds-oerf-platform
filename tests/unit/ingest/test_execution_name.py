@@ -93,8 +93,15 @@ def test_only_ingest_starts_an_execution_and_cancel_rebuilds_that_name() -> None
         for keyword in node.keywords
         if keyword.arg == "name"
     ]
-    assert len(starts) == 1
-    assert isinstance(starts[0], ast.Name)
-    assert _assigned_from_execution_name(tree, starts[0].id)
+    assert len(starts) == 2
+    assert all(
+        (isinstance(value, ast.Name) and _assigned_from_execution_name(tree, value.id))
+        or (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id == "_execution_name"
+        )
+        for value in starts
+    )
     cancel = _CANCEL.read_text(encoding="utf-8")
     assert "from oerf.platform.ingest.handler import _execution_name" in cancel
