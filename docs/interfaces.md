@@ -1,6 +1,10 @@
 # OERF interface contract
 
-**FROZEN v1.69** — authored 2026-10-18 by OERF-304 (Ananda).
+**FROZEN v1.70** — authored 2026-10-18 by OERF-304 (Ananda).
+
+- v1.70 (2026-12-04) `oerf-channel-router` accepts `step_name=EngagementBroadcast` with the existing one-way event fields, a non-empty `recipients` list, and top-level `dedupe_key`. Every recipient requires unique non-blank `recipient_id` and non-blank `role`; optional `contact_id` overrides `facts.contact_id`. The whole list is validated before sending. Each recipient uses the one-way policy/address path and dedupe key `{dedupe_key}:{recipient_id}`; no reply-correlation row or task token is created. The result is `{status, results, recipient_count, sent_count, simulated_count, skipped_count, failed_count}`; status is `sent` when all outcomes are `sent`, `simulated`, or `skipped`, otherwise `partial`. Missing/empty recipients return `failed` / `recipients_required`; invalid recipient input returns `failed` / `invalid_broadcast` with no sends.
+
+  Domain packs may define report layout as non-empty `report.sections`, an array of unique `{id, title}` objects (`id` is an identifier; title defaults to id). Missing layout uses the cold-chain-compatible default; invalid layout fails report generation. The ordered layout drives rendered HTML section IDs/titles and `ReportReceipt.sections`. Unknown section IDs render `report_sections` data persisted on the incident or step workflow; generic values are HTML-escaped and recursively filtered for private keys (including normalized snake/camel forms such as `contact_id`, `providerMsgId`, and `taskToken`).
 
 - v1.69 (2026-11-30) `GET /incidents/{id}` on the REST dashboard handler returns top-level `domain` from incident META. The read layer always loaded it; the dashboard detail projection now passes it through (`null` when absent).
 

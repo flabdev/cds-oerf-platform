@@ -476,6 +476,29 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         from oerf.platform.channels.one_way import send_one_way
 
         return send_one_way(event)
+    if event.get("step_name") == "EngagementBroadcast":
+        from oerf.platform.channels.broadcast import broadcast
+
+        recipients = event.get("recipients")
+        if not isinstance(recipients, list) or not recipients:
+            return {"status": "failed", "error": "recipients_required", "results": []}
+        try:
+            results = broadcast(event, recipients)
+        except (TypeError, ValueError):
+            return {"status": "failed", "error": "invalid_broadcast", "results": []}
+        statuses = [result.get("status") for result in results]
+        complete = all(status in {"sent", "simulated", "skipped"} for status in statuses)
+        return {
+            "status": "sent" if complete else "partial",
+            "results": results,
+            "recipient_count": len(results),
+            "sent_count": sum(status == "sent" for status in statuses),
+            "simulated_count": sum(status == "simulated" for status in statuses),
+            "skipped_count": sum(status == "skipped" for status in statuses),
+            "failed_count": sum(
+                status not in {"sent", "simulated", "skipped"} for status in statuses
+            ),
+        }
     tenant_id = _required_text(event.get("tenant_id"))
     incident_id = event.get("incident_id", "unknown")
     if tenant_id is None:

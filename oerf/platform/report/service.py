@@ -17,8 +17,8 @@ def publish_report(
 ) -> ReportReceipt:
     """Render HTML, optionally convert it, and store the next immutable version."""
 
-    backend = pdf_backend if pdf_backend is not None else os.environ.get(
-        "REPORT_PDF_BACKEND", "none"
+    backend = (
+        pdf_backend if pdf_backend is not None else os.environ.get("REPORT_PDF_BACKEND", "none")
     )
     html = render_html(document)
     body, extension = html.encode("utf-8"), "html"
@@ -26,13 +26,14 @@ def publish_report(
         rendered = _render_pdf(html)
         if rendered is not None:
             body, extension = rendered, "pdf"
-    return store.save(
+    receipt = store.save(
         document.tenant_id,
         document.incident_id,
         body,
         extension,
         document.generated_at,
     )
+    return receipt.model_copy(update={"sections": list(document.sections)})
 
 
 def _render_pdf(html: str) -> bytes | None:

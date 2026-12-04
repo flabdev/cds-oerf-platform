@@ -1,5 +1,23 @@
 {
   "id": "cold_chain_excursion",
   "version": 1,
-  "domain_schema": "domain_schema.json"
+  "domain_schema": "domain_schema.json",
+  "report": {
+    "sections": [
+      {"id": "incident", "title": "Incident"},
+      {"id": "shipment", "title": "Shipment"},
+      {"id": "temperature_timeline", "title": "Temperature timeline"},
+      {"id": "state_timeline", "title": "State timeline"},
+      {"id": "signal_chart", "title": "Signal chart"},
+      {"id": "diagnosis", "title": "Diagnosis"},
+      {"id": "evidence", "title": "Evidence"},
+      {"id": "options", "title": "Options"},
+      {"id": "approval", "title": "Approval"},
+      {"id": "facility", "title": "Facility"},
+      {"id": "actions", "title": "Actions"},
+      {"id": "containment", "title": "Containment"},
+      {"id": "qa_disposition", "title": "QA disposition"},
+      {"id": "decision_trace", "title": "Decision trace"}
+    ]
+  }
 }
