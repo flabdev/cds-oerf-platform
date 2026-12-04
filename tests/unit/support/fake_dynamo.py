@@ -68,9 +68,18 @@ class FakeDynamoClient:
                 ]
             found.sort(key=lambda item: item.get("GSI1SK", {}).get("S", ""))
             return {"Items": found}
-        if ":pk" not in KeyConditionExpression or ":prefix" not in KeyConditionExpression:
+        if ":pk" not in KeyConditionExpression:
             raise client_error("ValidationException")
         pk = ExpressionAttributeValues[":pk"]["S"]
+        if ":prefix" not in KeyConditionExpression:
+            with self._guard:
+                found = [
+                    _copy(item)
+                    for (table, item_pk, _), item in self._items.items()
+                    if table == TableName and item_pk == pk
+                ]
+            found.sort(key=lambda item: item["sk"]["S"])
+            return {"Items": found}
         prefix = ExpressionAttributeValues[":prefix"]["S"]
         # DynamoDB rejects begins_with with an empty string.
         if prefix == "":

@@ -27,6 +27,7 @@ from oerf.platform.storage.dynamo import (
     s,
     text,
 )
+from oerf.platform.tenancy.published import opt_out_extra
 
 SANDBOX_TENANT = "sbx"
 DAILY_JOIN_CAP = 20
@@ -139,7 +140,7 @@ def handle_sandbox_message(
     if prior is not None:
         _ensure_contact(registry, prior)
         return prior
-    if is_opt_out(message.text):
+    if is_opt_out(message.text, extra=opt_out_extra()):
         return _stop(message, registry=registry, store=store)
     if not is_join(message.text):
         return _remember(store, message.provider_msg_id, _plain("ignored", IGNORED_NOTICE))

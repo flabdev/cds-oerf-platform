@@ -10,6 +10,10 @@ Desk, judge, and demo passwords are not stored in this repository. `make dev-use
 
 Configuration may name an SSM or Secrets Manager path. It must not contain the secret value. `communication_profile` holds tone, locale, and branding only.
 
+## History scan
+
+`.gitleaks.toml` is the secret scan for this repository, including history (`gitleaks detect`). Do not add an allowlist entry for README, docs, or seed data.
+
 ## Scope
 
 This policy covers the code in this repository. A deployment's AWS account, Cognito users, and channel credentials are the operator's responsibility.

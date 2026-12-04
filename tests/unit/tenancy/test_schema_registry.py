@@ -94,6 +94,17 @@ def test_file_and_dynamo_lookups_reject_an_escaping_domain() -> None:
             lookup("..")
 
 
+def test_tenant_seed_lookup_rejects_a_parent_domain(tmp_path: Path) -> None:
+    leaked = tmp_path / "sim" / "seed" / "t1" / "outside.json"
+    leaked.parent.mkdir(parents=True)
+    leaked.write_text('{"leaked": true}\n', encoding="utf-8")
+    (tmp_path / "domains").mkdir()
+    repository = FileConfigRepository(tmp_path)
+
+    with pytest.raises(ConfigInvalid, match="valid domain id"):
+        repository.read_tenant_config("t1", "../outside")
+
+
 def _pack(root: Path, domain_id: str, *, schema_name: str) -> Path:
     domain = root / domain_id
     domain.mkdir()

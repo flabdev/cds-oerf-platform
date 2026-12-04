@@ -30,6 +30,21 @@ from oerf.platform.storage.dynamo import (
 )
 
 AUDIENCE_TENANT = "t1"
+
+
+def audience_tenant() -> str:
+    """The sandbox tenant. PLATFORM#SETTINGS overrides the packaged t1 default."""
+
+    try:
+        from oerf.platform.tenancy.published import platform_settings, published_store_from_env
+
+        store = published_store_from_env()
+        if store is None:
+            return AUDIENCE_TENANT
+        chosen = platform_settings(store).sandbox_audience_tenant
+    except Exception:
+        return AUDIENCE_TENANT
+    return chosen or AUDIENCE_TENANT
 AUDIENCE_KEYWORD = "join driver"
 DAILY_CAP = 20
 SESSION_LENGTH = timedelta(hours=24)
@@ -213,7 +228,7 @@ class MemoryAudienceStore:
             return self._remember(message.provider_msg_id, "full", "No demo shipment is free.")
         contact_id = _contact_id(e164)
         session = AudienceSession(
-            tenant_id=AUDIENCE_TENANT,
+            tenant_id=audience_tenant(),
             contact_id=contact_id,
             display_name=f"{DISPLAY_PREFIX} {contact_id[-4:]}",
             shipment_id=shipment_id,
@@ -295,7 +310,7 @@ class DynamoAudienceStore:
         self._pool = pool
 
     def recall(self, message_id: str) -> AudienceResult | None:
-        item = self._get(self._tenant, f"TENANT#{AUDIENCE_TENANT}", f"AUDIENCEMSG#{message_id}")
+        item = self._get(self._tenant, f"TENANT#{audience_tenant()}", f"AUDIENCEMSG#{message_id}")
         if not item:
             return None
         contact_id = text(item.get("contact_id", {"S": ""}))
@@ -331,7 +346,7 @@ class DynamoAudienceStore:
             return self._remember(message.provider_msg_id, "full", "No demo shipment is free.")
         contact_id = _contact_id(e164)
         session = AudienceSession(
-            tenant_id=AUDIENCE_TENANT,
+            tenant_id=audience_tenant(),
             contact_id=contact_id,
             display_name=f"{DISPLAY_PREFIX} {contact_id[-4:]}",
             shipment_id=shipment_id,
@@ -357,7 +372,7 @@ class DynamoAudienceStore:
         response = self._client.scan(TableName=self._tenant)  # type: ignore[attr-defined]
         found: list[AudienceSession] = []
         for item in response.get("Items", []):
-            if text(item.get("pk", {"S": ""})) != f"TENANT#{AUDIENCE_TENANT}":
+            if text(item.get("pk", {"S": ""})) != f"TENANT#{audience_tenant()}":
                 continue
             if not text(item.get("sk", {"S": ""})).startswith("AUDIENCE#"):
                 continue
@@ -373,7 +388,7 @@ class DynamoAudienceStore:
             registry.remove_contact(session.tenant_id, session.contact_id)
         self._client.delete_item(  # type: ignore[attr-defined]
             TableName=self._tenant,
-            Key=key(f"TENANT#{AUDIENCE_TENANT}", f"AUDIENCE#{contact_id}"),
+            Key=key(f"TENANT#{audience_tenant()}", f"AUDIENCE#{contact_id}"),
         )
 
     def assign(
@@ -404,7 +419,7 @@ class DynamoAudienceStore:
         return updated
 
     def _session(self, contact_id: str) -> AudienceSession | None:
-        item = self._get(self._tenant, f"TENANT#{AUDIENCE_TENANT}", f"AUDIENCE#{contact_id}")
+        item = self._get(self._tenant, f"TENANT#{audience_tenant()}", f"AUDIENCE#{contact_id}")
         if not item:
             return None
         return _session_from_item(item)
@@ -474,7 +489,7 @@ class DynamoAudienceStore:
 
         item = self._get(
             self._tenant,
-            f"TENANT#{AUDIENCE_TENANT}",
+            f"TENANT#{audience_tenant()}",
             f"SHIPMENT#{shipment_id}",
         )
         if not item or "driver" not in item:
@@ -519,7 +534,7 @@ class DynamoAudienceStore:
         session: AudienceSession | None = None,
     ) -> AudienceResult:
         item = {
-            **key(f"TENANT#{AUDIENCE_TENANT}", f"AUDIENCEMSG#{message_id}"),
+            **key(f"TENANT#{audience_tenant()}", f"AUDIENCEMSG#{message_id}"),
             "outcome": s(outcome),
             "notice": s(notice),
         }

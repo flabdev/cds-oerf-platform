@@ -63,6 +63,7 @@ from oerf.platform.tenancy.config_resolver import (
     get_config,
 )
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
+from oerf.platform.tenancy.published import version_pins
 from oerf.platform.tenancy.registry import (
     DeviceBinding,
     DomainResolutionError,
@@ -416,6 +417,7 @@ def handler(
                     "shipment": _shipment_for_execution(shipment),
                     "config_version": config.version,
                     "config_snapshot": config.model_dump(mode="json"),
+                    "published_versions": _published_versions(tenant_id, config.version),
                 },
             },
         )
@@ -690,6 +692,20 @@ def _event_identity(event: Mapping[str, Any]) -> str:
         detail = detail if isinstance(detail, Mapping) else {}
         raw = f"{detail.get('device_id', '')}#{detail.get('seq', '')}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _published_versions(tenant_id: str, config_version: int) -> dict[str, Any]:
+    """Versions pinned at open. A missing row is the packaged file, version 0."""
+
+    try:
+        from oerf.platform.tenancy.published import published_store_from_env
+
+        store = published_store_from_env()
+    except Exception:
+        store = None
+    return version_pins(tenant_id, config_version=config_version, store=store).model_dump(
+        mode="json"
+    )
 
 
 def _shipment_for_execution(shipment: Mapping[str, Any]) -> dict[str, Any]:
