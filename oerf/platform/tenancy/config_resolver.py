@@ -25,6 +25,7 @@ from oerf.platform.tenancy.config_errors import (
     TenantNotFound,
 )
 from oerf.platform.tenancy.context import TenantContext
+from oerf.platform.tenancy.decision_model import DecisionModel
 from oerf.platform.tenancy.schema_registry import DomainSchemaRegistry, require_domain_id
 
 
@@ -208,14 +209,23 @@ class CommunicationProfile(BaseModel):
 
 
 PLATFORM_KEYS = frozenset(
-    {"domain", "version", "status", "evidence", "calendar", "communication_profile"}
+    {
+        "domain",
+        "version",
+        "status",
+        "evidence",
+        "calendar",
+        "communication_profile",
+        "decision_model",
+    }
 )
+_REQUIRED_PLATFORM_KEYS = PLATFORM_KEYS - {"decision_model"}
 
 PLATFORM_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": False,
-    "required": sorted(PLATFORM_KEYS),
+    "required": sorted(_REQUIRED_PLATFORM_KEYS),
     "properties": {
         "domain": {"type": "string", "minLength": 1},
         "version": {"type": "integer", "minimum": 1},
@@ -237,6 +247,7 @@ PLATFORM_SCHEMA: dict[str, Any] = {
                 "branding": {"type": "string", "minLength": 1},
             },
         },
+        "decision_model": {"type": "object"},
     },
 }
 
@@ -252,6 +263,7 @@ class PlatformConfig(BaseModel):
     evidence: EvidenceConfig
     calendar: str
     communication_profile: CommunicationProfile
+    decision_model: DecisionModel | None = None
 
 
 class ResolvedDocument(BaseModel):
@@ -490,7 +502,7 @@ def as_cold_chain(document: ResolvedDocument) -> ResolvedConfig:
     try:
         return ResolvedConfig.model_validate(
             {
-                **document.platform.model_dump(),
+                **document.platform.model_dump(exclude={"decision_model"}),
                 **document.section,
                 "tenant_id": document.tenant_id,
             }

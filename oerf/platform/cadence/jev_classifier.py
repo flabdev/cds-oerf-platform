@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any
 
 from oerf.platform.agent.jev import (
@@ -91,6 +92,10 @@ PROPOSALS: dict[str, tuple[str, str]] = {
 #: A letter, an optional separator, and two digits, each optionally spaced:
 #: ``E17``, ``e-17``, ``e.22``, ``E 1 7``. Candidates only; the catalog decides.
 _FAULT_CODE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z])[\s.\-]{0,2}(\d)\s?(\d)(?![A-Za-z0-9])")
+#: A published QUESTION row can replace the packaged pattern for one invocation.
+fault_code_pattern: ContextVar[re.Pattern[str] | None] = ContextVar(
+    "fault_code_pattern", default=None
+)
 
 
 class JevReplyClassifier:
@@ -191,9 +196,10 @@ def fault_code(
 
     if knows_fault_code is None:
         return None
+    regex = fault_code_pattern.get() or _FAULT_CODE
     candidates = {
         f"{letter}{first}{second}".upper()
-        for letter, first, second in _FAULT_CODE.findall(reply_text)
+        for letter, first, second in regex.findall(reply_text)
     }
     known: set[str] = set()
     for candidate in candidates:
