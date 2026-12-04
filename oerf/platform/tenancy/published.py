@@ -80,6 +80,7 @@ class VersionPins(BaseModel):
     channels: int = 0
     comms: int = 0
     cadence: dict[str, int] = Field(default_factory=dict)
+    questions: dict[str, int] = Field(default_factory=dict)
 
 
 class PublishedRows(Protocol):
@@ -95,6 +96,9 @@ class PublishedRows(Protocol):
     def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
         """Return the published message catalog."""
 
+    def questions(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
+        """Return the published QUESTION document for one policy."""
+
     def platform_settings(self) -> Mapping[str, Any] | None:
         """Return PLATFORM#SETTINGS, or None when unset."""
 
@@ -109,12 +113,14 @@ class MemoryRows:
         channels: dict[tuple[str, str], Mapping[str, Any]] | None = None,
         cadence: dict[tuple[str, str], Mapping[str, Any]] | None = None,
         comms: dict[tuple[str, str], Mapping[str, Any]] | None = None,
+        questions: dict[tuple[str, str], Mapping[str, Any]] | None = None,
         settings: Mapping[str, Any] | None = None,
     ) -> None:
         self._profiles = profiles or {}
         self._channels = channels or {}
         self._cadence = cadence or {}
         self._comms = comms or {}
+        self._questions = questions or {}
         self._settings = settings
 
     def profile(self, tenant_id: str) -> Mapping[str, Any] | None:
@@ -128,6 +134,9 @@ class MemoryRows:
 
     def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
         return self._comms.get((tenant_id, profile))
+
+    def questions(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
+        return self._questions.get((tenant_id, policy_id))
 
     def platform_settings(self) -> Mapping[str, Any] | None:
         return self._settings
@@ -152,6 +161,9 @@ class DynamoRows:
 
     def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
         return _versioned(self, tenant_id, f"COMMS#{profile}")
+
+    def questions(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
+        return _versioned(self, tenant_id, f"QUESTION#{policy_id}")
 
     def platform_settings(self) -> Mapping[str, Any] | None:
         if self._platform is None:
@@ -361,11 +373,17 @@ def version_pins(
         row = store.cadence(tenant_id, policy_id) if store is not None else None
         version = row.get("version") if isinstance(row, Mapping) else 0
         cadence[policy_id] = version if isinstance(version, int) else 0
+    question_versions: dict[str, int] = {}
+    for policy_id in ("critical_field", "partner_request"):
+        row = store.questions(tenant_id, policy_id) if store is not None else None
+        version = row.get("version") if isinstance(row, Mapping) else 0
+        question_versions[policy_id] = version if isinstance(version, int) else 0
     return VersionPins(
         config=config_version,
         channels=channels.version,
         comms=comms.version,
         cadence=cadence,
+        questions=question_versions,
     )
 
 
