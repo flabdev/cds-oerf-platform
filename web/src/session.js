@@ -1,4 +1,4 @@
-/** Cognito sign-in and dashboard API calls. Incomplete settings keep the sample desk. */
+/** Cognito sign-in and tenant-scoped dashboard API calls. */
 
 import { readTransitions } from "./states.js";
 
@@ -161,6 +161,10 @@ export function exchangeOnce(args) {
   return exchangeFlight.promise;
 }
 
+export async function loadDeskMetadata(apiUrl, token, fetchImpl = fetch) {
+  return apiResult(apiUrl, token, "/desk/metadata", { method: "GET" }, fetchImpl);
+}
+
 export async function loadIncidents(apiUrl, token, fetchImpl = fetch) {
   const body = await apiResult(apiUrl, token, "/incidents", { method: "GET" }, fetchImpl);
   return Array.isArray(body.incidents) ? body.incidents.map(presentIncident) : [];
@@ -189,28 +193,16 @@ export async function sendDashboard(apiUrl, token, request, fetchImpl = fetch) {
  * An allowance change is three calls: save the draft, validate it, then publish.
  * Publishing moves the ACTIVE pointer, so a draft-only save leaves the tenant unchanged.
  */
-export async function publishAllowance(submit, tenantId, draft) {
-  const configPath = `/admin/tenants/${encodeURIComponent(tenantId)}/domains/cold_chain_excursion/config`;
+export async function publishDomainConfig(submit, tenantId, domain, draft) {
+  const configPath = `/admin/tenants/${encodeURIComponent(tenantId)}/domains/${encodeURIComponent(domain)}/config`;
   await submit({ method: "PUT", path: configPath, body: draft });
-
-  const validation = await submit({
-    method: "POST",
-    path: `${configPath}/validate`,
-    body: {},
-  });
+  const validation = await submit({ method: "POST", path: `${configPath}/validate`, body: {} });
   const issues = Array.isArray(validation?.issues) ? validation.issues : [];
   if (issues.length) {
-    const details = issues
-      .map((issue) => [issue.path, issue.message].filter(Boolean).join(": "))
-      .filter(Boolean);
+    const details = issues.map((issue) => [issue.path, issue.message].filter(Boolean).join(": ")).filter(Boolean);
     throw new Error(details.length ? `Configuration is invalid: ${details.join("; ")}` : "Configuration is invalid");
   }
-
-  return submit({
-    method: "POST",
-    path: `${configPath}/publish`,
-    body: {},
-  });
+  return submit({ method: "POST", path: `${configPath}/publish`, body: {} });
 }
 
 export function localTime(value, timeZone) {

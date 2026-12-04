@@ -21,6 +21,8 @@ test("tenths keep one decimal for the allowance readout", () => {
 test("temperatures keep one decimal and the unit", () => {
   assert.equal(formatTemperature(8.36), "8.4 °C");
   assert.equal(formatTemperature(8), "8.0 °C");
+  assert.equal(formatTemperature(0, "°F"), "32.0 °F");
+  assert.equal(formatTemperature(0, "K"), "273.1 K");
   assert.equal(formatTemperature("8.4"), null);
 });
 

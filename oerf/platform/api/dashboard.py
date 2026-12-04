@@ -30,6 +30,7 @@ from oerf.platform.tenancy.config_resolver import ConfigInvalid, FileConfigRepos
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.lifecycle import delete_tenant_rows, provision, reject_secrets
 from oerf.platform.tenancy.publisher import ConfigPublisher
+from oerf.platform.workflow import load_workflow
 
 _ACTIONS = frozenset({"confirm_transfer", "pick_option", "cancel", "review_qa"})
 _ACTION_FIELDS = frozenset(
@@ -90,6 +91,7 @@ class DashboardServices:
     audits: AuditLog | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     cadence_schema: dict[str, Any] | None = None
+    config_files: FileConfigRepository | None = None
 
 
 class MemoryIncidentQuery:
@@ -199,6 +201,8 @@ def dispatch(
 
     incident_id = _match(r"^/incidents/([^/]+)$", path)
     action_id = _match(r"^/incidents/([^/]+)/actions$", path)
+    if method == "GET" and path == "/desk/metadata":
+        return _desk_metadata(principal, services)
     if method == "GET" and path == "/incidents":
         return _list(principal, services, limit=limit, cursor=cursor)
     if method == "GET" and incident_id and "/actions" not in path:
@@ -267,15 +271,97 @@ def services_from_env() -> DashboardServices:
         or os.environ.get("ACTION_QUEUE_URL", "").strip()
     )
     if table:
+        dynamodb = boto3.client("dynamodb")
         queries: IncidentQuery = DynamoIncidentQuery(
-            boto3.client("dynamodb"),
+            dynamodb,
             table,
             tenant_table=tenant_table,
         )
     else:
+        dynamodb = None
         queries = MemoryIncidentQuery([])
     queue = SqsActionQueue(boto3.client("sqs"), queue_url) if queue_url else None
-    return DashboardServices(queries=queries, queue=queue)
+    repository = (
+        DynamoConfigRepository(dynamodb, tenant_table)
+        if dynamodb is not None and tenant_table
+        else None
+    )
+    publisher = ConfigPublisher(repository) if repository is not None else None
+    return DashboardServices(
+        queries=queries, queue=queue, repository=repository, publisher=publisher
+    )
+
+
+def _desk_metadata(
+    principal: Principal, services: DashboardServices
+) -> tuple[int, dict[str, Any]]:
+    """Resolve the authenticated tenant's subscribed pack and effective settings."""
+
+    denied = _need_tenant(principal)
+    if denied:
+        return denied
+    repository = services.repository
+    config_files = services.config_files or FileConfigRepository()
+    try:
+        if repository is None:
+            domains = config_files.domains(principal.tenant_id or "")
+            if not domains:
+                return 404, {"error": "domain_not_subscribed"}
+            domain = domains[0]
+            pack = config_files.read_pack(domain)
+            schema = config_files.read_schema(domain)
+            settings = _deep_merge(
+                config_files.read_defaults(domain),
+                config_files.read_tenant_config(principal.tenant_id or "", domain),
+            )
+        else:
+            domains = repository.domains(principal.tenant_id or "")
+            if not domains:
+                return 404, {"error": "domain_not_subscribed"}
+            domain = domains[0]
+            pack = repository.read_pack(domain)
+            schema = repository.read_schema(domain)
+            settings = _deep_merge(
+                repository.read_defaults(domain),
+                repository.read_tenant_config(principal.tenant_id or "", domain),
+            )
+        desk = _desk_contract(pack, domain)
+    except (ConfigInvalid, DomainNotFound, ValueError) as exc:
+        return 503, {"error": "configuration_invalid", "message": str(exc)}
+    return 200, {
+        "domain": domain,
+        "pack": pack,
+        "desk": desk,
+        "schema": schema,
+        "settings": settings,
+    }
+
+
+def _desk_contract(pack: dict[str, Any], domain: str) -> dict[str, Any]:
+    """Combine pack labels/units with workflow-owned stage and status metadata."""
+
+    desk = dict(pack.get("desk", {}))
+    workflow = load_workflow(domain)
+    desk["stages"] = [{"id": stage.id, "label": stage.label} for stage in workflow.stages]
+    desk["states"] = {
+        status.state: {
+            "label": status.label,
+            "tone": status.tone,
+            "stage": status.stage,
+        }
+        for status in workflow.statuses
+    }
+    return desk
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(merged.get(key), dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def _list(

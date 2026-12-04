@@ -116,7 +116,7 @@ Owners follow Vivek's list where his ticket names one. **The tracker Status colu
 | K14 | Geo-ranked resources | 8 | K5 | Not started | Not started |
 | K16 | Broadcast and roll-call engagement | 8 | K13 | Not started | Not started |
 | K17 | Generic report sections | 8 | K13 | Not started | Not started |
-| K18 | Generic desk | 8 | K8, K13 | Not started | Not started |
+| K18 | Generic desk | 8 | K8, K13 | Not started | **IN REVIEW — `feature/generic-desk`** (see §5.5) |
 | K20 | Second domain: building fire alert | 9 | K11–K16 | Not started | Not started |
 | K21 | Multi-tenant test matrix | 9 | K20 | Not started | Not started |
 | K23 | Adopter guides | 9 | K20, K22 | Not started | Not started |
@@ -251,6 +251,36 @@ The IDE checkout `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform` (branch `
 **Decision needed (do not silently absorb into K13):** these uncommitted changes are either (a) a K4 follow-up,
 (b) part of **K28** (which explicitly owns action_handler route reconciliation and the remaining fail-closed
 fallback), or (c) to be discarded. Agree with the user before touching that checkout. **Never `git reset`/`clean` it.**
+
+---
+
+### 5.5 K18 — Generic desk (`feature/generic-desk`)
+
+**Tracker detail (verbatim):** *"Audit C-04, HC-051–053/055/088: labels, units, stage names and settings schema from the
+pack; remove `PH-2841`/`FAC-A` fixtures and the 2–8 °C copy from the bundle; schema-driven settings forms."*
+
+**What shipped:**
+- Pack `desk` block (labels + units) added: `domains/cold_chain_excursion/pack.json`. Stage/status label+tone+stage are
+  not duplicated there — the desk endpoint reads them from the K13 workflow registry.
+- New tenant-scoped `GET /desk/metadata` (`oerf/platform/api/dashboard.py` `_desk_metadata` + `_desk_contract`; route in
+  `infra/stacks/api_stack.py`). Resolves claim-tenant domains → pack, schema, effective settings, and the desk
+  label/unit/stage/status contract. `services_from_env` now also builds the Dynamo config repository + publisher.
+- Web reads it: `web/src/session.js` `loadDeskMetadata` (+ `publishDomainConfig` generalized off the cold-chain
+  literal), `web/src/live.jsx` loads incidents and metadata together and clears metadata on sign-out.
+- `web/src/states.js` no longer bundles stage/state tables — `stateMeta`/`stageProgress` render entirely from the pack
+  metadata. `StatePill` passes the metadata through. The `PH-2841`/`FAC-A` fixtures and the 2–8 °C copy are gone from
+  `App.jsx`; desk chrome (nav, search, empty states, brand) reads pack labels with neutral fallbacks.
+- Units: `displayTemperature`/`formatTemperature`/`formatLimit` are unit-aware (°C/°F/K); `buildDesk`/`temperaturePlot`
+  convert values and the range band for display while keeping Celsius as the wire format.
+- Settings: new `web/src/components/SchemaForm.jsx` renders a schema-driven form beside the advanced JSON editor.
+
+**Tests:** `web/src/deskView.test.js`, `format.test.js`, `session.test.js` cover unit-aware display and the metadata
+endpoint; `tests/unit/api/test_dashboard.py` covers the tenant-scoped metadata contract. Verified green:
+`npm test` (67), `node scripts/check-no-stage-values.mjs` (0), `pytest -q -m "not aws"` (1487 passed, 1 skipped).
+
+**Remaining/watch:** K28 still owns the platform-runtime cold-chain literals (`agent/runtime.py`, cadence schema,
+engagement messages). K18 changes the desk wire shape, so `docs/interfaces.md` §7.1 (owned by Ananda) should be
+reconciled before merge.
 
 ---
 

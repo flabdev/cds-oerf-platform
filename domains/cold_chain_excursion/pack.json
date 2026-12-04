@@ -2,6 +2,21 @@
   "id": "cold_chain_excursion",
   "version": 1,
   "domain_schema": "domain_schema.json",
+  "desk": {
+    "labels": {
+      "product": "Shipment",
+      "product_plural": "Shipments",
+      "resource_plural": "Facilities",
+      "temperature": "Temperature",
+      "range": "Safe range",
+      "allowance": "Excursion allowance",
+      "desk": "Excursion desk"
+    },
+    "units": {
+      "temperature": "°C",
+      "time": "min"
+    }
+  },
   "report": {
     "sections": [
       {"id": "incident", "title": "Incident"},
