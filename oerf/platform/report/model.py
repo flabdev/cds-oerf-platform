@@ -53,6 +53,15 @@ class ReportDocument(BaseModel):
     containment: str | None = None
     qa_disposition: str | None = None
     decision_trace: DecisionTrace | None = None
+    domain_sections: dict[str, Any] = Field(default_factory=dict)
+    section_layout: list[dict[str, str]] = Field(default_factory=list)
+
+    @property
+    def sections(self) -> tuple[str, ...]:
+        """Pack-defined section ids, or the cold-chain-compatible defaults."""
+        return (
+            tuple(item["id"] for item in self.section_layout) if self.section_layout else SECTIONS
+        )
 
 
 class ReportReceipt(BaseModel):
@@ -71,6 +80,7 @@ SECTIONS = (
     "shipment",
     "temperature_timeline",
     "state_timeline",
+    "signal_chart",
     "diagnosis",
     "evidence",
     "options",

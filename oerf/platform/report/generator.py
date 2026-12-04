@@ -13,14 +13,18 @@ import os
 import time
 from datetime import UTC, datetime
 from decimal import Decimal
+from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
 import boto3
 
 from oerf.platform.observability.logging import get_logger, log
-from oerf.platform.report.model import DecisionTrace, ReportDocument, ReportOption
+from oerf.platform.report.model import SECTIONS, DecisionTrace, ReportDocument, ReportOption
 from oerf.platform.report.service import publish_report
 from oerf.platform.report.store import MemoryReportStore, S3ReportStore
+from oerf.platform.tenancy.schema_registry import DomainSchemaRegistry
+from oerf.platform.workflow.registry import COLD_CHAIN_DOMAIN
 
 logger = get_logger(__name__)
 logger.setLevel(logging.INFO)
@@ -75,15 +79,15 @@ def format_report_markdown(incident: dict[str, Any]) -> str:
 ---
 
 ## 1. Initial Sensor Alarm
-- **Sensor Reading**: `{json.dumps(incident.get('sensor_reading', {}))}`
+- **Sensor Reading**: `{json.dumps(incident.get("sensor_reading", {}))}`
 
 ## 2. Multimodal AI Evidence Extraction (Bedrock Vision)
-- **Setpoint Temp**: `{evidence.get('setpoint_temp_c', 'N/A')} °C`
-- **Ambient Temp**: `{evidence.get('ambient_temp_c', 'N/A')} °C`
-- **Fault Codes**: `{evidence.get('fault_codes', [])}`
-- **Alarm Status**: `{evidence.get('alarm_status', 'N/A')}`
-- **Door Status**: `{evidence.get('door_alarm_status', 'N/A')}`
-- **Readout Summary**: {evidence.get('display_readout_summary', 'None')}
+- **Setpoint Temp**: `{evidence.get("setpoint_temp_c", "N/A")} °C`
+- **Ambient Temp**: `{evidence.get("ambient_temp_c", "N/A")} °C`
+- **Fault Codes**: `{evidence.get("fault_codes", [])}`
+- **Alarm Status**: `{evidence.get("alarm_status", "N/A")}`
+- **Door Status**: `{evidence.get("door_alarm_status", "N/A")}`
+- **Readout Summary**: {evidence.get("display_readout_summary", "None")}
 
 ## 3. Resolution & Human Approval Timeline
 | Time (UTC) | Event | Details / Notes |
@@ -208,7 +212,97 @@ def _document(
         qa_disposition=_optional_text(incident.get("qa_disposition")),
         decision_trace=_decision_trace(context, assessment, options)
         or _trace(incident.get("decision_trace")),
+        domain_sections=_report_sections(incident, workflows, sensor_rows),
+        section_layout=_report_layout(incident.get("domain")),
     )
+
+
+def _report_layout(domain: Any) -> list[dict[str, str]]:
+    domain_id = domain.strip() if isinstance(domain, str) and domain.strip() else COLD_CHAIN_DOMAIN
+    registry = DomainSchemaRegistry(Path(str(files("domains"))))
+    pack = registry.read(domain_id, "pack.json", kind="pack")
+    report = pack.get("report")
+    raw_sections = report.get("sections") if isinstance(report, dict) else None
+    if raw_sections is None:
+        return [{"id": section, "title": section.replace("_", " ").title()} for section in SECTIONS]
+    if not isinstance(raw_sections, list) or not raw_sections:
+        raise ValueError("pack report.sections must be a non-empty list")
+    return _validate_report_layout(raw_sections)
+
+
+def _report_sections(
+    incident: dict[str, Any],
+    workflows: dict[str, dict[str, Any]],
+    readings: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Build generic report-section values from persisted domain-neutral data.
+
+    Packs may persist arbitrary section payloads under ``report_sections`` on
+    the incident or a step workflow. The signal chart also understands the
+    generic measurement contract while retaining legacy temperature rows.
+    """
+    sections: dict[str, Any] = {}
+    candidates = [incident, *workflows.values()]
+    built_in_sections = frozenset(SECTIONS)
+    for candidate in candidates:
+        payload = candidate.get("report_sections") if isinstance(candidate, dict) else None
+        if isinstance(payload, dict):
+            for section_id, value in payload.items():
+                if (
+                    isinstance(section_id, str)
+                    and section_id.strip()
+                    and section_id not in built_in_sections
+                ):
+                    sections[section_id] = value
+
+    chart: list[dict[str, Any]] = []
+    for row in readings:
+        if not isinstance(row, dict):
+            continue
+        metric = _optional_text(row.get("metric")) or (
+            "temperature_c" if "temperature_c" in row else None
+        )
+        value = row.get("value", row.get("temperature_c"))
+        if (
+            metric is None
+            or isinstance(value, bool)
+            or not isinstance(value, (int, float, Decimal))
+        ):
+            continue
+        label = _optional_text(row.get("time") or row.get("ts") or row.get("timestamp"))
+        point: dict[str, Any] = {"metric": metric, "value": value}
+        if label is not None:
+            point["label"] = label
+        unit = _optional_text(row.get("unit"))
+        if unit is not None:
+            point["unit"] = unit
+        chart.append(point)
+    if chart:
+        sections["signal_chart"] = chart
+
+    return sections
+
+
+def _validate_report_layout(raw_sections: list[Any]) -> list[dict[str, str]]:
+    """Validate section identifiers and titles before any pack data reaches HTML."""
+    layout: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for section in raw_sections:
+        if not isinstance(section, dict):
+            raise ValueError("pack report sections must be objects")
+        section_id = section.get("id")
+        title = section.get("title", section_id)
+        if (
+            not isinstance(section_id, str)
+            or not section_id.isidentifier()
+            or section_id in seen
+            or not isinstance(title, str)
+            or not title.strip()
+        ):
+            raise ValueError("pack report section id/title is invalid")
+        seen.add(section_id)
+        layout.append({"id": section_id, "title": title.strip()})
+    return layout
 
 
 def _step_workflows(table: Any, pk: str) -> dict[str, dict[str, Any]]:
@@ -231,9 +325,20 @@ def _step_workflows(table: Any, pk: str) -> dict[str, dict[str, Any]]:
 def _latest_workflow(workflows: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """Merge snapshots in workflow order; later outputs carry prior values."""
     order = (
-        "OPEN", "GatherContext", "Diagnose", "Assess", "Approval", "SecureFacility",
-        "SecureFacilityFallback", "Act", "Verify", "RecordContainment", "BeginDisposition",
-        "GenerateReport", "QA", "Close",
+        "OPEN",
+        "GatherContext",
+        "Diagnose",
+        "Assess",
+        "Approval",
+        "SecureFacility",
+        "SecureFacilityFallback",
+        "Act",
+        "Verify",
+        "RecordContainment",
+        "BeginDisposition",
+        "GenerateReport",
+        "QA",
+        "Close",
     )
     merged: dict[str, Any] = {}
     for step in order:
@@ -352,7 +457,7 @@ def _decision_cycle(key: str, facility_id: str) -> int | None:
     prefix = "FacilityDecision#"
     if not key.startswith(prefix) or not key.endswith(marker):
         return None
-    middle = key[len(prefix):-len(marker)]
+    middle = key[len(prefix) : -len(marker)]
     if middle == "":
         return 0
     if middle.isdigit():
