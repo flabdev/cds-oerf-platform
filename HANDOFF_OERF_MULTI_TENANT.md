@@ -263,6 +263,17 @@ keeps drive_min and allowance maths)."* Depends on K5 (done). Branch `feature/ge
 **Cold-chain parity:** candidates and order are unchanged; `Assess` still calls `rank_options`. Full suite:
 **1508 passed, 1 skipped** (`pytest -q -m "not aws"`), `ruff check .` clean.
 
+**Status:** PR #119 open against `develop`; Python + Web CI green. Rebased onto `develop` after K18 (PR #118) merged. Not yet merged.
+
+**Scope boundary — what K14 does NOT finish (so it is not mistaken for done):**
+- K14 makes the *selection* generic (catalog + distance ranking + pack ranking model). It does **not** make
+  `Assess` domain-generic. `Assess` still applies the cold-chain allowance/drive-time projection
+  (`rank_options`) to whatever `Diagnose` produced. A non-cold-chain domain that needs different maths ships a
+  small per-domain handler — that is by design (ADR-044 §5, approach doc §5), not a K14 gap.
+- **K20 "Second domain: building fire alert"** is where assembly point / fire station selection and its workflow
+  are built on top of K14, and **K21 "Multi-tenant test matrix"** is where it is verified. K14 alone does not
+  prove a second domain end to end.
+
 **Open coordination:** resolved for now. K18 merged as `docs/interfaces.md` **v1.71**; K14 renumbered to **v1.72** on rebase. PR #117 (`decision_model`/`QUESTION#`) still claims v1.71 and must renumber when it rebases. The K14 change request notes this.
 
 ### 5.6 IMPORTANT — uncommitted K4-scope work in the IDE checkout (not on any remote)
@@ -548,6 +559,7 @@ cdk synth --lookups false --quiet -c account=000000000000 -c region=us-east-1 -c
 | --- | --- |
 | 2026-12-03 | Created. Verified K4 (#110) and K11 (#112) merged; K12 (#114) and K13 (#115) were then open. Captured K13 worktree state and implementation plan. |
 | 2026-12-04 | K14 "Geo-ranked resources" implemented in `/private/tmp/k14-work` (`feature/geo-ranked-resources`, base `origin/develop` `1fc12ed`): `oerf/platform/tenancy/resources.py`, `oerf/platform/rules/geo.py`, `oerf/platform/workflow/resources.py`, `Diagnose`/`runtime`/`StepDependencies` wiring, cold-chain `pack.json` `resources` block, 4 new test files, `docs/interfaces.md` entry + K14 change request. Full suite 1508 passed, 1 skipped; ruff clean. §4.1, §5.5, §11 updated. |
+| 2026-12-05 | K14 PR #119 opened against `develop` (Python + Web CI green, `clean`). Recorded the K14 scope boundary in §5.5: selection is generic, `Assess` stays cold-chain allowance maths by design; second-domain selection + verification are K20/K21. |
 
 **When you finish or start a ticket:** update §4.1 (status), §5 (add what shipped), and §7 (advance K13 → next ticket),
 then commit this file on the ticket branch (`docs: update multi-tenant handoff`) so a fresh chat inherits the truth.
