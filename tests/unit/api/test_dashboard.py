@@ -44,6 +44,46 @@ def test_incident_list_and_detail_stay_inside_the_claim_tenant() -> None:
 
 
 @pytest.mark.security
+def test_desk_metadata_resolves_only_the_claim_tenant_pack() -> None:
+    services = _services()
+    principal = Principal("t2", "tenant_admin", "admin-1", True)
+
+    status, metadata = dispatch("GET", "/desk/metadata", principal, None, services)
+    denied = dispatch(
+        "GET",
+        "/desk/metadata",
+        Principal(None, "ops_user", "guest", True),
+        None,
+        services,
+    )
+
+    assert status == 200
+    assert metadata["domain"] == "cold_chain_excursion"
+    assert metadata["desk"]["units"]["temperature"] == "°C"
+    assert metadata["desk"]["stages"]
+    assert "detect" == metadata["desk"]["stages"][0]["id"]
+    assert metadata["desk"]["states"]["CANCELLED"]["tone"] == "grey"
+    assert metadata["settings"]["product_profiles"][0]["range_c"] == [2, 8]
+    assert "product_profiles" in metadata["schema"]["properties"]
+    assert denied == (403, {"error": "tenant_required"})
+
+
+def test_desk_metadata_uses_a_file_repository_for_local_config() -> None:
+    services = DashboardServices(queries=MemoryIncidentQuery([]))
+
+    status, metadata = dispatch(
+        "GET",
+        "/desk/metadata",
+        Principal("t1", "ops_user", "user-1", True),
+        None,
+        services,
+    )
+
+    assert status == 200
+    assert metadata["domain"] == "cold_chain_excursion"
+    assert metadata["schema"]["type"] == "object"
+
+
 def test_unauthenticated_request_is_rejected() -> None:
     response = handler({"httpMethod": "GET", "path": "/incidents"}, None)
 

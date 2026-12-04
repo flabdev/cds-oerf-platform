@@ -1,11 +1,11 @@
 /** Detail view-model. Every number comes from the incident payload or a stated estimate. */
 
-import { formatClock, formatDuration, formatLimit, formatMinutes, formatTenths, formatTemperature } from "./utils/format.js";
+import { displayTemperature, formatClock, formatDuration, formatLimit, formatMinutes, formatTenths, formatTemperature } from "./utils/format.js";
 import { incidentState, readTransitions, stateMeta, visibleActions } from "./states.js";
 
 const PLOT = { width: 520, height: 200, padL: 44, padR: 16, padT: 22, padB: 32 };
 
-export function buildDesk(item, now = Date.now()) {
+export function buildDesk(item, now = Date.now(), metadata) {
   const transitions = readTransitions(item);
   const band = numericBand(item?.range_c) || numericBand(profileOf(item)?.range_c);
   const readings = chartReadings(item);
@@ -24,25 +24,25 @@ export function buildDesk(item, now = Date.now()) {
     shipmentId: text(item?.shipment_id),
     driverName: driverName(item?.driver_label),
     profileName: text(profile?.name),
-    rangeLabel: band ? `${formatLimit(band[0]).replace(" °C", "")}–${formatLimit(band[1])}` : "",
+    rangeLabel: band ? `${formatLimit(band[0], metadata?.units?.temperature).replace(` ${metadata?.units?.temperature || "°C"}`, "")}–${formatLimit(band[1], metadata?.units?.temperature)}` : "",
     opened: formatClock(item?.opened_at, now),
     actions: visibleActions(item),
     terminalLabel: closedLabel(item, transitions, now),
     recommendationId,
     recommendationLabel: recommendationText(item, recommendationId, options),
     kpis: {
-      temperature: temperatureKpi(readings, band),
-      above: aboveKpi(above, band),
+      temperature: temperatureKpi(readings, band, metadata?.units?.temperature),
+      above: aboveKpi(above, band, metadata?.units?.temperature),
       allowance: allowanceKpi(remaining, total, estimated),
       evidence: evidenceKpi(item),
     },
     chart: temperaturePlot(readings, band, {
       openedAt: item?.opened_at,
       containedAt: containedAt(transitions),
-    }, now),
+    }, now, metadata?.units?.temperature),
     options,
     why: whyRows(options, above, total),
-    feed: feedItems(item, transitions, options, recommendationId, now),
+    feed: feedItems(item, transitions, options, recommendationId, now, metadata),
     aboveLimit: aboveLimit(readings, band),
     elapsed: elapsedLabel(item, now),
   };
@@ -56,7 +56,7 @@ export function aboveLimit(readings, band) {
   return Number.isFinite(last) && last > band[1];
 }
 
-export function temperaturePlot(readings, band, markers = {}, now = Date.now()) {
+export function temperaturePlot(readings, band, markers = {}, now = Date.now(), unit = "°C") {
   const series = (Array.isArray(readings) ? readings : [])
     .map((row) => ({
       ts: typeof row?.ts === "string" ? row.ts : "",
@@ -65,10 +65,15 @@ export function temperaturePlot(readings, band, markers = {}, now = Date.now()) 
     }))
     .filter((row) => Number.isFinite(row.temperature_c) && Number.isFinite(row.time));
   if (!series.length) {
-    return { empty: true, yLabel: "°C", width: PLOT.width, height: PLOT.height };
+    return { empty: true, yLabel: unit, width: PLOT.width, height: PLOT.height };
   }
-  const range = numericBand(band);
-  const temps = series.map((row) => row.temperature_c);
+  const rangeC = numericBand(band);
+  const range = rangeC ? rangeC.map((value) => displayTemperature(value, unit)) : null;
+  const displaySeries = series.map((row) => ({
+    ...row,
+    temperature_c: displayTemperature(row.temperature_c, unit),
+  }));
+  const temps = displaySeries.map((row) => row.temperature_c);
   const yMin = Math.min(range ? range[0] : temps[0], ...temps) - 1;
   const yMax = Math.max(range ? range[1] : temps[0], ...temps) + 1;
   const markerTimes = [markers.openedAt, markers.containedAt]
@@ -86,10 +91,10 @@ export function temperaturePlot(readings, band, markers = {}, now = Date.now()) 
     const plotW = PLOT.width - PLOT.padL - PLOT.padR;
     return PLOT.padL + ((time - xMin) / span) * plotW;
   };
-  const points = series.map((row) => {
+  const points = displaySeries.map((row, index) => {
     const clock = formatClock(row.ts, now);
-    const temperature = formatTemperature(row.temperature_c);
-    const hot = Boolean(range) && row.temperature_c > range[1];
+    const temperature = formatTemperature(series[index].temperature_c, unit);
+    const hot = Boolean(rangeC) && (series[index].temperature_c > rangeC[1] || series[index].temperature_c < rangeC[0]);
     return {
       x: round(xOf(row.time)),
       y: round(yOf(row.temperature_c)),
@@ -115,7 +120,7 @@ export function temperaturePlot(readings, band, markers = {}, now = Date.now()) 
   }
   return {
     empty: false,
-    yLabel: "°C",
+    yLabel: unit,
     zone,
     width: PLOT.width,
     height: PLOT.height,
@@ -133,11 +138,11 @@ export function temperaturePlot(readings, band, markers = {}, now = Date.now()) 
     } : null,
     threshold: range ? { y: round(yOf(range[1])), x1: PLOT.padL, x2: PLOT.width - PLOT.padR } : null,
     markers: plotMarkers,
-    label: ariaLabel(series, range),
+    label: ariaLabel(series, rangeC, unit),
   };
 }
 
-function feedItems(item, transitions, options, recommendationId, now) {
+function feedItems(item, transitions, options, recommendationId, now, metadata) {
   const items = [];
   if (text(item?.opened_at)) {
     items.push(timed("state", item.opened_at, "Incident opened", now));
@@ -149,8 +154,8 @@ function feedItems(item, transitions, options, recommendationId, now) {
       continue;
     }
     lastTo = toName;
-    const from = entry.from_state ? stateMeta(entry.from_state).label : "";
-    const to = stateMeta(entry.to_state).label;
+    const from = entry.from_state ? stateMeta(entry.from_state, metadata).label : "";
+    const to = stateMeta(entry.to_state, metadata).label;
     if (!to || toName === "OPEN") {
       continue;
     }
@@ -341,17 +346,17 @@ function facilityName(item, id) {
   return found ? text(found.name) : "";
 }
 
-function temperatureKpi(readings, band) {
+function temperatureKpi(readings, band, unit) {
   if (!readings.length) {
     return { value: "No reading", hot: false };
   }
   const last = Number(readings[readings.length - 1].temperature_c);
   const hot = Boolean(band) && Number.isFinite(last) && (last > band[1] || last < band[0]);
-  return { value: formatTemperature(last) || "No reading", hot };
+  return { value: formatTemperature(last, unit) || "No reading", hot };
 }
 
-function aboveKpi(minutes, band) {
-  const title = band ? `Above ${formatLimit(band[1])}` : "Above the limit";
+function aboveKpi(minutes, band, unit) {
+  const title = band ? `Above ${formatLimit(band[1], unit)}` : "Above the limit";
   if (minutes == null) {
     return { title, value: "—" };
   }
@@ -668,9 +673,9 @@ function compareTime(left, right) {
   return 0;
 }
 
-function ariaLabel(series, range) {
-  const last = formatTemperature(series[series.length - 1].temperature_c);
-  const band = range ? `, band ${formatLimit(range[0])} to ${formatLimit(range[1])}` : "";
+function ariaLabel(series, range, unit = "°C") {
+  const last = formatTemperature(series[series.length - 1].temperature_c, unit);
+  const band = range ? `, band ${formatLimit(range[0], unit)} to ${formatLimit(range[1], unit)}` : "";
   return `Temperature ${last}${band}`;
 }
 

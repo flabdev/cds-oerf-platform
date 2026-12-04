@@ -9,12 +9,13 @@ import {
   exchangeOnce,
   liveConfig,
   loadIncidents,
+  loadDeskMetadata,
   authFailure,
   clearStoredSession,
   logoutUrl,
   presentIncident,
   principalFromIdToken,
-  publishAllowance,
+  publishDomainConfig,
   sendDashboard,
   shouldOpenSocket,
   signOutTarget,
@@ -25,10 +26,10 @@ import {
 test("allowance publication saves, validates, then publishes", async () => {
   const calls = [];
   const draft = { product_profiles: [{ id: "PP-1", excursion_allowance_min: 30 }] };
-  const result = await publishAllowance(async (request) => {
+  const result = await publishDomainConfig(async (request) => {
     calls.push(request);
     return request.path.endsWith("/validate") ? { issues: [] } : { published: true };
-  }, "tenant/1", draft);
+  }, "tenant/1", "cold_chain_excursion", draft);
 
   assert.deepEqual(calls, [
     {
@@ -53,19 +54,31 @@ test("allowance publication saves, validates, then publishes", async () => {
 test("allowance publication stops when draft validation reports issues", async () => {
   const paths = [];
   await assert.rejects(
-    () => publishAllowance(async (request) => {
+    () => publishDomainConfig(async (request) => {
       paths.push(request.path);
       return request.path.endsWith("/validate")
         ? { issues: [{ path: "product_profiles.0", message: "invalid profile" }] }
         : {};
-    }, "t2", {}),
+    }, "t2", "cold_chain_excursion", {}),
     /Configuration is invalid: product_profiles\.0: invalid profile/,
   );
   assert.equal(paths.length, 2);
   assert.equal(paths[1].endsWith("/validate"), true);
 });
 
-test("missing Cognito settings keep the sample desk", () => {
+test("desk metadata comes from the tenant-scoped endpoint", async () => {
+  let request;
+  const expected = { domain: "cold_chain_excursion", desk: { labels: { product: "Product" } } };
+  const result = await loadDeskMetadata("https://api.example.com", "token", async (url, options) => {
+    request = { url, options };
+    return { ok: true, status: 200, json: async () => expected };
+  });
+  assert.equal(request.url, "https://api.example.com/desk/metadata");
+  assert.equal(request.options.headers.Authorization, "Bearer token");
+  assert.deepEqual(result, expected);
+});
+
+test("missing Cognito settings use demo mode", () => {
   assert.equal(liveConfig({}).mode, "demo");
   assert.equal(liveConfig({ apiUrl: "https://api.example.com" }).mode, "demo");
 });

@@ -1,33 +1,4 @@
-/** Incident state → label, tone, and stage. Engagement status is not a state. */
-
-export const STAGES = [
-  { id: "detect", label: "Detect" },
-  { id: "understand", label: "Understand" },
-  { id: "assess", label: "Assess" },
-  { id: "coordinate", label: "Coordinate" },
-  { id: "act", label: "Act" },
-  { id: "verify", label: "Verify" },
-  { id: "close", label: "Close" },
-];
-
-const STAGE_INDEX = new Map(STAGES.map((stage, index) => [stage.id, index]));
-
-/** Tones: neutral, info, amber, green, red, grey. Cancelled is never green. */
-const STATES = {
-  OPEN: { label: "Open", tone: "neutral", stage: "detect" },
-  DIAGNOSING: { label: "Diagnosing", tone: "info", stage: "understand" },
-  ASSESSING: { label: "Assessing", tone: "info", stage: "assess" },
-  AWAITING_APPROVAL: { label: "Awaiting approval", tone: "info", stage: "assess" },
-  SECURING_FACILITY: { label: "Securing facility", tone: "info", stage: "coordinate" },
-  IN_TRANSIT: { label: "In transit", tone: "amber", stage: "act" },
-  VERIFYING: { label: "Verifying", tone: "amber", stage: "verify" },
-  CONTAINED: { label: "Contained", tone: "green", stage: "verify" },
-  REOPENED: { label: "Reopened", tone: "amber", stage: "verify" },
-  AWAITING_DISPOSITION: { label: "Awaiting disposition", tone: "amber", stage: "close" },
-  CLOSED: { label: "Closed", tone: "green", stage: "close" },
-  ESCALATED: { label: "Escalated", tone: "red", stage: null },
-  CANCELLED: { label: "Cancelled", tone: "grey", stage: null },
-};
+/** Workflow stage/status labels come from the active domain pack. */
 
 const PICK_STATES = new Set(["ASSESSING", "AWAITING_APPROVAL", "SECURING_FACILITY"]);
 const CONFIRM_STATES = new Set(["IN_TRANSIT", "VERIFYING"]);
@@ -36,12 +7,14 @@ export function incidentState(value) {
   return String(value || "").trim().toUpperCase();
 }
 
-export function stateMeta(value) {
+export function stateMeta(value, metadata) {
   const name = incidentState(value);
-  if (STATES[name]) {
-    return STATES[name];
-  }
-  return { label: name || "Unknown", tone: "neutral", stage: null };
+  const configured = metadata?.states?.[name];
+  return {
+    label: configured?.label || name || "Unknown",
+    tone: configured?.tone || "neutral",
+    stage: configured?.stage || null,
+  };
 }
 
 export function readTransitions(item) {
@@ -54,27 +27,29 @@ export function readTransitions(item) {
   return item.timeline.map(parseTimelineEntry).filter(Boolean);
 }
 
-export function stageProgress(item) {
+export function stageProgress(item, metadata) {
+  const stages = Array.isArray(metadata?.stages) ? metadata.stages : [];
+  const stageIndexById = new Map(stages.map((stage, index) => [stage.id, index]));
   const name = incidentState(item?.state);
-  const meta = stateMeta(name);
+  const meta = stateMeta(name, metadata);
   const frozen = name === "CANCELLED" || name === "ESCALATED" ? name : "";
-  const fromTimeline = reachedIndex(readTransitions(item));
-  const fromState = meta.stage ? STAGE_INDEX.get(meta.stage) : -1;
+  const fromTimeline = reachedIndex(readTransitions(item), metadata, stageIndexById);
+  const fromState = meta.stage ? stageIndexById.get(meta.stage) : -1;
   const index = frozen ? fromTimeline : (fromState >= 0 ? fromState : fromTimeline);
   const marker = frozen === "CANCELLED" ? "cancelled" : frozen === "ESCALATED" ? "escalated" : "current";
-  const stages = STAGES.map((stage, stageIndex) => ({
+  const progressStages = stages.map((stage, stageIndex) => ({
     id: stage.id,
     label: stage.label,
     status: statusAt(stageIndex, index, marker),
   }));
-  const here = index >= 0 ? STAGES[index].label : "";
+  const here = index >= 0 ? stages[index].label : "";
   let banner = "";
   if (frozen === "CANCELLED") {
     banner = here ? `Cancelled at ${here}` : "Cancelled";
   } else if (frozen === "ESCALATED") {
     banner = here ? `Escalated at ${here}` : "Escalated";
   }
-  return { stages, banner, activeLabel: here };
+  return { stages: progressStages, banner, activeLabel: here };
 }
 
 export function visibleActions(item) {
@@ -95,20 +70,21 @@ export function visibleActions(item) {
   };
 }
 
-function reachedIndex(transitions) {
+function reachedIndex(transitions, metadata, stageIndexById) {
   let reached = -1;
   for (const entry of transitions) {
-    reached = Math.max(reached, stageIndex(entry?.from_state), stageIndex(entry?.to_state));
+    reached = Math.max(
+      reached,
+      stageIndex(entry?.from_state, metadata, stageIndexById),
+      stageIndex(entry?.to_state, metadata, stageIndexById),
+    );
   }
   return reached;
 }
 
-function stageIndex(value) {
-  const stage = stateMeta(value).stage;
-  if (!stage || !STAGE_INDEX.has(stage)) {
-    return -1;
-  }
-  return STAGE_INDEX.get(stage);
+function stageIndex(value, metadata, stageIndexById) {
+  const stage = stateMeta(value, metadata).stage;
+  return stage ? (stageIndexById.get(stage) ?? -1) : -1;
 }
 
 function statusAt(stageIndex, current, marker) {

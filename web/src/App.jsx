@@ -4,6 +4,7 @@ import { ActivityFeed } from "./components/ActivityFeed.jsx";
 import { StageStepper } from "./components/StageStepper.jsx";
 import { StatePill } from "./components/StatePill.jsx";
 import { TemperatureChart } from "./components/TemperatureChart.jsx";
+import { SchemaForm } from "./components/SchemaForm.jsx";
 import { socketPresenceLabel } from "./deskRefresh.js";
 import { buildDesk, heroNote } from "./deskView.js";
 import {
@@ -11,132 +12,16 @@ import {
   actionRequest,
   canReviewQa,
   qaReviewRequest,
-  allowanceDraft,
-  applySampleAction,
   incidentListView,
   isTerminal,
   matchesSearch,
   needsWaitingEngagement,
-  rankingNote,
   sessionView,
   textField,
 } from "./model.js";
 import { stageProgress } from "./states.js";
-import { publishAllowance as publishTenantAllowance } from "./session.js";
+import { publishDomainConfig } from "./session.js";
 import { formatTenths } from "./utils/format.js";
-
-function minutesAgo(minutes) {
-  return new Date(Date.now() - minutes * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-const PROFILE = {
-  product_profiles: [
-    {
-      id: "PP-2-8-45",
-      name: "Biologic 2-8",
-      range_c: [2, 8],
-      excursion_allowance_min: 45,
-      allowance_mode: "cumulative",
-    },
-  ],
-  facilities: [
-    { id: "FAC-A", name: "Riverside hub" },
-    { id: "FAC-B", name: "North depot" },
-  ],
-};
-
-const SAMPLE = [
-  {
-    incident_id: "INC-000001",
-    state: "ASSESSING",
-    driver_label: "Mudita",
-    stage: "ASSESSING",
-    shipment_id: "PH-2841",
-    product_profile_id: "PP-2-8-45",
-    config_snapshot: PROFILE,
-    facilities: PROFILE.facilities,
-    allowance_remaining: 35,
-    opened_at: minutesAgo(18),
-    range_c: [2, 8],
-    readings: [
-      { ts: minutesAgo(18), temperature_c: 5.4 },
-      { ts: minutesAgo(12), temperature_c: 8.6 },
-      { ts: minutesAgo(6), temperature_c: 9.1 },
-      { ts: minutesAgo(2), temperature_c: 8.4 },
-    ],
-    timeline: [
-      { at: minutesAgo(16), from_state: "OPEN", to_state: "DIAGNOSING" },
-      { at: minutesAgo(15), from_state: "DIAGNOSING", to_state: "DIAGNOSING" },
-      { at: minutesAgo(14.5), from_state: "DIAGNOSING", to_state: "DIAGNOSING" },
-      { at: minutesAgo(14), from_state: "DIAGNOSING", to_state: "ASSESSING" },
-    ],
-    options: [
-      { id: "FAC-A", spare_minutes: 24, projected_minutes: 21, feasible: true, eta_min: 18 },
-      { id: "continue", spare_minutes: 41, projected_minutes: 4, feasible: true },
-      { id: "FAC-B", spare_minutes: 9, projected_minutes: 36, feasible: false, eta_min: 31 },
-    ],
-    recommendation: { recommended_option: "FAC-A" },
-    evidence: { fault_codes: ["E17"] },
-    engagement_status: "WAITING",
-    engagement_id: "ENG-01",
-  },
-  {
-    incident_id: "INC-000002",
-    state: "IN_TRANSIT",
-    stage: "IN_TRANSIT",
-    shipment_id: "VX-3101",
-    product_profile_id: "PP-2-8-45",
-    config_snapshot: PROFILE,
-    facilities: PROFILE.facilities,
-    allowance_remaining: 45,
-    opened_at: minutesAgo(9),
-    range_c: [2, 8],
-    readings: [
-      { ts: minutesAgo(9), temperature_c: 6.2 },
-      { ts: minutesAgo(4), temperature_c: 8.4 },
-    ],
-    timeline: [
-      { at: minutesAgo(7), from_state: "OPEN", to_state: "DIAGNOSING" },
-      { at: minutesAgo(5), from_state: "DIAGNOSING", to_state: "ASSESSING" },
-      { at: minutesAgo(3), from_state: "ASSESSING", to_state: "IN_TRANSIT" },
-    ],
-    options: [
-      { id: "FAC-A", spare_minutes: 28, projected_minutes: 17, feasible: true, eta_min: 12 },
-      { id: "continue", spare_minutes: 36, projected_minutes: 9, feasible: true },
-    ],
-    recommendation: { recommended_option: "FAC-A" },
-    chosen_option: "FAC-A",
-    evidence: { fault_codes: [] },
-    engagement_status: "WAITING",
-    engagement_id: "ENG-02",
-  },
-  {
-    incident_id: "INC-000003",
-    state: "CANCELLED",
-    stage: "CANCELLED",
-    shipment_id: "SBX-0001",
-    product_profile_id: "PP-2-8-45",
-    config_snapshot: PROFILE,
-    opened_at: minutesAgo(40),
-    range_c: [2, 8],
-    readings: [
-      { ts: minutesAgo(40), temperature_c: 4.2 },
-      { ts: minutesAgo(30), temperature_c: 9.4 },
-    ],
-    timeline: [
-      { at: minutesAgo(38), from_state: "OPEN", to_state: "DIAGNOSING" },
-      { at: minutesAgo(34), from_state: "DIAGNOSING", to_state: "ASSESSING" },
-      { at: minutesAgo(30), from_state: "ASSESSING", to_state: "SECURING_FACILITY" },
-      { at: minutesAgo(26), from_state: "SECURING_FACILITY", to_state: "IN_TRANSIT" },
-      { at: minutesAgo(20), from_state: "IN_TRANSIT", to_state: "CANCELLED" },
-    ],
-    options: [],
-    recommendation: null,
-    evidence: { fault_codes: [] },
-    engagement_status: "",
-    engagement_id: "",
-  },
-];
 
 const PENDING = {
   cancel: "Cancel requested. Waiting for the workflow.",
@@ -180,8 +65,6 @@ function Icon({ name }) {
 }
 
 const RATIO_BAR_MAX = 1000;
-const ALLOWANCE_SLIDER_MIN = 10;
-const ALLOWANCE_SLIDER_SPAN = 80;
 
 function clampRatio(value) {
   const n = Number(value);
@@ -238,10 +121,11 @@ function MeterTicks({ total }) {
   );
 }
 
-export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignOut, onRefresh, presence }) {
+export function App({ principal, incidents, metadata, onSubmit, onSelect, onSignOut, onRefresh, presence }) {
   const session = sessionView(principal);
-  const [selectedTenant, setSelectedTenant] = useState(session.tenantId || "t1");
-  const [allowance, setAllowance] = useState(45);
+  const selectedTenant = session.tenantId || "";
+  const [settings, setSettings] = useState(() => metadata?.settings || {});
+  const [draftText, setDraftText] = useState("");
   const [notice, setNotice] = useState(null);
   const [actionError, setActionError] = useState("");
   const [pendingAction, setPendingAction] = useState("");
@@ -257,12 +141,16 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState("open");
   const [section, setSection] = useState("incidents");
-  const [selectedId, setSelectedId] = useState("INC-000001");
+  const [selectedId, setSelectedId] = useState("");
   const [choice, setChoice] = useState("");
   const [now, setNow] = useState(() => Date.now());
-  const [sampleIncidents, setSampleIncidents] = useState(null);
-  const showAllowance = session.role === "tenant_admin";
-  const records = !onSubmit && Array.isArray(sampleIncidents) ? sampleIncidents : incidents;
+  const showSettings = session.canAdmin && Boolean(metadata?.schema);
+  const records = incidents;
+
+  useEffect(() => {
+    setSettings(metadata?.settings || {});
+    setDraftText(JSON.stringify(metadata?.settings || {}, null, 2));
+  }, [metadata]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -342,8 +230,8 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
     ? list.incidents.filter((item) => matchesSearch(item, query))
     : [];
   const current = rows.find((item) => item.incident_id === selectedId) || rows[0] || null;
-  const view = current ? buildDesk(current, now) : null;
-  const progress = current ? stageProgress(current) : null;
+  const view = current ? buildDesk(current, now, metadata?.desk) : null;
+  const progress = current ? stageProgress(current, metadata?.desk) : null;
   const openCount = Array.isArray(visible) ? visible.filter((item) => !isTerminal(item.state)).length : 0;
   const canPick = Boolean(view?.actions.pick) && !view?.terminalLabel && !pendingAction;
   const pickable = view ? view.options.filter((option) => option.feasible).map((option) => option.id) : [];
@@ -427,16 +315,6 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
       : actionRequest(current.incident_id, action, optionId, actionId, engagement);
     setActionError("");
     setConfirming(false);
-    if (!onSubmit) {
-      setSampleIncidents((currentRows) => applySampleAction(
-        Array.isArray(currentRows) ? currentRows : incidents,
-        current.incident_id,
-        action,
-        optionId,
-      ));
-      say(queuedNote(action, action === "pick_option" ? pickedName : reviewLabel(optionId)));
-      return;
-    }
     setPendingAction(action);
     try {
       await onSubmit(request);
@@ -461,23 +339,21 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
     window.location.replace(url);
   }
 
-  async function publishAllowance() {
-    const draft = allowanceDraft(
-      { product_profiles: [{ id: "PP-2-8-45", excursion_allowance_min: 45 }] },
-      allowance,
-    );
-    const minutes = draft.product_profiles[0].excursion_allowance_min;
-    if (!onSubmit) {
-      say(`Sample allowance set to ${minutes} min. ${rankingNote(minutes)}`);
+  async function publishSettings() {
+    let draft;
+    try {
+      draft = JSON.parse(draftText);
+    } catch {
+      say("Settings must be valid JSON", "warn");
       return;
     }
-    setBusy("allowance");
+    setBusy("settings");
     try {
-      // A PUT only saves a draft. Validation and publish follow before the note claims success.
-      await publishTenantAllowance(onSubmit, selectedTenant, draft);
-      say(`Allowance published at ${minutes} min. ${rankingNote(minutes)}`);
+      await publishDomainConfig(onSubmit, selectedTenant, metadata.domain, draft);
+      setSettings(draft);
+      say("Settings published successfully");
     } catch (error) {
-      say(error instanceof Error ? error.message : "Allowance could not be published", "warn");
+      say(error instanceof Error ? error.message : "Settings could not be published", "warn");
     } finally {
       setBusy("");
     }
@@ -498,7 +374,7 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
           {sidebarOpen ? (
             <span className="brand-name">
               OERF
-              <small>Excursion desk</small>
+              <small>{metadata?.desk?.labels?.desk || "Operations desk"}</small>
             </span>
           ) : null}
         </div>
@@ -512,32 +388,22 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
             onClick={() => setSection("incidents")}
           >
             <Icon name="thermo" />
-            {sidebarOpen ? <span>Incidents</span> : <span className="sr-only">Incidents</span>}
+            {sidebarOpen ? <span>{metadata?.desk?.labels?.product_plural || "Incidents"}</span> : <span className="sr-only">Incidents</span>}
             {sidebarOpen ? <em className="count">{openCount}</em> : null}
           </button>
-          {showAllowance ? (
+          {showSettings ? (
             <button
               type="button"
-              className={section === "allowance" ? "nav-item active" : "nav-item"}
-              aria-current={section === "allowance" ? "page" : undefined}
-              title={sidebarOpen ? undefined : "Allowance"}
-              onClick={() => setSection("allowance")}
+              className={section === "settings" ? "nav-item active" : "nav-item"}
+              aria-current={section === "settings" ? "page" : undefined}
+              title={sidebarOpen ? undefined : "Settings"}
+              onClick={() => setSection("settings")}
             >
               <Icon name="timer" />
-              {sidebarOpen ? <span>Allowance</span> : <span className="sr-only">Allowance</span>}
+              {sidebarOpen ? <span>Settings</span> : <span className="sr-only">Settings</span>}
             </button>
           ) : null}
         </nav>
-
-        {sidebarOpen && session.canSwitchTenant ? (
-          <label className="tenant-field">
-            <span>Tenant</span>
-            <select value={selectedTenant} onChange={(event) => setSelectedTenant(event.target.value)}>
-              <option value="t1">t1</option>
-              <option value="t2">t2</option>
-            </select>
-          </label>
-        ) : null}
 
         <div className="rail-foot">
           {session.state === "ready" ? (
@@ -569,16 +435,7 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
                     <div>
                       <dt>Tenant</dt>
                       <dd>
-                        {session.canSwitchTenant ? (
-                          <select
-                            aria-label="Tenant"
-                            value={selectedTenant}
-                            onChange={(event) => setSelectedTenant(event.target.value)}
-                          >
-                            <option value="t1">t1</option>
-                            <option value="t2">t2</option>
-                          </select>
-                        ) : (session.tenantId || "None")}
+{session.tenantId || "None"}
                       </dd>
                     </div>
                     <div>
@@ -626,7 +483,7 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
         <header className="queue-head">
           <div className="queue-title">
             <h1>
-              Incidents
+              {metadata?.desk?.labels?.product_plural || "Incidents"}
               {list.state === "ready" ? <span className="head-count">{rows.length}</span> : null}
             </h1>
             {socketPresenceLabel(presence) ? (
@@ -636,7 +493,7 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
               </span>
             ) : null}
           </div>
-          <p>{scope === "all" ? `Every incident for tenant ${selectedTenant}` : `Open excursions for tenant ${selectedTenant}`}</p>
+          <p>{scope === "all" ? `Every ${metadata?.desk?.labels?.product?.toLowerCase() || "incident"} for tenant ${selectedTenant}` : `Open ${metadata?.desk?.labels?.product_plural?.toLowerCase() || "incidents"} for tenant ${selectedTenant}`}</p>
         </header>
         <div className="filters" role="group" aria-label="Incident filter">
           <button type="button" className={scope === "open" ? "seg on" : "seg"} aria-pressed={scope === "open"} onClick={() => setScope("open")}>Open</button>
@@ -648,7 +505,7 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
             ref={searchRef}
             type="search"
             value={query}
-            placeholder="Search shipment or state"
+            placeholder={`Search ${metadata?.desk?.labels?.product?.toLowerCase() || "shipment"} or state`}
             onChange={(event) => setQuery(event.target.value)}
           />
           <kbd aria-hidden="true">/</kbd>
@@ -670,12 +527,12 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
             {query.trim() ? (
               <>
                 <strong>Nothing matches “{query.trim()}”</strong>
-                <p>Search by shipment, incident, or state, such as “in transit”.</p>
+                <p>Search by shipment, incident, or state.</p>
               </>
             ) : (
               <>
-                <strong>{scope === "all" ? "No incidents yet" : "No open excursions"}</strong>
-                <p>A new incident shows up here as soon as a reefer leaves its safe range.</p>
+                <strong>{scope === "all" ? "No incidents yet" : `No open ${metadata?.desk?.labels?.product_plural?.toLowerCase() || "incidents"}`}</strong>
+                <p>A new incident appears here when your domain's configured conditions are met.</p>
               </>
             )}
           </div>
@@ -684,8 +541,8 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
         {rows.length ? (
           <ul className="rows" ref={listRef} onKeyDown={moveSelection}>
             {rows.map((item) => {
-              const row = buildDesk(item, now);
-              const stage = stageProgress(item);
+              const row = buildDesk(item, now, metadata?.desk);
+              const stage = stageProgress(item, metadata?.desk);
               const active = current?.incident_id === item.incident_id;
               const minutes = formatTenths(row.kpis.allowance.remaining);
               return (
@@ -710,7 +567,7 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
                       {row.elapsed ? <time>{row.elapsed}</time> : null}
                     </span>
                     <span className="row-mid">
-                      <StatePill state={item.state} />
+                      <StatePill state={item.state} metadata={metadata?.desk} />
                       {stage.activeLabel ? <span className="row-stage">{stage.activeLabel}</span> : null}
                       {minutes != null && !isTerminal(item.state) ? (
                         <span className={`row-min ${row.kpis.allowance.level}`}>{minutes} min left</span>
@@ -726,81 +583,45 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
       </section>
 
       <main className="detail">
-        {section === "allowance" && showAllowance ? (
-          <div className="allowance-page">
-            <header className="detail-head">
-              <div>
-                <p className="incident-id">Tenant {selectedTenant}</p>
-                <h2 className="shipment-id">Allowance</h2>
-              </div>
-            </header>
-            <div className="detail-body">
-              {selectedTenant === "t2" ? (
+          {section === "settings" && showSettings ? (
+            <div className="allowance-page">
+              <header className="detail-head">
+                <div>
+                  <p className="incident-id">Tenant {selectedTenant}</p>
+                  <h2 className="shipment-id">{metadata?.pack?.title || metadata?.domain || "Settings"}</h2>
+                </div>
+              </header>
+              <div className="detail-body">
                 <section className="side-panel">
-                  <p>
-                    Minutes a 2 to 8 °C shipment may spend outside its range. New incidents use the
-                    published value. Open incidents keep the one they started with.
-                  </p>
-                  <div className="allowance-edit">
-                    <label className="sr-only" htmlFor="allowance-range">Allowance in minutes</label>
-                    <div className="allowance-slider">
-                      <svg
-                        className="allowance-slider-track"
-                        viewBox={`0 0 ${ALLOWANCE_SLIDER_SPAN} 6`}
-                        preserveAspectRatio="none"
-                        aria-hidden="true"
-                        focusable="false"
-                      >
-                        <rect className="allowance-slider-rest" width={ALLOWANCE_SLIDER_SPAN} height="6" rx="3" />
-                        <rect
-                          className="allowance-slider-fill"
-                          width={Math.max(
-                            0,
-                            Math.min(ALLOWANCE_SLIDER_SPAN, Number(allowance) - ALLOWANCE_SLIDER_MIN),
-                          )}
-                          height="6"
-                          rx="3"
-                        />
-                      </svg>
-                      <input
-                        id="allowance-range"
-                        type="range"
-                        min="10"
-                        max="90"
-                        step="5"
-                        value={allowance}
-                        onChange={(event) => setAllowance(event.target.value)}
-                      />
-                    </div>
-                    <label className="minutes">
-                      <input
-                        type="number"
-                        min="1"
-                        value={allowance}
-                        aria-label="Allowance minutes"
-                        onChange={(event) => setAllowance(event.target.value)}
-                      />
-                      <span>min</span>
+                  <SchemaForm
+                    schema={metadata.schema}
+                    value={settings}
+                    onChange={(next) => {
+                      setSettings(next);
+                      setDraftText(JSON.stringify(next, null, 2));
+                    }}
+                  />
+                  <details className="schema-raw">
+                    <summary>Advanced JSON</summary>
+                    <label className="schema-field">
+                      <span>Configuration document</span>
+                      <textarea aria-label="Configuration document" rows="12" value={draftText} onChange={(event) => setDraftText(event.target.value)} />
                     </label>
-                  </div>
-                  <p className="preview">{rankingNote(allowance)}</p>
+                  </details>
                   <button
                     type="button"
                     className="btn primary"
-                    disabled={Boolean(busy)}
-                    onClick={publishAllowance}
+                    disabled={Boolean(busy) || !onSubmit}
+                    onClick={publishSettings}
                   >
-                    {busy === "allowance" ? "Publishing…" : "Publish allowance"}
+                    {busy === "settings" ? "Publishing…" : "Validate and publish"}
                   </button>
                 </section>
-              ) : (
-                <p className="quiet">No allowance draft is open for {selectedTenant}.</p>
-              )}
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {section !== "allowance" && list.state === "loading" && !current ? (
+        {section !== "settings" && list.state === "loading" && !current ? (
           <div className="detail-body" aria-busy="true" aria-label="Loading incident">
             <div className="skeleton wide" />
             <div className="skeleton" />
@@ -808,19 +629,19 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
           </div>
         ) : null}
 
-        {section !== "allowance" && current && view ? (
+        {section !== "settings" && current && view ? (
           <>
             <header className="detail-head">
               <div>
                 <p className="incident-id">{textField(current.incident_id)}</p>
                 <div className="title-line">
                   <h2 className="shipment-id">{textField(view.shipmentId, textField(current.incident_id, "?"))}</h2>
-                  <StatePill state={current.state} />
+                  <StatePill state={current.state} metadata={metadata?.desk} />
                 </div>
                 <p className="head-meta">
                   {view.driverName ? <span>Driver {view.driverName}</span> : null}
                   {view.profileName ? <span>{view.profileName}</span> : null}
-                  {view.rangeLabel ? <span>Safe range {view.rangeLabel}</span> : null}
+                  {view.rangeLabel ? <span>{metadata?.desk?.labels?.range || "Safe range"} {view.rangeLabel}</span> : null}
                   {view.opened ? (
                     <span>
                       Opened <time dateTime={current.opened_at} title={view.opened.title}>{view.opened.label}</time>
@@ -840,7 +661,7 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
                       {kpiAllowance.remaining == null ? "—" : formatTenths(kpiAllowance.remaining)}
                     </span>
                     <span className="figure-label">
-                      <strong>min of allowance left</strong>
+                      <strong>{metadata?.desk?.labels?.allowance || "Allowance"} left</strong>
                       {kpiAllowance.total != null ? (
                         <span>
                           out of {formatTenths(kpiAllowance.total)} min
@@ -866,7 +687,7 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
 
                 <dl className="kpis">
                   <div className={view.kpis.temperature.hot ? "kpi hot" : "kpi"}>
-                    <dt>Current temp</dt>
+                    <dt>{metadata?.desk?.labels?.temperature || "Temperature"}</dt>
                     <dd>
                       {view.kpis.temperature.value}
                       {view.kpis.temperature.hot ? <em>Outside the band</em> : null}
@@ -886,8 +707,8 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
               <div className="grid">
                 <section className="block temps" aria-labelledby="temp-title">
                   <div className="block-head">
-                    <h3 id="temp-title">Temperature</h3>
-                    {view.rangeLabel ? <p>Safe range {view.rangeLabel}</p> : null}
+                    <h3 id="temp-title">{metadata?.desk?.labels?.temperature || "Temperature"}</h3>
+                    {view.rangeLabel ? <p>{metadata?.desk?.labels?.range || "Safe range"} {view.rangeLabel}</p> : null}
                   </div>
                   <TemperatureChart plot={view.chart} />
                 </section>
@@ -1033,10 +854,10 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
           </>
         ) : null}
 
-        {section !== "allowance" && list.state !== "loading" && !current ? (
+        {section !== "settings" && list.state !== "loading" && !current ? (
           <div className="detail-empty">
-            <strong>No shipment open</strong>
-            <p>Pick an incident on the left to see its stage, temperature, allowance, and options.</p>
+            <strong>No {metadata?.desk?.labels?.product?.toLowerCase() || "incident"} open</strong>
+            <p>Pick an incident on the left to see its stage, readings, allowance, and options.</p>
           </div>
         ) : null}
       </main>
@@ -1088,14 +909,13 @@ export function App({ principal, incidents = SAMPLE, onSubmit, onSelect, onSignO
               </button>
             </div>
             <p>
-              OERF watches cold-chain shipments. When a reefer stays outside its safe range, it opens
-              an incident and keeps every decision in one place.
+              OERF uses the active domain pack to present incidents, units, stages, and settings for your tenant.
             </p>
             <ul>
-              <li>The roadmap shows where the incident is, from Detect to Close.</li>
+              <li>The roadmap follows stages configured by the active domain pack.</li>
               <li>The allowance bar shows how many minutes the product can still spend out of range.</li>
               <li>Pick option, confirm transfer, and cancel are queued. The page updates when the incident changes. Cancel asks you to confirm.</li>
-              <li>A tenant admin can publish a new allowance for t2. Open incidents keep the one they started with.</li>
+              <li>Tenant admins can edit settings using the active domain schema.</li>
               <li>Press / to search and the arrow keys to move through incidents.</li>
             </ul>
           </div>
