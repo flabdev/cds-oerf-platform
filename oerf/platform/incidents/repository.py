@@ -383,16 +383,19 @@ def reading_item(
         "sk": f"READ#{stamp}#{sequence:012d}#{suffix}",
         "tenant_id": tenant_id,
         "ts": stamp,
-        "temperature_c": temperature_c,
         "expires_at": int(moment.timestamp()) + READING_RETENTION_SECONDS,
     }
-    if measurement is not None:
+    if measurement is None:
+        item["temperature_c"] = temperature_c
+    else:
         normalized = (
             measurement.model_dump(mode="json")
             if isinstance(measurement, GenericMeasurement)
             else GenericMeasurement.model_validate(measurement).model_dump(mode="json")
         )
         item.update(normalized)
+        if normalized["metric"] == "temperature_c":
+            item["temperature_c"] = temperature_c
     return item
 
 

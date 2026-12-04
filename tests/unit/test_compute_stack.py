@@ -776,7 +776,9 @@ def test_invokers_and_queue_allows_require_this_account(template: Template) -> N
             if "aws:SourceArn" not in condition.get("ArnEquals", {}):
                 continue
             allows.append(statement)
-    assert len(allows) == 2
+    # One queue policy statement is created for the inbound SNS topic and one
+    # for each registered EventBridge signal rule.
+    assert len(allows) == len(SIGNAL_REGISTRY) + 1
     for statement in allows:
         assert statement["Condition"]["StringEquals"]["aws:SourceAccount"] == ACCOUNT
 
@@ -1000,7 +1002,8 @@ def test_temperature_rule_retries_to_a_dlq_and_limits_ingest_concurrency(
     ingest_rules = {
         logical_id: rule
         for logical_id, rule in rules.items()
-        if rule["Properties"]["EventPattern"].get("source") == ["sim.reefer"]
+        if rule["Properties"]["EventPattern"].get("source")
+        in [[signal.source] for signal in SIGNAL_REGISTRY]
     }
     assert len(ingest_rules) == len(SIGNAL_REGISTRY)
     assert next(iter(ingest_rules.values()))["Properties"]["EventPattern"]["detail-type"] == [

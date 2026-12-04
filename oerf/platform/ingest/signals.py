@@ -85,7 +85,18 @@ COLD_CHAIN_TEMPERATURE = SignalDefinition(
     location_fields=("lat", "lon"),
 )
 
-SIGNAL_REGISTRY = (COLD_CHAIN_TEMPERATURE,)
+GENERIC_SCALAR_SIGNAL = SignalDefinition(
+    source="sim.sensor",
+    detail_type="MetricReading",
+    metric="generic_metric",
+    value_field="value",
+    unit="1",
+    timestamp_field="ts",
+    rule_id="GenericMetricReadingRule",
+    location_fields=("lat", "lon"),
+)
+
+SIGNAL_REGISTRY = (COLD_CHAIN_TEMPERATURE, GENERIC_SCALAR_SIGNAL)
 _SIGNAL_BY_EVENT = {
     (definition.source, definition.detail_type): definition for definition in SIGNAL_REGISTRY
 }

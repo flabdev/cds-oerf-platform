@@ -43,9 +43,18 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from oerf.platform.incidents.debounce import DebounceStore, observe
 from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.incidents.repository import IncidentStore
-from oerf.platform.ingest.signals import COLD_CHAIN_TEMPERATURE, signal_for_event
+from oerf.platform.ingest.signals import (
+    COLD_CHAIN_TEMPERATURE,
+    SignalDefinition,
+    signal_for_event,
+)
 from oerf.platform.observability.logging import emit_count, get_logger, log
-from oerf.platform.rules.trigger import TemperatureEvent, breach_reason, evaluate_trigger
+from oerf.platform.rules.trigger import (
+    TemperatureEvent,
+    breach_reason,
+    evaluate_measurement_trigger,
+    evaluate_trigger,
+)
 from oerf.platform.storage.dynamo import is_conditional_failure, iso_z, key, n, text
 from oerf.platform.tenancy.config_resolver import (
     FileConfigRepository,
@@ -260,8 +269,10 @@ def handler(
     del context
     event_id = _event_identity(event)
     signal = signal_for_event(event.get("source"), event.get("detail-type"))
-    if signal is None or signal != COLD_CHAIN_TEMPERATURE:
+    if signal is None:
         return {"status": "ignored", "reason": "unsupported_event"}
+    if signal != COLD_CHAIN_TEMPERATURE:
+        return _handle_generic_event(event, signal, event_id, dependencies)
     try:
         reading = Reading.model_validate(event.get("detail"))
         measurement = signal.normalize(event.get("detail"))
@@ -429,6 +440,132 @@ def handler(
             "incident_id": incident.incident_id,
             "execution_arn": execution_arn or None,
         }
+    except Exception:
+        ports.dedupe.forget(event_id)
+        raise
+
+
+def _handle_generic_event(
+    event: dict[str, Any],
+    signal: SignalDefinition,
+    event_id: str,
+    dependencies: IngestDependencies | None,
+) -> dict[str, Any]:
+    """Ingest a generic scalar signal for a shipment-bound device."""
+    detail = event.get("detail")
+    try:
+        measurement = signal.normalize(detail)
+        if not isinstance(detail, dict):
+            raise ValueError("detail must be an object")
+        device_id = detail.get("device_id")
+        sequence = detail.get("seq", 0)
+        if not isinstance(device_id, str) or not device_id.strip():
+            raise ValueError("device_id is required")
+        if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence < 0:
+            raise ValueError("seq must be a non-negative integer")
+    except (ValidationError, TypeError, ValueError):
+        return {"status": "ignored", "reason": "invalid_reading"}
+
+    ports = dependencies or build_dependencies()
+    if not ports.dedupe.register(event_id, now=ports.clock()):
+        return {"status": "duplicate", "event_id": event_id}
+    try:
+        trusted = ports.devices.resolve(device_id)
+        if trusted is None:
+            return {"status": "ignored", "reason": "unknown_device", "event_id": event_id}
+        tenant_id, shipment_id = trusted
+        if not tenant_id.strip() or not shipment_id.strip():
+            return {"status": "ignored", "reason": "invalid_device_registry", "event_id": event_id}
+        if detail.get("tenant_id") not in (None, tenant_id):
+            return {"status": "ignored", "reason": "tenant_mismatch", "event_id": event_id}
+        if detail.get("shipment_id") not in (None, shipment_id):
+            return {"status": "ignored", "reason": "shipment_mismatch", "event_id": event_id}
+        binding = _device_binding(ports.devices, device_id, tenant_id, shipment_id)
+        try:
+            domain = resolve_domain(_tenant_domains(ports, tenant_id), binding)
+        except DomainResolutionError:
+            emit_count("UnresolvableDomain", tenant_id=tenant_id)
+            return {"status": "ignored", "reason": "unresolvable_domain", "event_id": event_id}
+        shipment = ports.shipments.get(tenant_id, shipment_id)
+        if shipment is None:
+            return {"status": "ignored", "reason": "unknown_shipment", "event_id": event_id}
+        config = ports.configs.get(tenant_id, domain)
+        generic_trigger = next(
+            (item for item in config.generic_triggers if item.metric == measurement.metric), None
+        )
+        if generic_trigger is None:
+            return {"status": "ignored", "reason": "unconfigured_metric", "event_id": event_id}
+        reason = evaluate_measurement_trigger(
+            measurement.value, config, metric=measurement.metric,
+            consecutive_breaches=generic_trigger.debounce_readings,
+        )
+        breach = reason is not None
+        reading = {
+            "event_id": event_id,
+            "timestamp": iso_z(measurement.time),
+            "temperature_c": measurement.value,
+            "sequence": sequence,
+            "measurement": measurement.model_dump(mode="json"),
+        }
+        streak = observe(
+            ports.debounce, tenant_id=tenant_id, shipment_id=shipment_id,
+            device_id=f"{device_id}:{measurement.metric}", in_breach=breach,
+            reading=reading if breach else None,
+            window_seconds=generic_trigger.window_seconds,
+        )
+        reason = evaluate_measurement_trigger(
+            measurement.value, config, metric=measurement.metric,
+            consecutive_breaches=max(1, streak),
+        )
+        if reason is None:
+            return {"status": "accepted", "reason": "debouncing" if streak else "within_range",
+                    "consecutive_breaches": streak, "event_id": event_id}
+        incident = ports.incidents.create(
+            tenant_id=tenant_id, shipment_id=shipment_id, reason=reason,
+            config_version=config.version,
+            config_snapshot=config.model_dump(mode="json"),
+            domain=domain,
+        )
+        first = ports.debounce.first_reading(
+            tenant_id=tenant_id,
+            shipment_id=shipment_id,
+            device_id=f"{device_id}:{measurement.metric}",
+        )
+        if first is not None and first.get("event_id") != event_id and first.get("measurement"):
+            ports.incidents.record_reading(
+                tenant_id,
+                shipment_id,
+                event_id=str(first["event_id"]),
+                timestamp=str(first["timestamp"]),
+                temperature_c=float(first["temperature_c"]),
+                sequence=int(first["sequence"]),
+                measurement=first["measurement"],
+            )
+        ports.incidents.record_reading(
+            tenant_id, shipment_id, event_id=event_id, timestamp=iso_z(measurement.time),
+            temperature_c=measurement.value, sequence=sequence, measurement=measurement,
+        )
+        if ports.incidents.get(tenant_id, incident.incident_id).state != "OPEN":
+            return {"status": "already_open", "event_id": event_id, "tenant_id": tenant_id,
+                    "shipment_id": shipment_id, "incident_id": incident.incident_id}
+        trigger_payload = {
+            "device_id": device_id, "timestamp": measurement.time.isoformat(),
+            "metric": measurement.metric, "value": measurement.value, "unit": measurement.unit,
+            "location": measurement.location, "sequence": sequence, "reason": reason,
+        }
+        execution_arn = ports.executions.start(
+            name=_execution_name(tenant_id, incident.incident_id),
+            input={"step": "OPEN", "tenant_id": tenant_id, "incident_id": incident.incident_id,
+                   "shipment_id": shipment_id, "context": {}, "workflow": {
+                       "domain": domain, "trigger": trigger_payload,
+                       "shipment": _shipment_for_execution(shipment),
+                       "config_version": config.version,
+                       "config_snapshot": config.model_dump(mode="json"),
+                   }},
+        )
+        return {"status": "triggered", "event_id": event_id, "tenant_id": tenant_id,
+                "shipment_id": shipment_id, "incident_id": incident.incident_id,
+                "execution_arn": execution_arn or None}
     except Exception:
         ports.dedupe.forget(event_id)
         raise

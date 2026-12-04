@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from importlib.resources import files
+from math import isfinite
 from pathlib import Path
 from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
-from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from oerf.platform.tenancy.config_errors import (
     ConfigError,
@@ -52,6 +53,68 @@ class TriggerConfig(BaseModel):
     metric: str
     condition: str
     debounce_readings: int
+
+
+class GenericTriggerConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    metric: str
+    operator: str
+    threshold: float | list[float]
+    debounce_readings: int
+    reason_code: str
+    window_seconds: int = 600
+
+    @field_validator("reason_code")
+    @classmethod
+    def supported_reason_code(cls, value: str) -> str:
+        if value not in {"HC-013", "HC-014", "HC-022", "HC-023"}:
+            raise ValueError("unsupported generic trigger reason code")
+        return value
+
+    @field_validator("threshold")
+    @classmethod
+    def valid_threshold(cls, value: float | list[float]) -> float | list[float]:
+        if isinstance(value, list):
+            if len(value) != 2:
+                raise ValueError("range threshold must be finite [min, max] with min < max")
+            if not all(isfinite(float(item)) for item in value):
+                raise ValueError("range threshold must be finite [min, max] with min < max")
+            if value[0] >= value[1]:
+                raise ValueError("range threshold must be finite [min, max] with min < max")
+        elif not isfinite(float(value)):
+            raise ValueError("threshold must be finite")
+        return value
+
+    @field_validator("metric")
+    @classmethod
+    def non_empty_metric(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("metric must be non-empty")
+        return value.strip()
+
+    @field_validator("operator")
+    @classmethod
+    def supported_operator(cls, value: str) -> str:
+        supported = {
+            "above",
+            "below",
+            "at_or_above",
+            "at_or_below",
+            "equals",
+            "not_equals",
+            "outside_range",
+        }
+        if value not in supported:
+            raise ValueError("unsupported generic trigger operator")
+        return value
+
+    @field_validator("window_seconds")
+    @classmethod
+    def positive_window(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("window_seconds must be at least 1")
+        return value
 
 
 class AssessmentConfig(BaseModel):
@@ -239,6 +302,7 @@ class ResolvedConfig(BaseModel):
     version: int
     status: str
     trigger: TriggerConfig
+    generic_triggers: list[GenericTriggerConfig] = Field(default_factory=list)
     product_profiles: list[ProductProfile]
     assessment: AssessmentConfig
     approval: ApprovalConfig

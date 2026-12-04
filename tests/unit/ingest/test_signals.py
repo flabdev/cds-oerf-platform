@@ -18,7 +18,17 @@ def test_signal_lookup_is_exact_and_rejects_unregistered_identities() -> None:
     assert signal_for_event(None, "TemperatureReading") is None
 
 
-def test_signal_normalizes_temperature_detail_to_generic_measurement() -> None:
+
+
+def test_generic_signal_registration_and_normalization() -> None:
+    from oerf.platform.ingest.signals import GENERIC_SCALAR_SIGNAL, signal_for_event
+
+    assert signal_for_event("sim.sensor", "MetricReading") == GENERIC_SCALAR_SIGNAL
+    measurement = GENERIC_SCALAR_SIGNAL.normalize({"value": 12.5, "ts": "2026-10-20T10:16:00Z"})
+    assert measurement.metric == "generic_metric"
+    assert measurement.value == 12.5
+    assert measurement.unit == "1"
+
     measurement = COLD_CHAIN_TEMPERATURE.normalize(
         {
             "temperature_c": 4.5,

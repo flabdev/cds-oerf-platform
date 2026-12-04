@@ -34,6 +34,7 @@ class DebounceStore(Protocol):
         shipment_id: str,
         device_id: str,
         reading: dict[str, Any] | None = None,
+        window_seconds: int | None = None,
     ) -> int:
         """Increase the streak and return the new count.
 
@@ -58,6 +59,7 @@ def observe(
     device_id: str,
     in_breach: bool,
     reading: dict[str, Any] | None = None,
+    window_seconds: int | None = None,
 ) -> int:
     """Record a breach, or clear the streak when the reading is back in range."""
 
@@ -69,6 +71,7 @@ def observe(
         shipment_id=shipment_id,
         device_id=device_id,
         reading=reading,
+        window_seconds=window_seconds,
     )
 
 
@@ -87,17 +90,19 @@ class MemoryDebounce:
         shipment_id: str,
         device_id: str,
         reading: dict[str, Any] | None = None,
+        window_seconds: int | None = None,
     ) -> int:
         identity = _identity(tenant_id, shipment_id, device_id)
         with self._guard:
             now = self._clock()
+            ttl = timedelta(seconds=window_seconds) if window_seconds is not None else TTL
             current = self._items.get(identity)
             if current is None or current[1] <= now:
                 stored = dict(reading) if reading else None
-                self._items[identity] = (1, now + TTL, stored)
+                self._items[identity] = (1, now + ttl, stored)
                 return 1
             count = current[0] + 1
-            self._items[identity] = (count, now + TTL, current[2])
+            self._items[identity] = (count, now + ttl, current[2])
             return count
 
     def first_reading(
@@ -137,6 +142,7 @@ class DynamoDebounce:
         shipment_id: str,
         device_id: str,
         reading: dict[str, Any] | None = None,
+        window_seconds: int | None = None,
     ) -> int:
         context = TenantContext(tenant_id=tenant_id)
         shipment = required_text(shipment_id, "shipment_id")
@@ -151,9 +157,10 @@ class DynamoDebounce:
             "#shipment_id": "shipment_id",
             "#device_id": "device_id",
         }
+        ttl = timedelta(seconds=window_seconds) if window_seconds is not None else TTL
         for _ in range(5):
             now = self._clock()
-            expires = epoch_seconds(now + TTL)
+            expires = epoch_seconds(now + ttl)
             values = {
                 ":zero": n(0),
                 ":one": n(1),

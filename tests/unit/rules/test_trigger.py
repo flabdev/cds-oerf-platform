@@ -1,11 +1,12 @@
 """Tests for the temperature trigger evaluator."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
-from oerf.platform.rules.trigger import evaluate_trigger
+from oerf.platform.rules.trigger import evaluate_measurement_trigger, evaluate_trigger
 from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
 
 
@@ -119,7 +120,6 @@ class _Config:
     def product_profile(self, profile_id: str) -> _Profile:
         return self.profile
 
-
 def _event(temperature_c: float) -> dict[str, object]:
     return {
         "tenant_id": "t1",
@@ -127,3 +127,63 @@ def _event(temperature_c: float) -> dict[str, object]:
         "temperature_c": temperature_c,
         "timestamp": "2026-10-20T10:16:00Z",
     }
+@pytest.mark.parametrize(
+    ("operator", "value", "expected"),
+    [
+        ("above", 6, True), ("above", 5, False),
+        ("below", 4, True), ("below", 5, False),
+        ("at_or_above", 5, True), ("at_or_below", 5, True),
+        ("equals", 5, True), ("not_equals", 4, True),
+    ],
+)
+def test_generic_trigger_comparisons_use_configured_operator_reason_and_threshold(
+    operator: str, value: float, expected: bool
+) -> None:
+    from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
+
+    config = SimpleNamespace(generic_triggers=[GenericTriggerConfig(
+        metric="humidity", operator=operator, threshold=5,
+        reason_code="HC-013", debounce_readings=1,
+    )])
+    assert evaluate_measurement_trigger(value, config, metric="humidity") == (
+        "HC-013" if expected else None
+    )
+
+
+def test_generic_trigger_obeys_configured_debounce_count() -> None:
+    from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
+
+    config = SimpleNamespace(generic_triggers=[GenericTriggerConfig(
+        metric="humidity", operator="above", threshold=5,
+        reason_code="HC-022", debounce_readings=3,
+    )])
+    assert evaluate_measurement_trigger(
+        6, config, metric="humidity", consecutive_breaches=2
+    ) is None
+    assert evaluate_measurement_trigger(
+        6, config, metric="humidity", consecutive_breaches=3
+    ) == "HC-022"
+
+
+def test_generic_outside_range_and_all_supported_reason_codes() -> None:
+    from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
+
+    for code in ("HC-013", "HC-014", "HC-022", "HC-023"):
+        config = SimpleNamespace(generic_triggers=[GenericTriggerConfig(
+            metric="humidity", operator="outside_range", threshold=[2, 8],
+            reason_code=code, debounce_readings=1, window_seconds=30,
+        )])
+        assert evaluate_measurement_trigger(1, config, metric="humidity") == code
+        assert evaluate_measurement_trigger(5, config, metric="humidity") is None
+
+
+def test_generic_reason_code_is_validated() -> None:
+    from pydantic import ValidationError
+
+    from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
+
+    with pytest.raises(ValidationError):
+        GenericTriggerConfig(
+            metric="humidity", operator="above", threshold=5,
+            reason_code="NOT-A-CODE", debounce_readings=1,
+        )
