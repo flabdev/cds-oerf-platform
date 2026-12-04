@@ -36,6 +36,7 @@ from oerf.platform.tenancy.config_resolver import (
 )
 from oerf.platform.tenancy.context import TenantContext
 from oerf.platform.tenancy.facilities import FacilityCatalog
+from oerf.platform.tenancy.resources import ResourceCatalog
 
 #: ``current_stage`` per step. A stage that is not an incident state (the QA
 #: gate) is reported without a transition.
@@ -235,6 +236,7 @@ class StepDependencies:
     results: StepResultPort
     config: ConfigReader | None = None
     facilities: FacilityCatalog | None = None
+    resources: ResourceCatalog | None = None
     reports: ReportPublisher | None = None
     qa_reviews: Any | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
