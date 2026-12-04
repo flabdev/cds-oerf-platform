@@ -1,0 +1,513 @@
+# OERF Multi-Tenant Programme — Carry-Forward Handoff (Vivek's bucket)
+
+**Document owner:** Vivek (flabdev)
+**Purpose:** survive chat auto-compression and chat switches. Any fresh chat or agent must be able to pick up
+OERF multi-tenant work without re-deriving context.
+**Last verified:** 2026-12-03 against the live repo, `gh api` PR state and the tracker workbook.
+**Canonical copies of this file:**
+- `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform/HANDOFF_OERF_MULTI_TENANT.md` (IDE checkout)
+- `/private/tmp/k13-work/HANDOFF_OERF_MULTI_TENANT.md` (K13 worktree — where the code work happens)
+
+> ### RULE 0 — two mandatory references, every time
+> Before planning or implementing **anything**, always consult these two sources and reconcile them with the
+> live git/PR state. Do not trust memory, the tracker's Status column, or an old chat.
+>
+> 1. **Tracker workbook:** `/Users/fl_lpt-544/Downloads/OERF Ananda's Tracker Latest.xlsx`
+>    (Google Sheets source: `https://docs.google.com/spreadsheets/d/1lQQaZHKDt7Mzr4KZ_FIhevL3HzctrpKY/edit?gid=456552179#gid=456552179`;
+>    importer/backup tooling in `docs/tracker-replacement/`). Sheet **`Work items`** is the authoritative scope.
+>    Read `Read me` first for the conventions.
+> 2. **Approach document:** `/Users/fl_lpt-544/Downloads/OERF_Multi-Tenant_Platform_Approach.docx`
+>    ("OERF as a multi-tenant, domain-agnostic platform", 27 Nov 2026). This is the *what/why* behind items K0–K28.
+>    Its decisions are recorded as **ADR-044** in-repo: `docs/adr/ADR-044-domain-packs-and-config-v2.md`.
+>
+> Also useful and already in-repo: `docs/interfaces.md` (contract; §7 reads, §8 handler map, §12 path ownership),
+> `docs/architecture.md`, `docs/adr/ADR-037-stage-aware-deployments.md`.
+
+---
+
+## 1. How to use this document
+
+| If you need to… | Read |
+| --- | --- |
+| Know exactly what we own and what is left | §4 (our bucket), §6 (backlog) |
+| Continue K13 (current task) | §7 |
+| Recall what K4 / K11 actually shipped and why | §5 |
+| Avoid breaking the environment | §8 (cautions), §9 (commands) |
+| Understand the target platform design | §3 + the two mandatory references |
+
+---
+
+## 2. Repository, branches, worktrees, stage
+
+```
+remote origin : https://github.com/flabdev/cds-oerf-platform.git
+default/base  : develop   (feature branches merge into develop; every merge deploys dev)
+```
+
+Verified branch/worktree state (2026-12-03):
+
+| Location | Branch | Tip | Notes |
+| --- | --- | --- | --- |
+| `origin/develop` | `develop` | `ad8aea2` | **PR #112 (K11) merge** — current integration target |
+| `/private/tmp/k13-work` | `feature/domain-pack-workflows` | `ad8aea2` | **K13 worktree.** Base = develop tip. Has **untracked** K13 starting files (see §7.3) |
+| `/private/tmp/k11-work` | `feature/k12-generic-measurement-triggers` | `bebedce` | K12 branch worktree (PR #114 open) |
+| IDE checkout `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform` | `refactor/domain-from-incident` | `5b3b459` (behind origin) | **Dirty.** Has uncommitted K4-scope edits not on any remote branch (see §5.4, §8) |
+| local `develop` | `develop` | `b460865` | Stale, "behind 11". Do not work from it. |
+
+- **CDK stage** is mandatory: `-c stage=main` or `-c stage=dev` (`infra/naming.py`). `main` keeps today's physical
+  names (`oerf-*`); `dev` inserts `dev` (`oerf-dev-*`). See ADR-037.
+- One account (906048429638), one region (us-east-1) for both stages.
+- Tests: `pytest -q -m "not aws"` (the `make test` target). Lint: `ruff check .`. Scenario gate: `make demo-check`.
+- CI (`.github/workflows/ci.yml`) runs: ruff → pytest (`not aws`) → `make demo-check` → security marker →
+  6 × `cdk synth` (main/dev, dashboard, WhatsApp WABA, AgentCore, dev CI role) → web `npm ci/build/check:build`.
+
+---
+## 3. The target platform in one screen (from the approach doc + ADR-044)
+
+**Four layers, each owning one kind of change:**
+1. **Core platform** (code, identical for every tenant): signal ingest, incident record, the seven-stage workflow
+   (Detect → Understand → Assess → Coordinate → Act → Verify → Close), engagement primitives (ask-one, broadcast/roll-call),
+   channel router, decision models (rules decide; Jev/LLM advise), desk, audit, reports, tenant lifecycle.
+2. **Domain pack** (versioned JSON + ASL + handlers, in-repo under `domains/<domain_id>/`): signal types, trigger rules,
+   roles/parties, questions + closed answer sets, decision rules, resource types, message catalog, verify/close criteria,
+   report layout, and **its own state machine and step handlers** built from core building blocks.
+3. **Tenant configuration** (DynamoDB, versioned): profile, subscribed domains + overrides, contacts, resources with
+   locations, channel accounts, cadence, decision-model settings/consent.
+4. **Geo rules:** resources by distance; channel order/sender/template language by country.
+
+**Done means:** a new tenant in an existing domain goes live by config + onboarding only; a new domain is a new pack
+with **no change to core code**; an outside team can deploy into their own AWS account.
+
+**Workflow decision (ADR-044 §3):** *one state machine per domain pack* (not one generic interpreter).
+Cold-chain becomes the `cold_chain_excursion` pack with **no behaviour change**. This is exactly K13.
+
+Cold-chain vs the second domain (approach doc table), useful when building the fire pack later:
+
+| Concern | Cold-chain excursion (built) | Apartment fire alert (config target) |
+| --- | --- | --- |
+| Signal and trigger | Reefer temperature above range, 2 readings | Smoke/heat detector event, or a manual report |
+| Parties | Driver, cold store, ops manager, QA | Residents, building security, facility manager, fire brigade contact |
+| Question | Is the unit running? (buttons or free text) | Are you safe? (I'm safe / I need help) |
+| Resource choice | Nearest approved cold store within the allowance | Nearest assembly point and fire station |
+| Act | Reroute the driver after approval | Broadcast evacuation notice; send help to those who need it |
+| Verify and close | Temperature back in range; QA release | Everyone accounted for; alarm cleared; report |
+
+**What configuration cannot solve (approach doc §5):** Meta template approval and messaging limits; per-country channel
+registration (India DLT, US 10DLC; RCS/voice availability) taking weeks; life-safety positioning (a fire pack supplements,
+never replaces, certified alarms / emergency services); genuinely new calculations still need a small per-domain handler;
+Jev is a commercial third party so it ships **off by default, optional per-tenant**; real integrations and in-country
+data residency stay simulated / later-phase.
+
+---
+
+## 4. Our bucket — Vivek's tickets (scope of record)
+
+Owners follow Vivek's list where his ticket names one. **The tracker Status column lags reality** — reconcile with
+`git`/`gh` before believing it. Verified status below.
+
+### 4.1 Multi-tenant platform track (K-series) — ours
+
+| ID | Item | Wave | Deps | Tracker status | **Verified actual status** |
+| --- | --- | --- | --- | --- | --- |
+| **K4** | Remove DOMAIN constants | 6 | K3 | In review | **DONE — PR #110 merged 2026-12-02** (see §5.1) |
+| **K11** | Generic signal ingest | 7 | K3, K4 | Not started | **DONE — PR #112 merged 2026-12-02** (see §5.2) |
+| **K12** | Generic trigger evaluator | 7 | K11 | Not started | **IN REVIEW — PR #114 open, mergeable clean** (see §5.3) |
+| **K13** | Domain-pack workflow deployment | 8 | K4, K5 | Not started | **IN PROGRESS — infra + loader slice done in `feature/domain-pack-workflows`** (see §7) |
+| K14 | Geo-ranked resources | 8 | K5 | Not started | Not started |
+| K16 | Broadcast and roll-call engagement | 8 | K13 | Not started | Not started |
+| K17 | Generic report sections | 8 | K13 | Not started | Not started |
+| K18 | Generic desk | 8 | K8, K13 | Not started | Not started |
+| K20 | Second domain: building fire alert | 9 | K11–K16 | Not started | Not started |
+| K21 | Multi-tenant test matrix | 9 | K20 | Not started | Not started |
+| K23 | Adopter guides | 9 | K20, K22 | Not started | Not started |
+| K25 | Public release | 9 | K21, K23, K24 | Not started | Not started |
+| K28 | Complete domain-pack runtime routing + reconcile incident API routes | 6 | K4, K13, K20 | Not started | Not started (follow-up to K4) |
+| J6 | Jev unavailable path and alarm | — | J5 | Not started | Not started |
+| C17 | Acknowledge the driver's "On my way" | — | C13 | Not started | Not started |
+| C18 | Immediate re-ask after an unclear reply | — | C9 | Not started | Not started |
+| C19 | Report wording for a facility timeout | — | C13 | Not started | Not started |
+
+**Already Done in our bucket (this effort and before):** B2, B3, C0, C1, C2, C3, C4, C6, C7, C8, C9, C13, C15, F3.
+(Mudita owns the config/DB items K5–K10, K15, K19, K22, K24; Ananda owns K0–K3, K26, K27.)
+
+### 4.2 Intended delivery order for the K-track
+
+```
+K4 done  ─┐
+          ├─ K11 done ── K12 (in review) ───────┐
+K3 done  ─┘                                      ├─ K20 ── K21 ── K25
+K5(Mudita)─┐                                     │        └─ K23 ──┘
+           ├─ K13 ─┬─ K16 ───────────────────────┘
+           │       ├─ K17
+           │       └─ K18 (also needs K8)
+           └─ K14
+K28 needs K4 + K13 + K20
+```
+
+## 5. What we already shipped
+
+### 5.1 K4 — Remove DOMAIN constants (PR #110, merged 2026-12-02T13:05Z)
+
+**Tracker detail (verbatim):** *"Audit F-02, HC-002, 005, 006, 007, 008 (S): ingest, agent context, engagement
+lifecycle, evidence policy and AgentCore decision read the domain from the incident or execution input. Read the
+domain from `workflow.domain` (not a top-level field). For pre-K3 incidents/executions without a domain, fall back
+only when the tenant has exactly one subscription; fail closed otherwise. Remove the unreachable GET/list branches
+from `action_handler` (the live REST incident routes remain in dashboard). Remaining domain-pack runtime literals
+are explicitly tracked in K28."*
+
+**Branch:** `refactor/domain-from-incident` · **Head:** `5b3b459` ("Thread incident domains through K4 consumers")
+· **Merge commit on develop:** `84cbd5e` (PR #110).
+
+**PR #110 summary (from the PR body):**
+- Removed hardcoded domain constants from evidence policy, AgentCore decision/context, and engagement-lifecycle consumers.
+- Threaded the incident/workflow domain through policy/config resolution, evidence analysis, the classifier payload, and lifecycle config reads.
+- Kept cold-chain domain literals only in seed/reset/demo fixtures and legacy fallback paths.
+- Added non-cold-chain domain coverage.
+- Validation reported: **full suite 1,404 passed, 4 skipped**; targeted 307 passed, 3 skipped; ruff + `git diff --check` pass.
+
+**Files touched by PR #110:** `oerf/platform/agent/agentcore/app.py`, `…/agentcore/decision.py`,
+`oerf/platform/agent/context.py`, `oerf/platform/cadence/engagement_lifecycle.py`, `oerf/platform/cadence/interpret.py`,
+`oerf/platform/evidence/policy.py`, `oerf/platform/evidence/vision.py`, `scripts/{demo,reset,seed_runtime}.py`,
+and 8 unit-test files.
+
+**Contract facts that must not regress:** the domain is read from **`workflow.domain`** on the execution input
+(never a top-level field); `EngageDriverDiagnosis`/`EngageFacilityAccept` copy it into the nested
+`oerf-engage-party` input as `domain` (`docs/interfaces.md` §8). Domain resolution for ingest comes from
+`resolve_domain(tenant, device)` in `oerf/platform/tenancy/registry.py` (device wins; else a single subscription;
+else fail closed) — introduced by K3, PR #105/#106.
+
+### 5.2 K11 — Generic signal ingest (PR #112, merged 2026-12-02T16:08Z)
+
+**Tracker detail (verbatim):** *"Audit W-01, HC-001, 035, 044 (M): source/detail-type registry; reading becomes
+metric, value, unit, location, time; EventBridge rule built from the registry; `READ#` keeps a generic shape
+(`temperature_c` stays as a cold-chain metric)."*
+
+**Branch:** `feature/generic-signal-ingest` (head `45a4d81`, merge on develop `ad8aea2`).
+
+**PR #112 summary (from the PR body):**
+- Added a **validated signal registry** for EventBridge identities → generic measurement (`metric, value, unit, location, time`).
+- Ingest routes events and **synthesizes EventBridge rules from that same registry**, while preserving the deployed
+  `TemperatureReadingRule` logical id (renaming it would delete/recreate the live rule and drop its target).
+- Persists generic measurements in incident `READ#` records and debounce first-reading state; retains `temperature_c`
+  for existing cold-chain consumers.
+- Validation reported: **42 focused tests passed**; `compileall` + `git diff --check` pass.
+
+**Files touched:** `infra/stacks/compute_stack.py`, `oerf/platform/incidents/{debounce,dynamo,repository}.py`,
+`oerf/platform/ingest/{handler,signals}.py`, and 4 unit-test files.
+**Key module:** `oerf/platform/ingest/signals.py` — `SignalDefinition`, `GenericMeasurement`, `SIGNAL_REGISTRY`,
+`signal_for_event()`; the registry is the single source of truth for event routing and metric metadata (CDK rules and
+the Lambda guard both read it). Its own docstring notes: *adding a registry entry alone does not make a new signal
+executable end to end* — domain-specific interpretation stays in the pack's trigger/evaluation path.
+
+---
+
+Practical sequence for us: **K12 (finish review) → K13 → K16 → K17 → K20 → K21**, with K14/K18/K28 as gap-fillers.
+**Do not start K16/K17/K18/K28 before K13**, and do not start K20 work before K13+K16 land.
+
+---
+### 5.3 K12 — Generic trigger evaluator (PR #114, OPEN — in review)
+
+**Tracker detail (verbatim):** *"Audit W-03, HC-013, 014, 022, 023 (M): conditions above, below, outside range,
+equals, boolean, count in window; reason codes from config. Done when a non-temperature metric opens an incident in tests."*
+
+**Branch:** `feature/k12-generic-measurement-triggers` (head `bebedce`), base `develop`, state **open**,
+`mergeable_state: clean`, no reviewer assigned yet. PR title: *"K12: Generic scalar measurement triggers"*.
+
+**PR #114 summary (from the PR body):**
+- Validated generic scalar measurement triggers keyed by metric; existing temperature flow unchanged.
+- Threshold operators incl. `outside_range`, reason-code validation, per-metric configurable debounce windows.
+- Non-temperature signals routed through device, tenant, shipment and domain resolution; incidents created and
+  normalized measurement readings persisted.
+- Extended domain schemas/defaults (`domains/cold_chain_excursion/{defaults,domain_schema,schema}.json`).
+- Validation reported: **70 targeted rules/ingest/incidents/tenancy tests passed**; `tests/unit/test_compute_stack.py`
+  exceeded the local wait limit when run.
+
+**Files touched:** `oerf/platform/rules/trigger.py` (+54/‑), `oerf/platform/ingest/handler.py` (+143),
+`oerf/platform/ingest/signals.py`, `oerf/platform/incidents/{debounce,dynamo,repository}.py`,
+`oerf/platform/tenancy/config_resolver.py` (+66), 3 domain JSON files, 7 test files.
+
+**Our action:** drive review to merge. After merge, K12 is Done.
+> Tracker note: the tracker's Branch column for K12 says `feature/generic-trigger-evaluator`, but the **actual**
+> branch is `feature/k12-generic-measurement-triggers`. Tracker branch names are not always the real ones.
+
+### 5.4 IMPORTANT — uncommitted K4-scope work in the IDE checkout (not on any remote)
+
+The IDE checkout `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform` (branch `refactor/domain-from-incident`,
+`5b3b459`) has **uncommitted, local-only** edits that are **not present on `origin/develop` nor
+`origin/refactor/domain-from-incident`** (verified with `git log --all -S`):
+
+- `oerf/platform/api/action_handler.py` — rewritten to a **no-route placeholder** (docstring says
+  *"HTTP API placeholder. The deployed HTTP API has no routes … F8 removes it."*), dead GET/list branches deleted.
+- `oerf/platform/tenancy/config_resolver.py` + `tenancy/__init__.py` — new `single_subscribed_domain(tenant_id, repository)`
+  helper (fail-closed fallback when the incident has no domain and the tenant has exactly one subscription).
+- `oerf/platform/agent/context.py`, `cadence/{interpret,engagement_lifecycle}.py`, `evidence/policy.py` — consume the
+  fail-closed fallback instead of `"cold_chain_excursion"`.
+- `oerf/platform/ingest/handler.py`, `infra/stacks/compute_stack.py`, and several unit tests.
+- Also untracked here: a **stale/divergent** `oerf/platform/ingest/signals.py` (an older, reduced copy — the real one
+  is on `origin/develop`), plus many unrelated local files:
+  `backups/  cache/  plugins/  projects/  .claude/  settings.json  history.jsonl  task_exports/*  docs/requests/*`
+  `docs/tracker-replacement/  OERF_Spec.html` …
+
+**Decision needed (do not silently absorb into K13):** these uncommitted changes are either (a) a K4 follow-up,
+(b) part of **K28** (which explicitly owns action_handler route reconciliation and the remaining fail-closed
+fallback), or (c) to be discarded. Agree with the user before touching that checkout. **Never `git reset`/`clean` it.**
+
+---
+
+
+## 6. Backlog detail for our remaining K-items (tracker wording)
+
+- **K13 — Domain-pack workflow deployment** (L). Audit W-02, HC-009–012, 034, 036, 054, 065, 081, 088.
+  *"CDK deploys a state machine and step-handler map per domain pack; stage names, statuses, action kinds and timeouts
+  from the pack; the timeline and desk read them. Cold-chain runs unchanged."* → §7.
+- **K14 — Geo-ranked resources** (M). Audit G-02, HC-017/047/048/073: `RESOURCE#{type}#{id}` with lat/lon, roles,
+  capacity; ranking by distance (optional Amazon Location travel time); ranking model chosen by the pack
+  (cold-chain keeps drive_min + allowance maths).
+- **K16 — Broadcast and roll-call engagement** (L). Audit D-02: one-to-many send with per-recipient replies, aggregate
+  state (all accounted for or timeout), reminders to non-responders, escalation list, live count on the desk;
+  respects WhatsApp messaging limits.
+- **K17 — Generic report sections** (M). HC-074: report layout/sections from the pack; timeline, signal chart and
+  decisions generic; cold-chain keeps temperature sections.
+- **K18 — Generic desk** (M). Audit C-04, HC-051–053/055/088: labels, units, stage names and settings schema from the
+  pack; remove `PH-2841`/`FAC-A` fixtures and the 2–8 °C copy from the bundle; schema-driven settings forms.
+- **K20 — Second domain: building fire alert** (L). Audit D-01: pack `building_fire_alert` (schema, defaults, ASL,
+  handlers, questions, messages, report), simulator events, tenant `t3`, WhatsApp templates submitted to Meta.
+  *"Done when detector event → broadcast → roll-call → closed runs with no change to core code."*
+- **K21 — Multi-tenant test matrix** (M). t1, t2 (cold chain), t3 (fire), sbx in CI: isolation, per-tenant config and
+  decision model, per-country channels, publish during a running incident.
+- **K23 — Adopter guides** (S). Audit O-01: deploy into your own AWS account with mocked channels, all CDK contexts,
+  WhatsApp onboarding + template submission, domain-pack authoring guide, config reference.
+- **K25 — Public release** (M). Decide clean new repo vs history rewrite; repo admin sets protection; tag v1.0; release notes.
+- **K28 — Complete domain-pack runtime routing + reconcile incident API routes** (M). Follow-up to K4: remove remaining
+  cold-chain literals from **platform runtime** by resolving *state-machine handler modules, cadence schemas/policies and
+  engagement messages* from the selected domain pack; keep cold-chain behaviour unchanged; prove a second-pack routing test.
+  Known remaining literal sites (verified today): `oerf/platform/agent/runtime.py` (line ~110: builds
+  `domains.cold_chain_excursion.steps.{phase}` handler map), `oerf/platform/api/dashboard.py` (line ~502:
+  `domains/cold_chain_excursion/cadence_schema.json`), `oerf/platform/cadence/policy.py` (line ~69),
+  `oerf/platform/channels/engagement_send.py` (line ~259: `messages.json`). `infra/step_functions.py`'s
+  `STEP_HANDLERS` also hardcodes cold-chain handler paths — K13 replaces that with a pack-driven map.
+- **J6 — Jev unavailable path and alarm.** Prove on dev that a Jev timeout/error falls back to Nova Lite then re-asks with
+  no lost task token; add metric + alarm on Jev error rate/latency; forced Jev failure still completes the incident.
+- **C17/C18/C19** — small cold-chain UX gaps (ack "On my way"; immediate re-ask after unclear reply; report wording for a
+  facility timeout) — confirm still open against current develop before starting.
+
+**Our immediate queue:** (1) land K12 (PR #114), (2) implement K13, (3) K16, (4) K17, then K20/K21.
+
+---
+
+## 7. K13 — Domain-pack workflow deployment (CURRENT TASK)
+
+### 7.1 Goal and acceptance (tracker wording)
+
+> *"Audit W-02, HC-009 to 012, 034, 036, 054, 065, 081, 088 (L): CDK deploys a state machine and step-handler map
+> per domain pack; stage names, statuses, action kinds and timeouts from the pack; the timeline and desk read them.
+> Cold-chain runs unchanged."*
+
+Split into three deliverables:
+1. **Pack manifest already exists** (`domains/cold_chain_excursion/workflow.json`) describing the pack's state machine
+   slug, ASL file, **stages**, **statuses** (label/tone/stage), **actions** (id/label/roles/needs_engagement),
+   **timeouts**, and the **step → handler map**. K13 must make the platform *load and serve* it.
+2. **Infra (CDK) deploys one state machine per pack** from the pack's `asl_file` + step-handler map, with stage-level
+   `-c stage=main|dev` naming. Cold-chain machine, names and behaviour must be byte-for-byte unchanged.
+3. **Timeline and desk read stage/status/action metadata from the pack**, not from hardcoded lists — replacing the
+   duplicated tables in `oerf/platform/api/queries.py`, `oerf/platform/api/dashboard.py`, `web/src/states.js`.
+
+### 7.2 Where the work lives (verified 2026-12-03)
+
+**Worktree / branch:** `/private/tmp/k13-work` on `feature/domain-pack-workflows` (base = `origin/develop` tip `ad8aea2`).
+Tracker Branch column also says `feature/domain-pack-workflows`. **All K13 edits happen in this worktree**, not in the
+IDE checkout.
+
+**Untracked starting files already present (someone/we started):**
+- `domains/cold_chain_excursion/workflow.json` (61 lines) — the pack workflow manifest described above. **Not yet committed.**
+- `oerf/platform/workflow/__init__.py` — docstring only: *"Domain-pack workflow registry and its read-only public view (K13)."*
+  **The implementation is to be written here.**
+
+**Existing code to read before writing anything (do not duplicate):**
+| Path | Why it matters |
+| --- | --- |
+| `domains/cold_chain_excursion/workflow.json` | The pack contract you are implementing |
+| `domains/cold_chain_excursion/pack.json` | `{id, version, domain_schema}` — the pack manifest root |
+| `domains/cold_chain_excursion/statemachine.asl.json` | The ASL with `__STEP_*_ARN__`, `__STUB_ARN__`, `__CHANNEL_ROUTER_ARN__`, `__ENGAGE_PARTY_ARN__` placeholders |
+| `domains/cold_chain_excursion/engage_party.asl.json` | The reusable nested engagement machine |
+| `infra/step_functions.py` | `STEP_FUNCTION_NAMES`, `ENGAGE_FUNCTION_NAMES`, `STEP_HANDLERS`, `ASL_STEP_PLACEHOLDERS`, `ASL_ENGAGE_PLACEHOLDERS`, `WIRED_STATES` — **currently all cold-chain literals; K13 makes this pack-driven** |
+| `infra/stacks/data_stack.py` | Reads the ASL from `domains/cold_chain_excursion/`, does placeholder substitution, creates `workflow_stub` + `workflow_role` + `OerfColdChainStateMachine` and `EngagePartyStateMachine` (~lines 360–560) |
+| `infra/stacks/compute_stack.py` | `_step_functions()` (~line 870) & `_engage_functions()` (~line 1016) create one Lambda per phase from `STEP_HANDLERS[phase]`; `STATE_MACHINE_ARN` wired at ~671/~769 |
+| `infra/naming.py` | `Stage.res(name)` → `oerf-{name}` (main) / `oerf-dev-{name}` (dev) |
+| `oerf/platform/api/queries.py` | `_summary`/`_detail` already emit `"stage"` (falls back to `state`); transition projection. Desk-facing |
+| `oerf/platform/api/dashboard.py` | `"stage": item.get("stage") or item.get("state")` (~539/568) |
+| `oerf/platform/api/stream_broadcaster.py` | `_SUMMARY_DATA` includes `stage`; `_stage` helpers (~437/450/476) |
+| `web/src/states.js` | Front-end `STAGES` + `STATES` maps — the **desk** copy of the same metadata |
+| `tests/unit/test_stages.py`, `tests/unit/test_workflow_stub.py` | Existing expectations (stage synthesis, synth name-overlap) |
+| `docs/interfaces.md` §7.1 | `GET /incidents/{id}` META includes `state` **and** `stage`; §8 handler map |
+
+---
+
+### 7.3 Proposed implementation plan (align with user before coding)
+
+> **Rule:** cold-chain must keep working unchanged. Every step below must be provable by the existing suite plus a
+> new pack-routing test. Nothing here changes behaviour for `cold_chain_excursion`.
+
+1. **Pack loader** in `oerf/platform/workflow/__init__.py` (or a sibling module): discover packs under `domains/`,
+   read `pack.json` + the pack's workflow manifest, validate required keys, cache. Expose a read-only view:
+   `stages()`, `statuses()`, `status(state)`, `stage_for(state)`, `actions()`, `timeouts()`, `step_handlers()`,
+   `asl_path()`, `state_machine_slug()`. Follow `oerf/platform/tenancy/config_resolver.py` (`_package_path`) for
+   locating packaged files so it works from source **and** inside the Lambda image (mirror how `domains/` is shipped).
+2. **Infra: drive `infra/step_functions.py` from the loader.** Replace the module-level cold-chain dicts with functions
+   that build `STEP_FUNCTION_NAMES`/`STEP_HANDLERS`/placeholders from the selected pack's manifest, so a second pack
+   gets its own handler map. Keep `stage.res()` naming; keep the **construct ids** stable (`OerfColdChainStateMachine`,
+   `ColdChainWorkflowStub`, `EngagePartyStateMachine`, `ColdChainStateMachineLogGroup`) so CloudFormation does not
+   delete/recreate live resources — exactly the lesson from the K11 `TemperatureReadingRule` logical id.
+3. **Infra: parametrise `data_stack.py`.** Iterate packs; for each, read its ASL, substitute placeholders from its
+   step-handler map, and create one `sfn.StateMachine`. Cold-chain keeps slug `cold-chain` → `stage.res("cold-chain")`.
+   Guard against cross-stack export breakage (ADR-037 §6 / the A0 lesson: no flag-dependent cross-stack exports).
+4. **Serve metadata to desk/timeline.** Resolve stage/status label+tone from the workflow registry instead of the
+   hardcoded maps in `queries.py` / `dashboard.py` / `stream_broadcaster.py`, and let the web read the pack metadata
+   (either via the existing incident payload's `stage` + a new metadata endpoint, or by shipping the pack JSON to the
+   bundle). **Decide this contract deliberately** — `docs/interfaces.md` §7.1 is the frozen surface, owned by Ananda
+   (OERF-304); a change needs an interface bump, not a silent edit.
+
+   > **Scope decision (2026-12-03):** defer this slice. The tracker gives it to other tickets:
+   > **K18 "Generic desk"** owns *"labels, units, stage names … from the pack; remove … from the bundle"*
+   > (the `web/src/states.js` + bundle slice), and **K28** owns *"remove remaining cold-chain-specific literals from
+   > platform runtime by resolving state-machine handler modules, cadence schemas/policies and engagement messages
+   > from the selected domain pack"*. K13 therefore lands the **registry + pack-driven infra** slice only, which does
+   > not touch `web/**`, `docs/interfaces.md`, `agent/runtime.py`, cadence schemas, or engagement messages.
+   > The registry already exposes `stages()/status()`/`stage_for()`/`actions()`/`timeouts()`, so K18 and K28 consume it
+   > without new platform code.
+5. **Tests.** Add a `tests/unit/` pack-routing test proving the loader returns cold-chain's stages/statuses and that a
+   synthetic second pack resolves its own handler map and ASL. Extend `tests/unit/test_stages.py`, and if infra
+   changes affect synthesis, `tests/unit/test_compute_stack.py`. Keep `pytest -q -m "not aws"` green.
+6. **Docs.** Update `docs/architecture.md` and, if the wire contract changes, `docs/interfaces.md` (coordinate
+   §7.1/§8 ownership with Ananda). The K28 remainder (cadence schemas, engagement messages, `agent/runtime.py`)
+   stays **out** of K13.
+
+### 7.3a What landed in the registry + infra slice (2026-12-03)
+
+| Change | Where |
+| --- | --- |
+| Pack workflow manifest gains `engage_asl_file`, a `function` per step, and an `engagement` block | `domains/cold_chain_excursion/workflow.json` |
+| Pack loader: `WorkflowRegistry`, `DomainWorkflow` view, `load_workflow`, `cold_chain_workflow` | `oerf/platform/workflow/registry.py` (+ `__init__.py` re-exports) |
+| Module constants built from the pack; new `step_function_names(workflow, stage)`, `engage_function_names(...)`, `channel_router_name(...)`, `workflow_for(domain)` | `infra/step_functions.py` |
+| ASL + engagement-ASL paths taken from the registry instead of a hardcoded pack path | `infra/stacks/data_stack.py` (change request: `docs/change-requests/2026-12-03-k13-pack-driven-workflow-deployment.md`) |
+| Pack-routing + cold-chain-parity tests (incl. a synthetic second pack) | `tests/unit/workflow/test_workflow_registry.py` |
+| One state machine per pack documented | `docs/architecture.md` |
+
+Cold-chain parity: `STEP_FUNCTION_NAMES`, `STEP_HANDLERS`, `ASL_STEP_PLACEHOLDERS`, `ASL_ENGAGE_PLACEHOLDERS`,
+`ENGAGE_FUNCTION_NAMES`, `CHANNEL_ROUTER_NAME`, `WIRED_STATES`, construct ids, physical names, outputs, and the ASL
+bytes are all unchanged. `WIRED_STATES` stays a literal (cold-chain ASL structure, not pack metadata).
+
+### 7.4 Definition of done (K13)
+
+- A pack's workflow manifest drives **both** the deployed state machine + step-handler map **and** the stage / status /
+  action metadata the timeline and desk display.
+- Cold-chain deploys and runs identically (existing stage/state tests + `make demo-check` pass).
+- A second pack can be routed by pack loading **without editing core code** (proven by a test).
+- `ruff check .` clean; `pytest -q -m "not aws"` green; relevant `cdk synth` (**main and dev**) succeeds; `make demo-check` green.
+
+### 7.5 Risks / cautions specific to K13
+
+- **Renaming a deployed resource** (state-machine name, construct id, EventBridge rule logical id) deletes and
+  recreates it and can drop targets. Keep every cold-chain physical/logical id stable.
+- **Cross-stack imports:** `data_stack` deliberately uses literal Lambda ARNs to avoid depending on `compute_stack`
+  (comment at ~line 402). Preserve that dependency direction.
+- **Interface ownership:** `docs/interfaces.md` §7.1/§8 and `oerf/platform/api/action_handler.py` belong to Mudita;
+  `web/**` is Mudita's. Coordinate before changing the incident-read payload.
+- **Worktree hygiene:** `/private/tmp/k13-work` lives under `/tmp`; confirm it still exists (or re-create a worktree
+  from `origin/develop`) at the start of a new session, then re-add the two untracked starter files if needed.
+
+---
+
+## 8. Working agreements & environment cautions
+
+1. **Always read the two mandatory references first** (RULE 0). Reconcile the tracker's Status column with live
+   `git`/`gh` — the tracker lags (K4 and K11 still say "In review"/"Not started" but are merged).
+2. **Work in a worktree**, never the shared IDE checkout. The IDE checkout is dirty with uncommitted K4-scope edits
+   (§5.4) and a lot of unrelated untracked user files. **Never `git reset`, `git clean`, `git checkout --`, or
+   `git stash` it.** Do not commit its unrelated files.
+3. **Branch per ticket**, named exactly as the tracker's Branch column *intends* where possible (K13 =
+   `feature/domain-pack-workflows`). Commit style in this repo is Conventional Commits, e.g.
+   `feat(cold-chain): complete C13 facility contact flow`, `fix(api): …`, `docs(adr): …`, `test(...)`.
+4. **Never change a deployed resource's physical or logical name** without an explicit migration note
+   (state machines, EventBridge rules, Lambda names, stack outputs, exports). This has caused rollbacks (A0).
+5. **Cold-chain parity:** every refactor must keep t1/t2 cold-chain behaviour identical. Prove it with the existing
+   suite and `make demo-check`, not by assertion in a PR description.
+6. **Respect path ownership** (`docs/interfaces.md` §12): `infra/stacks/data_stack.py` is the data-stack owner's
+   (contract says changes go through `docs/change-requests/`, but that folder does not exist yet in the repo —
+   create it with the change request if you need to touch the data stack); `infra/app.py` + `compute_stack.py` are
+   Ananda's; `web/**`, `api/action_handler.py`, `channels/router.py`, `report/` are Mudita's; `docs/interfaces.md`
+   is Ananda's. Coordinate before editing someone else's path.
+7. **Environment quirks seen in this project's sessions:**
+   - `rg` is not installed; use `grep -rn`.
+   - `read_files` sometimes returns stale "outdated" markers; fall back to `sed -n 'A,Bp'` / `awk` via the shell.
+   - `gh` here lacks the `pr list`/`pr view` subcommands; use `gh api repos/flabdev/cds-oerf-platform/pulls/<n>` and
+     `…/pulls/<n>/files`.
+   - `python-docx` / `openpyxl` are **not** pre-installed in `.venv`; install with
+     `.venv/bin/pip install openpyxl python-docx` when you need to read the tracker/approach doc.
+   - Some files have CRLF line endings (e.g. `.github/workflows/deploy.yml`, `data_stack.py`); don't rewrite whole
+     files over line-ending mismatches.
+
+---
+
+## 9. Commands that matter
+
+```bash
+# --- state ---
+git -C /private/tmp/k13-work fetch origin && git -C /private/tmp/k13-work rev-list --left-right --count origin/develop...HEAD
+git --no-pager log --oneline --first-parent origin/develop | head
+gh api 'repos/flabdev/cds-oerf-platform/pulls?state=open&per_page=20' --jq '.[]|{number,title,head:.head.ref}'
+gh api repos/flabdev/cds-oerf-platform/pulls/114 --jq '{state,mergeable_state,merged}'
+
+# --- read the two mandatory references ---
+.venv/bin/python - <<'PY'
+import openpyxl; wb=openpyxl.load_workbook("/Users/fl_lpt-544/Downloads/OERF Ananda's Tracker Latest.xlsx", data_only=True)
+ws=wb['Work items']
+for r in range(2, ws.max_row+1):
+    if str(ws.cell(r,2).value).startswith(('K','J')): print(ws.cell(r,2).value, ws.cell(r,8).value, ws.cell(r,9).value)
+PY
+.venv/bin/python - <<'PY'
+import docx; [print(p.text) for p in docx.Document("/Users/fl_lpt-544/Downloads/OERF_Multi-Tenant_Platform_Approach.docx").paragraphs if p.text.strip()]
+PY
+
+# --- validate (run from the worktree root) ---
+ruff check .
+pytest -q -m "not aws"
+make demo-check
+cdk synth --lookups false --quiet -c account=000000000000 -c region=us-east-1 -c stage=main   # + stage=dev
+```
+
+---
+
+## 10. Key facts to keep in the model's head
+
+- **Domains are never constants.** Read the domain from the incident / `workflow.domain`; fall back only for a
+  single-subscription tenant; fail closed otherwise (K3/K4, `oerf/platform/tenancy/registry.py`,
+  `config_resolver.single_subscribed_domain`).
+- **One state machine per pack** (ADR-044 §3). Cold-chain pack = `domains/cold_chain_excursion/` with
+  `statemachine.asl.json`, `engage_party.asl.json`, `workflow.json`, `pack.json`, `defaults.json`, `schema.json`,
+  `cadence.json`+`cadence_schema.json`, `messages.json`, and `steps/*.py` handlers.
+- **Seven stages:** Detect, Understand, Assess, Coordinate, Act, Verify, Close. Cold-chain states include
+  OPEN, DIAGNOSING, ASSESSING, AWAITING_APPROVAL, SECURING_FACILITY, IN_TRANSIT, VERIFYING, CONTAINED, REOPENED,
+  AWAITING_DISPOSITION, CLOSED, ESCALATED, CANCELLED (labels/tones/stage mapping live in `workflow.json` and,
+  duplicated, in `web/src/states.js`).
+- **Incident store:** `PK=TENANT#{tid}#INC#{iid}`; timeline `EVT#`, readings `READ#`. Tenant table carries
+  `META.domains`, `CONFIG#{domain}#v{n}` / `#ACTIVE`; `DEVICE#{id}` maps a source to domain+subject.
+- **Config layering (ADR-044 §6):** platform defaults → pack defaults → tenant config → entity profile; publish
+  validates against the pack schema; opening an incident pins `CONFIG#`/`CADENCE#`/`COMMS#`/`QUESTION#` versions (ADR-013).
+- **Signal registry** (`oerf/platform/ingest/signals.py`) is the single source of truth for EventBridge routing and
+  metric metadata (K11); trigger evaluation + reason codes come from config (K12). `temperature_c` remains a
+  cold-chain metric inside the generic `metric / value / unit / location / time` shape.
+- **Stage-aware naming:** `-c stage=main|dev` is mandatory; main keeps `oerf-*`, dev uses `oerf-dev-*` (ADR-037).
+
+---
+
+## 11. Change log for this handoff doc
+
+| Date | Change |
+| --- | --- |
+| 2026-12-03 | Created. Verified K4 (#110) and K11 (#112) merged; K12 (#114) open; K13 not started. Captured K13 worktree state, untracked starter files, and the implementation plan. |
+| 2026-12-03 | K13 registry + pack-driven infra slice implemented in `/private/tmp/k13-work` (`feature/domain-pack-workflows`): `domains/cold_chain_excursion/workflow.json` extended, `oerf/platform/workflow/registry.py` added, `infra/step_functions.py` + `infra/stacks/data_stack.py` driven from the pack, `tests/unit/workflow/test_workflow_registry.py` added, `docs/architecture.md` + a data-stack change request updated. Scope note: desk/web metadata is K18 and remaining runtime literals are K28. |
+
+**When you finish or start a ticket:** update §4.1 (status), §5 (add what shipped), and §7 (advance K13 → next ticket),
+then commit this file on the ticket branch (`docs: update multi-tenant handoff`) so a fresh chat inherits the truth.
+

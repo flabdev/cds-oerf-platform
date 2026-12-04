@@ -25,10 +25,12 @@ from infra.runtime_asset import LAMBDA_RUNTIME
 from infra.step_functions import (
     ASL_ENGAGE_PLACEHOLDERS,
     ASL_STEP_PLACEHOLDERS,
+    COLD_CHAIN_DOMAIN,
     channel_router_name_for,
     engage_function_names_for,
     function_arn,
     step_function_names_for,
+    workflow_for,
 )
 
 # PITR is enabled on all four DynamoDB tables (see guide section 21).
@@ -417,12 +419,7 @@ class OerfDataStack(Stack):
                 resources=invoke_resources,
             )
         )
-        asl_path = (
-            Path(__file__).resolve().parents[2]
-            / "domains"
-            / "cold_chain_excursion"
-            / "statemachine.asl.json"
-        )
+        asl_path = workflow_for(COLD_CHAIN_DOMAIN).asl_path()
         definition = asl_path.read_text(encoding="utf-8")
         for placeholder, phase in ASL_STEP_PLACEHOLDERS.items():
             definition = definition.replace(
@@ -431,12 +428,9 @@ class OerfDataStack(Stack):
             )
         definition = definition.replace("__STUB_ARN__", workflow_stub.function_arn)
         definition = definition.replace("__CHANNEL_ROUTER_ARN__", router_arn)
-        engagement_asl_path = (
-            Path(__file__).resolve().parents[2]
-            / "domains"
-            / "cold_chain_excursion"
-            / "engage_party.asl.json"
-        )
+        engagement_asl_path = workflow_for(COLD_CHAIN_DOMAIN).engage_asl_path()
+        if engagement_asl_path is None:
+            raise ValueError("the cold-chain pack declares no engagement state machine")
         engagement_definition = engagement_asl_path.read_text(encoding="utf-8").replace(
             "__ENGAGEMENT_STUB_ARN__", workflow_stub.function_arn
         )
