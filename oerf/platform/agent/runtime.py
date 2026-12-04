@@ -63,6 +63,7 @@ from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.observability.logging import get_logger, log
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.facilities import DynamoFacilityCatalog
+from oerf.platform.tenancy.resources import DynamoResourceCatalog
 
 logger = get_logger(__name__)
 logger.setLevel(logging.INFO)
@@ -184,9 +185,11 @@ def build_dependencies(
     moment = clock or (lambda: datetime.now(UTC))
     config: ConfigReader | None = None
     facilities = None
+    resources = None
     if resolved.tenant_table:
         config = DynamoConfigRepository(dynamo, resolved.tenant_table)
         facilities = DynamoFacilityCatalog(dynamo, resolved.tenant_table)
+        resources = DynamoResourceCatalog(dynamo, resolved.tenant_table)
     return StepDependencies(
         incidents=DynamoIncidentStore(
             dynamo,
@@ -197,6 +200,7 @@ def build_dependencies(
         results=DynamoStepResultStore(dynamo, resolved.incident_table, clock=moment),
         config=config,
         facilities=facilities,
+        resources=resources,
         reports=GeneratorReportPublisher(),
         qa_reviews=DynamoQAReviewStore(dynamo, resolved.incident_table, clock=moment),
         clock=moment,

@@ -1,6 +1,8 @@
 # OERF interface contract
 
-**FROZEN v1.71** — authored 2026-10-18 by OERF-304 (Ananda).
+**FROZEN v1.72** — authored 2026-10-18 by OERF-304 (Ananda).
+
+- v1.72 (2026-12-04, K14) Tenant resources live at `TENANT#{tid}` / `RESOURCE#{type}#{id}` and carry `type`, `resource_id`, an optional location (`lat`/`lon`), `roles`, and `capacity_available`. The legacy `FACILITY#{id}` row keeps working: it is read as a resource of type `facility`, and its `facility_id`, `drive_min`, `approved`, `emergency_fee_usd`, and `contact_id` are unchanged. `Diagnose` loads the pack's first declared resource type from `pack.json` `resources.types`, and orders candidates by `resources.ranking`: `distance` orders nearest-first from the trigger `latitude`/`longitude`; `allowance_projection` (the cold-chain pack) keeps the existing facility order and the `Assess` allowance maths. A pack without a `resources` block resolves to the cold-chain default (one `facility` type, `allowance_projection`). Cold-chain candidates and order are unchanged.
 
 - v1.71 (2026-12-04, K18 generic desk) The OerfApiStack REST API serves `GET /desk/metadata` (Cognito JWT, `dashboard.handler`). It resolves the token tenant's subscribed domain (first entry of `META.domains`; `404 domain_not_subscribed` when empty) and returns `domain`, `pack` (the pack `pack.json`), `desk`, `schema`, and `settings`. `desk` carries the pack `labels` and `units` plus the workflow-owned `stages` (ordered `{id, label}`) and `states` (map of state → `{label, tone, stage}`) read from the domain-pack workflow registry — the desk no longer bundles stage/state tables. Temperature stays Celsius on the wire; the desk converts for display using `desk.units.temperature`. A tenant-less token returns `403 tenant_required`; invalid configuration returns `503 configuration_invalid`.
 
