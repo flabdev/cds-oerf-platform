@@ -688,6 +688,7 @@ class OerfComputeStack(Stack):
                 "PLATFORM_TABLE_NAME": data_stack.platform_table.table_name,
                 "EVIDENCE_BUCKET_NAME": data_stack.evidence_bucket.bucket_name,
                 "STATE_MACHINE_ARN": data_stack.cold_chain_state_machine.state_machine_arn,
+                "CHANNEL_ROUTER_FUNCTION_NAME": stage.res("channel-router"),
                 "WA_PHONE_NUMBER_ID_PARAM": phone_param,
                 "WHATSAPP_PHONE_NUMBER_ID": whatsapp_phone_number_id,
                 "INBOUND_MEDIA_MAX_BYTES": str(10 * 1024 * 1024),
@@ -727,6 +728,18 @@ class OerfComputeStack(Stack):
         )
         # Inbound is the role that resumes a paused execution (ADR-028).
         self._grant_task_token(self.inbound_fn)
+        # C17: the one-way reroute acknowledgement is sent through the channel
+        # router after sender/correlation validation. It carries no task token;
+        # keep the invoke grant scoped to this exact router function.
+        self.inbound_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["lambda:InvokeFunction"],
+                resources=[
+                    self.channel_router_fn.function_arn,
+                    f"{self.channel_router_fn.function_arn}:*",
+                ],
+            )
+        )
         # ADR-019. StopExecution applies to an execution ARN, not the state
         # machine. The handler derives that ARN from STATE_MACHINE_ARN and the
         # execution name ingest used for StartExecution.
