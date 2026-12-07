@@ -99,18 +99,19 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     model = (
         _published_model(tenant_id, domain) if isinstance(tenant_id, str) else None
     )
-    jev_on, agentcore_on, order, free_text = _proposers(model, policy_id)
+    registry = _provider_registry()
+    jev_on, agentcore_on, _order, free_text = _proposers(model, policy_id, registry=registry)
     enabled = jev_on or agentcore_on
     question = _question(tenant_id if isinstance(tenant_id, str) else None, policy_id, workflow)
     keywords = question.keywords
     # Buttons and known words never call the model, so they never read the catalog.
     # Free-text classification is scoped to supported policies (critical_field).
-    needs_policy = (
+    needs_proposer = (
         enabled
         and free_text
-        and isinstance(tenant_id, str)
         and map_reply(text if isinstance(text, str) else None, policy_id, keywords) is None
     )
+    needs_policy = needs_proposer and isinstance(tenant_id, str)
     if needs_policy:
         policy_domain_token = _policy_domain.set(domain)
         try:
@@ -123,15 +124,20 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     def knows_fault_code(checked: str, code: str) -> bool:
         return _policy_knows(policy, checked, code)
 
-    # Order comes from the tenant model. Each proposal still goes through
-    # ``validate_proposal``. AgentCore gets one attempt when Jev may also run.
-    proposers: list[Proposer] = []
-    for name in order:
-        if name == "jev" and jev_on:
-            proposers.append(("jev", _jev_classifier(knows_fault_code)))
-        elif name == "agentcore" and agentcore_on:
-            classify = _agentcore_after_jev if jev_on else _runtime_classifier
-            proposers.append(("llm", classify))
+    # Order comes from the tenant model and pluggable provider registry. Each
+    # proposal still goes through ``validate_proposal``. AgentCore gets one
+    # attempt when Jev may also run.
+    if needs_proposer:
+        from oerf.platform.cadence.providers import select_proposers
+
+        proposers, free_text = select_proposers(
+            model,
+            policy_id,
+            knows_fault_code=knows_fault_code,
+            registry=registry,
+        )
+    else:
+        proposers = []
     floor = _floor_from_policy(policy)
     if model is not None:
         floor = model.min_confidence
@@ -163,13 +169,25 @@ def _published_model(tenant_id: str, domain: str):
     return published_decision_model(tenant_id, domain)
 
 
-def _proposers(model: Any, policy_id: str | None) -> tuple[bool, bool, list[str], bool]:
-    """Deployment flags, narrowed by a published decision model when one exists."""
+def _provider_registry():
+    from oerf.platform.cadence.providers import default_registry
+
+    return default_registry()
+
+
+def _proposers(
+    model: Any,
+    policy_id: str | None,
+    *,
+    registry: Any = None,
+) -> tuple[bool, bool, list[str], bool]:
+    """Deployment providers, narrowed by a published decision model when one exists."""
 
     from oerf.platform.tenancy.decision_model import FREE_TEXT_POLICIES
 
-    jev_on = _jev_enabled()
-    agentcore_on = _agentcore_enabled()
+    active = registry or _provider_registry()
+    jev_on = active.get("jev").is_configured()
+    agentcore_on = active.get("bedrock").is_configured()
     supported = policy_id in FREE_TEXT_POLICIES
     if model is None:
         return jev_on, agentcore_on, ["jev", "agentcore"], supported
@@ -232,11 +250,11 @@ def _compile_pattern(pattern: str | None):
 
 
 def _jev_enabled() -> bool:
-    return bool(os.environ.get("JEV_API_KEY_PARAM", "").strip())
+    return _provider_registry().get("jev").is_configured()
 
 
 def _agentcore_enabled() -> bool:
-    return os.environ.get("AGENTCORE_ENABLED", "false").strip().lower() == "true"
+    return _provider_registry().get("bedrock").is_configured()
 
 
 def _agentcore_after_jev(

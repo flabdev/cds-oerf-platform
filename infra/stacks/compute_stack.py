@@ -1044,27 +1044,44 @@ class OerfComputeStack(Stack):
             "AGENTCORE_READ_TIMEOUT": "10",
             "AGENTCORE_MAX_ATTEMPTS": "2",
         }
+        provider_raw = _context_str(self, "decision_model:provider", "").strip().casefold()
+        if provider_raw and provider_raw not in {"none", "bedrock", "jev"}:
+            raise ValueError(
+                "decision_model:provider must be one of 'none', 'bedrock', or 'jev'"
+            )
+        allow_agentcore = self.agent_runtime_arn is not None and provider_raw != "none"
         environment = {**shared, "AGENTCORE_ENABLED": "false"}
-        if self.agent_runtime_arn is not None:
+        if allow_agentcore:
             environment = {
                 **shared,
                 "AGENTCORE_ENABLED": "true",
                 "AGENT_RUNTIME_ARN": self.agent_runtime_arn,
             }
-        # Jev (ADR-043) is asked first for driver free text. With AgentCore
-        # also on, Interpret falls back to it when Jev fails or is unsure. The
-        # key is a SecureString an operator puts at this path; it is never in
-        # the template.
+        if provider_raw:
+            environment = {**environment, "DECISION_MODEL_PROVIDER": provider_raw}
+        # Jev (ADR-043, J9) is an optional external provider, off by default.
+        # With AgentCore also on, Interpret falls back to Bedrock when Jev fails
+        # or is unsure. The key is a SecureString an operator puts at this path;
+        # it is never in the template.
+        jev_requested = (
+            provider_raw == "jev"
+            or (_context_enabled(self, "jev:enabled", default=False) and not provider_raw)
+        )
         jev_key_param = None
-        if _context_enabled(self, "jev:enabled", default=False):
+        if jev_requested:
             jev_key_param = self.stage.ssm("jev/api-key")
-            environment = {
-                **environment,
+            jev_env = {
                 "JEV_API_KEY_PARAM": jev_key_param,
                 "JEV_MODEL": _context_str(self, "jev:model", "jev-1.14.0").strip()
                 or "jev-1.14.0",
                 "JEV_TIMEOUT_SECONDS": "3",
             }
+            jev_endpoint = _context_str(self, "jev:endpoint", "").strip()
+            if jev_endpoint:
+                if not jev_endpoint.startswith("https://"):
+                    raise ValueError("jev:endpoint must use https://")
+                jev_env["JEV_ENDPOINT"] = jev_endpoint
+            environment = {**environment, **jev_env}
         environment = _with_dev_name(
             self.stage,
             environment,
@@ -1091,7 +1108,7 @@ class OerfComputeStack(Stack):
                     ],
                 )
             )
-        if self.agent_runtime_arn is not None:
+        if allow_agentcore:
             interpret.add_to_role_policy(
                 iam.PolicyStatement(
                     actions=["bedrock-agentcore:InvokeAgentRuntime"],

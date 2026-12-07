@@ -25,4 +25,4 @@ This repository is released under the MIT licence in [LICENSE](LICENSE). The pac
 
 `strands-agents` is an optional extra (`runtime-agent`). It is not installed by the unit suite and is not vendored. Its licence is the one published with that package.
 
-Jev, from TypeSafe, is an external service. It is not a library in this repository. A deployment that turns it on is subject to that service's terms. Its key is not stored here.
+**TypeSafe Jev** (`api.typesafe.ai`) is an optional external commercial decision-model API, wired through the pluggable provider interface (`oerf/platform/cadence/providers.py`). It is off by default — the default deployment provider is `none` (buttons and keywords only) or `bedrock` (Amazon Nova Lite via Bedrock AgentCore, inside AWS). No TypeSafe code, SDK, or API keys are vendored or stored in this repository. Operators who enable Jev (`jev:enabled` or `decision_model:provider=jev`) and tenant `data_egress_consent` send driver reply text and question prompts outside AWS subject to TypeSafe's service terms and their own data-processing review. See [docs/jev.md](docs/jev.md).
