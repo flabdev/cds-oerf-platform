@@ -126,4 +126,4 @@ The desk generates settings forms from the pack's schema. This completes the int
 
 Tracker items K2–K26 and J6–J9 carry the work, starting with K3 (domain registry), K4 (remove domain constants) and K5 (config schema registry).
 
-The ADR-042 amendment of 2026-12-04 and interface v1.72 are that gate. Question content and per-question proposer settings are in place. J8 and J9 stay separate.
+The ADR-042 amendment of 2026-12-04 and interface v1.73 are that gate. Question content and per-question proposer settings are in place. J8 and J9 stay separate.
