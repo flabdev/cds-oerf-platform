@@ -90,7 +90,7 @@ def as_fire(document: ResolvedDocument) -> FireConfig:
     try:
         return FireConfig.model_validate(
             {
-                **document.platform.model_dump(),
+                **document.platform.model_dump(exclude={"decision_model"}),
                 **document.section,
                 "tenant_id": document.tenant_id,
             }

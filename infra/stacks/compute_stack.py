@@ -954,7 +954,13 @@ class OerfComputeStack(Stack):
                         data_stack,
                         update=phase not in _NO_UPDATE_PHASES,
                         delete=phase == "close",
-                        query_tenant=phase == "diagnose",
+                        query_tenant=(
+                            phase == "diagnose"
+                            or (
+                                domain == "building_fire_alert"
+                                and phase in {"context", "broadcast", "assess"}
+                            )
+                        ),
                         query_incident=phase == "verify",
                     )
                 if phase == "generate_report":

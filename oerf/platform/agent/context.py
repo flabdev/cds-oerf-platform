@@ -256,6 +256,7 @@ class StepDependencies:
     facilities: FacilityCatalog | None = None
     resources: ResourceCatalog | None = None
     contacts: Any | None = None
+    roll_calls: Any | None = None
     reports: ReportPublisher | None = None
     qa_reviews: Any | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
