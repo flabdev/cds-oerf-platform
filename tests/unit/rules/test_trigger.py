@@ -177,13 +177,21 @@ def test_generic_outside_range_and_all_supported_reason_codes() -> None:
         assert evaluate_measurement_trigger(5, config, metric="humidity") is None
 
 
-def test_generic_reason_code_is_validated() -> None:
+def test_generic_reason_code_must_be_non_empty() -> None:
     from pydantic import ValidationError
 
     from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
 
+    # The reason code is pack-supplied routing data; it must be a non-empty
+    # string but is not limited to one domain's set.
+    configured = GenericTriggerConfig(
+        metric="smoke_alarm", operator="equals", threshold=1,
+        reason_code="SMOKE_DETECTED", debounce_readings=1,
+    )
+    assert configured.reason_code == "SMOKE_DETECTED"
+
     with pytest.raises(ValidationError):
         GenericTriggerConfig(
             metric="humidity", operator="above", threshold=5,
-            reason_code="NOT-A-CODE", debounce_readings=1,
+            reason_code="", debounce_readings=1,
         )

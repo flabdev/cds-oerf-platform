@@ -42,6 +42,7 @@ from oerf.platform.channels.address import (
     driver_demo_number_name,
 )
 from oerf.platform.storage.dynamo import canonical_e164, contact_sk, key, phone_pk, s, text
+from oerf.platform.tenancy.config_errors import ConfigInvalid
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.publisher import ConfigPublisher
 from scripts._stage import add_stage_argument, remember_stage, require_stack, resolve_stage
@@ -49,7 +50,7 @@ from sim.seed.load import load_seed
 
 REGION = "us-east-1"
 STACK = "OerfDataStack"
-DEMO_TENANTS = ("t1", "t2", "sbx")
+DEMO_TENANTS = ("t1", "t2", "sbx", "t3")
 PROFILE_ID = "PP-2-8-45"
 #: Fictional NANP numbers. 555-0100 through 555-0199 are reserved for fiction.
 #: Live numbers stay in SSM under the stage prefix. The values are never logged.
@@ -62,6 +63,11 @@ SYNTHETIC_E164 = {
     "fleet_supervisor": "+15550100005",
     "ops_director": "+15550100006",
     "qa_lead": "+15550100007",
+    # Building fire alert (t3) roles.
+    "resident": "+15550100021",
+    "security": "+15550100022",
+    "facility_manager": "+15550100023",
+    "fire_brigade": "+15550100024",
 }
 #: Extra t1 drivers. Live numbers stay in SSM, never in this map.
 SYNTHETIC_E164_BY_CONTACT = {

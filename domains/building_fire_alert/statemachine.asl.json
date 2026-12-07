@@ -1,0 +1,323 @@
+{
+  "Comment": "Building fire alert workflow. One state machine per domain pack (ADR-044 section 3).",
+  "StartAt": "OPEN",
+  "TimeoutSeconds": 691200,
+  "States": {
+    "OPEN": {
+      "Type": "Task",
+      "Resource": "__STEP_OPEN_ARN__",
+      "Parameters": {
+        "step_name": "FireOpen",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "CancelAfterOPEN?",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "CancelAfterOPEN?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "GatherContext"
+    },
+    "GatherContext": {
+      "Type": "Task",
+      "Resource": "__STEP_CONTEXT_ARN__",
+      "Parameters": {
+        "step_name": "FireContext",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "CancelAfterGatherContext?",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "CancelAfterGatherContext?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "BroadcastAlert"
+    },
+    "BroadcastAlert": {
+      "Type": "Task",
+      "Resource": "__STEP_BROADCAST_ARN__",
+      "Parameters": {
+        "step_name": "FireBroadcast",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "CancelAfterBroadcast?",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "CancelAfterBroadcast?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "Assess"
+    },
+    "Assess": {
+      "Type": "Task",
+      "Resource": "__STEP_ASSESS_ARN__",
+      "Parameters": {
+        "step_name": "FireAssess",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "CancelAfterAssess?",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "CancelAfterAssess?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "Coordinate"
+    },
+    "Coordinate": {
+      "Type": "Task",
+      "Resource": "__STEP_COORDINATE_ARN__",
+      "Parameters": {
+        "step_name": "FireCoordinate",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "CancelAfterCoordinate?",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "CancelAfterCoordinate?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "Act"
+    },
+    "Act": {
+      "Type": "Task",
+      "Resource": "__STEP_ACT_ARN__",
+      "Parameters": {
+        "step_name": "FireAct",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "VerifyLoop",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "VerifyLoop": {
+      "Type": "Task",
+      "Resource": "__STEP_VERIFY_ARN__",
+      "Parameters": {
+        "step_name": "FireVerify",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "ContainmentDecision",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "ContainmentDecision": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.workflow.verification.accounted_for", "IsPresent": true, "BooleanEquals": true, "Next": "RecordAccounted"}
+      ],
+      "Default": "WaitBeforeVerify"
+    },
+    "WaitBeforeVerify": {
+      "Type": "Wait",
+      "Seconds": 30,
+      "Next": "CancelAfterVerifyLoop?"
+    },
+    "CancelAfterVerifyLoop?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "VerifyLoop"
+    },
+    "RecordAccounted": {
+      "Type": "Task",
+      "Resource": "__STEP_RECORD_ACCOUNTED_ARN__",
+      "Parameters": {
+        "step_name": "FireRecordAccounted",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "CancelAfterRecordAccounted?",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "CancelAfterRecordAccounted?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "BeginDisposition"
+    },
+    "BeginDisposition": {
+      "Type": "Task",
+      "Resource": "__STEP_BEGIN_DISPOSITION_ARN__",
+      "Parameters": {
+        "step_name": "FireBeginDisposition",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "CancelAfterBeginDisposition?",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "CancelAfterBeginDisposition?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "GenerateReport"
+    },
+    "GenerateReport": {
+      "Type": "Task",
+      "Resource": "__STEP_GENERATE_REPORT_ARN__",
+      "Parameters": {
+        "step_name": "FireGenerateReport",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "CancelAfterGenerateReport?",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "CancelAfterGenerateReport?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "Close"
+    },
+    "Close": {
+      "Type": "Task",
+      "Resource": "__STEP_CLOSE_ARN__",
+      "Parameters": {
+        "step_name": "FireClose",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "WorkflowComplete",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "RecordFailure", "ResultPath": "$.error"}]
+    },
+    "RecordFailure": {
+      "Type": "Task",
+      "Resource": "__STEP_RECORD_FAILURE_ARN__",
+      "Parameters": {
+        "step_name": "FireRecordFailure",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "FailureRoute",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "TerminalFailure", "ResultPath": "$.error"}]
+    },
+    "FailureRoute": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.workflow.failure.route", "StringEquals": "escalate", "Next": "Escalate"}
+      ],
+      "Default": "Escalate"
+    },
+    "Escalate": {
+      "Type": "Task",
+      "Resource": "__STEP_ESCALATE_ARN__",
+      "Parameters": {
+        "step_name": "FireEscalate",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "WorkflowComplete",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "TerminalFailure", "ResultPath": "$.error"}]
+    },
+    "NoResponse": {
+      "Type": "Task",
+      "Resource": "__STEP_NO_RESPONSE_ARN__",
+      "Parameters": {
+        "step_name": "FireNoResponse",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "Escalate",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "TerminalFailure", "ResultPath": "$.error"}]
+    },
+    "CancelRequested?": {
+      "Type": "Choice",
+      "Choices": [
+        {"And": [{"Variable": "$.cancel_requested", "IsPresent": true}, {"Variable": "$.cancel_requested", "BooleanEquals": true}], "Next": "Cancel"}
+      ],
+      "Default": "WorkflowComplete"
+    },
+    "Cancel": {
+      "Type": "Task",
+      "Resource": "__STEP_CANCEL_ARN__",
+      "Parameters": {
+        "step_name": "FireCancel",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "ResultPath": "$",
+      "Next": "WorkflowComplete",
+      "Catch": [{"ErrorEquals": ["States.ALL"], "Next": "TerminalFailure", "ResultPath": "$.error"}]
+    },
+    "WorkflowComplete": {"Type": "Succeed"},
+    "TerminalFailure": {"Type": "Fail", "Error": "WorkflowFailed", "Cause": "a fire-alert step failed after RecordFailure"}
+  }
+}

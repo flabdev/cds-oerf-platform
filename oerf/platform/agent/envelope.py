@@ -61,6 +61,9 @@ MIRRORS = ("approval", "facility", "containment", "qa")
 
 #: Every step the definition can dispatch. The six handlers OERF-202 delivers
 #: cover a subset of these; the rest arrive with OERF-203, OERF-206 and OERF-207.
+#: The ``Fire*`` names are the building fire alert pack (K20). They are prefixed
+#: so they never collide with a cold-chain step name, which lets one process
+#: hold both domains' steps in the shared maps.
 STEPS = frozenset(
     {
         OPEN,
@@ -83,6 +86,21 @@ STEPS = frozenset(
         RECORD_FAILURE,
         ESCALATE,
         CANCEL,
+        "FireOpen",
+        "FireContext",
+        "FireBroadcast",
+        "FireAssess",
+        "FireCoordinate",
+        "FireAct",
+        "FireVerify",
+        "FireRecordAccounted",
+        "FireBeginDisposition",
+        "FireGenerateReport",
+        "FireClose",
+        "FireNoResponse",
+        "FireRecordFailure",
+        "FireEscalate",
+        "FireCancel",
     }
 )
 

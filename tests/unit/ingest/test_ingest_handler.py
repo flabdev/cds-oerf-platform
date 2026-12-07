@@ -68,13 +68,13 @@ class Executions:
     def __init__(self):
         self.calls: list[dict[str, Any]] = []
 
-    def start(self, *, name: str, input: dict[str, Any]) -> str:
-        self.calls.append({"name": name, "input": input})
+    def start(self, *, name: str, input: dict[str, Any], domain: str | None = None) -> str:
+        self.calls.append({"name": name, "input": input, "domain": domain})
         return f"arn:aws:states:us-east-1:123456789012:execution:test:{name}"
 
 
 class FailingExecutions(Executions):
-    def start(self, *, name: str, input: dict[str, Any]) -> str:
+    def start(self, *, name: str, input: dict[str, Any], domain: str | None = None) -> str:
         raise RuntimeError("Step Functions unavailable")
 
 

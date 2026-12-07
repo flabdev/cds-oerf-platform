@@ -113,6 +113,31 @@ MODULES: dict[str, str] = {
     "facility_decision": "domains.cold_chain_excursion.steps.secure_facility",
 }
 
+#: The building fire alert pack (K20). Phase key -> state-machine step value.
+#: Keys are ``fire_*`` so they never collide with the cold-chain phases.
+FIRE_PHASES: dict[str, str] = {
+    "fire_open": "FireOpen",
+    "fire_context": "FireContext",
+    "fire_broadcast": "FireBroadcast",
+    "fire_assess": "FireAssess",
+    "fire_coordinate": "FireCoordinate",
+    "fire_act": "FireAct",
+    "fire_verify": "FireVerify",
+    "fire_record_accounted": "FireRecordAccounted",
+    "fire_begin_disposition": "FireBeginDisposition",
+    "fire_generate_report": "FireGenerateReport",
+    "fire_close": "FireClose",
+    "fire_no_response": "FireNoResponse",
+    "fire_record_failure": "FireRecordFailure",
+    "fire_escalate": "FireEscalate",
+    "fire_cancel": "FireCancel",
+}
+
+PHASES.update(FIRE_PHASES)
+MODULES.update(
+    {phase: f"domains.building_fire_alert.steps.{phase}" for phase in FIRE_PHASES}
+)
+
 
 class WiringError(Exception):
     """A state-machine state reached an entry point that cannot serve it."""

@@ -240,16 +240,31 @@ class DynamoReadingDedupe:
 
 
 class StepFunctionsStarter:
-    """Named Standard execution adapter; handles already-started retries."""
+    """Named Standard execution adapter; handles already-started retries.
 
-    def __init__(self, client: Any, state_machine_arn: str) -> None:
+    Holds one ARN per domain (``STATE_MACHINE_ARNS``) plus a default. A domain
+    with its own machine (the building fire alert pack) starts that machine; any
+    other domain uses the default, which is the cold-chain machine.
+    """
+
+    def __init__(
+        self,
+        client: Any,
+        state_machine_arn: str,
+        *,
+        state_machine_arns: dict[str, str] | None = None,
+    ) -> None:
         self._client = client
         self._arn = state_machine_arn
+        self._arns = dict(state_machine_arns or {})
 
-    def start(self, *, name: str, input: dict[str, Any]) -> str:
+    def arn_for(self, domain: str | None) -> str:
+        return self._arns.get((domain or "").strip(), self._arn)
+
+    def start(self, *, name: str, input: dict[str, Any], domain: str | None = None) -> str:
         try:
             response = self._client.start_execution(
-                stateMachineArn=self._arn,
+                stateMachineArn=self.arn_for(domain),
                 name=name,
                 input=json.dumps(input, separators=(",", ":"), sort_keys=True),
             )
@@ -397,6 +412,7 @@ def handler(
             }
         execution_arn = ports.executions.start(
             name=execution_name,
+            domain=domain,
             input={
                 "step": "OPEN",
                 "tenant_id": tenant_id,
@@ -557,6 +573,7 @@ def _handle_generic_event(
         }
         execution_arn = ports.executions.start(
             name=_execution_name(tenant_id, incident.incident_id),
+            domain=domain,
             input={"step": "OPEN", "tenant_id": tenant_id, "incident_id": incident.incident_id,
                    "shipment_id": shipment_id, "context": {}, "workflow": {
                        "domain": domain, "trigger": trigger_payload,
@@ -586,6 +603,7 @@ def build_dependencies() -> IngestDependencies:
     tenant_table = os.environ.get("TENANT_TABLE_NAME", "")
     routing_table = os.environ.get("ROUTING_TABLE_NAME", "")
     state_machine_arn = os.environ.get("STATE_MACHINE_ARN", "")
+    state_machine_arns = _domain_state_machine_arns(os.environ.get("STATE_MACHINE_ARNS", ""))
     missing = [
         name
         for name, value in (
@@ -606,9 +624,32 @@ def build_dependencies() -> IngestDependencies:
         debounce=_configured_debounce(dynamodb, incident_table),
         incidents=DynamoIncidentStore(dynamodb, incident_table, tenant_table=tenant_table),
         dedupe=DynamoReadingDedupe(dynamodb, incident_table),
-        executions=StepFunctionsStarter(boto3.client("stepfunctions"), state_machine_arn),
+        executions=StepFunctionsStarter(
+            boto3.client("stepfunctions"),
+            state_machine_arn,
+            state_machine_arns=state_machine_arns,
+        ),
         state_machine_arn=state_machine_arn,
     )
+
+
+def _domain_state_machine_arns(raw: str) -> dict[str, str]:
+    """Parse ``STATE_MACHINE_ARNS`` (a JSON object of domain -> ARN)."""
+
+    text = raw.strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    return {
+        str(domain): str(arn)
+        for domain, arn in parsed.items()
+        if isinstance(domain, str) and isinstance(arn, str) and arn.strip()
+    }
 
 
 def _configured_debounce(client: Any, table_name: str) -> DebounceStore:
@@ -621,8 +662,22 @@ class _DynamoConfigReader:
     def __init__(self, repository: DynamoConfigRepository) -> None:
         self._repository = repository
 
-    def get(self, tenant_id: str, domain: str) -> ResolvedConfig:
-        return as_cold_chain(get_config(tenant_id, domain, repository=self._repository))
+    def get(self, tenant_id: str, domain: str) -> Any:
+        """Resolve the domain's configuration into its typed view.
+
+        Cold chain keeps its ``ResolvedConfig``; the building fire alert pack
+        gets its own ``FireConfig``. Any other domain returns the generic
+        ``ResolvedDocument`` so a new pack needs no ingest change.
+        """
+
+        document = get_config(tenant_id, domain, repository=self._repository)
+        if domain == "cold_chain_excursion":
+            return as_cold_chain(document)
+        if domain == "building_fire_alert":
+            from oerf.platform.fire.config import as_fire
+
+            return as_fire(document)
+        return document
 
     def domains(self, tenant_id: str) -> tuple[str, ...]:
         return self._repository.domains(tenant_id)

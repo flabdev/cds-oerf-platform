@@ -23,7 +23,10 @@ SHIPMENT = "PH-2841"
 TABLE = "incident"
 NOW = datetime(2026, 10, 20, 10, 16, tzinfo=UTC)
 INTERFACES = Path(__file__).resolve().parents[3] / "docs" / "interfaces.md"
-ROW = re.compile(r"^\| `(domains\.cold_chain_excursion\.steps\.\w+)` \| `(\w+)` \|", re.MULTILINE)
+ROW = re.compile(
+    r"^\| `(domains\.(?:cold_chain_excursion|building_fire_alert)\.steps\.\w+)` \| `(\w+)` \|",
+    re.MULTILINE,
+)
 
 
 def _rows() -> dict[str, str]:

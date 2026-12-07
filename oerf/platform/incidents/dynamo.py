@@ -327,12 +327,12 @@ class DynamoIncidentStore:
         from_state: str,
         to_state: str,
     ) -> TransitionResult:
-        ensure_transition(from_state, to_state)
         context = TenantContext(tenant_id=tenant_id)
         incident_key = required_text(incident_id, "incident_id")
         current = self._load(context.tenant_id, incident_key)
         if current is None:
             raise IncidentNotFound(f"incident {incident_id!r} does not exist")
+        ensure_transition(from_state, to_state, domain=_optional_text(current, "domain"))
         sequence = number(current["event_seq"])
         nxt = sequence + 1
         stamp = iso_z(self._clock())
