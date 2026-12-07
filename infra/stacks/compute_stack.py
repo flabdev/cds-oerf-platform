@@ -1098,6 +1098,7 @@ class OerfComputeStack(Stack):
                 "JEV_MODEL": _context_str(self, "jev:model", "jev-1.14.0").strip()
                 or "jev-1.14.0",
                 "JEV_TIMEOUT_SECONDS": "3",
+                "METRIC_NAMESPACE": self.stage.channels_namespace(),
             }
         environment = _with_dev_name(
             self.stage,

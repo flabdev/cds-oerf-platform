@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from typing import Any
@@ -37,7 +38,7 @@ from oerf.platform.agent.jev import (
     decide_choice,
 )
 from oerf.platform.observability.ai_trace import TraceRejected, record_invocation
-from oerf.platform.observability.logging import get_logger, log
+from oerf.platform.observability.logging import emit_jev_metric, get_logger, log
 
 logger = get_logger(__name__)
 
@@ -115,6 +116,7 @@ class JevReplyClassifier:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         send: Sender | None = None,
         trace: Callable[[dict[str, object]], object] = record_invocation,
+        emit_metric: Callable[..., None] = emit_jev_metric,
         asked: str | None = None,
     ) -> None:
         self._api_key = api_key
@@ -124,6 +126,7 @@ class JevReplyClassifier:
         self._timeout = timeout
         self._send = send
         self._trace = trace
+        self._emit_metric = emit_metric
         self._asked = asked.strip() if isinstance(asked, str) and asked.strip() else None
 
     def __call__(
@@ -150,6 +153,7 @@ class JevReplyClassifier:
             or (override.strip() if isinstance(override, str) and override.strip() else None)
             or ASKED
         )
+        started = time.monotonic()
         try:
             answer = decide_choice(
                 api_key=self._api_key(),
@@ -163,7 +167,24 @@ class JevReplyClassifier:
                 send=self._send,
             )
         except JevError as exc:
-            self._record(model=self._model, latency_ms=0, tokens=(0, 0), outcome=exc.outcome)
+            latency_ms = max(int((time.monotonic() - started) * 1000), 0)
+            self._record(
+                model=self._model,
+                latency_ms=latency_ms,
+                tokens=(0, 0),
+                outcome=exc.outcome,
+            )
+            raise
+        except Exception:  # noqa: BLE001 - key/transport failures also clarify in Interpret
+            # SSM key-read failures are not JevError instances. Record a
+            # generic token rather than exception text, which may be unsafe.
+            latency_ms = max(int((time.monotonic() - started) * 1000), 0)
+            self._record(
+                model=self._model,
+                latency_ms=latency_ms,
+                tokens=(0, 0),
+                outcome="ERROR",
+            )
             raise
         self._record(
             model=answer.model,
@@ -174,9 +195,18 @@ class JevReplyClassifier:
         return answer
 
     def _record(
-        self, *, model: str, latency_ms: int, tokens: tuple[int, int], outcome: str
+        self,
+        *,
+        model: str,
+        latency_ms: int,
+        tokens: tuple[int, int],
+        outcome: str,
     ) -> None:
-        """Write the sanitized trace. Tracing never fails the classification."""
+        """Write the sanitized trace and the CloudWatch metric.
+
+        Neither the trace nor the metric can fail the classification. Latency
+        is measured around the entire Jev attempt, including a key-read failure.
+        """
 
         try:
             self._trace(
@@ -193,6 +223,12 @@ class JevReplyClassifier:
             log(logger, logging.WARNING, "refusing the model-call trace", outcome="refused")
         except Exception:  # noqa: BLE001 - a tracing failure is not a classification failure
             log(logger, logging.WARNING, "jev trace failed", outcome="error")
+        try:
+            # The reply text, the prompt, the model output, and the key are
+            # never written; only the outcome token and the latency are.
+            self._emit_metric(outcome=outcome, latency_ms=latency_ms)
+        except Exception:  # noqa: BLE001 - a metric failure is not a classification failure
+            log(logger, logging.WARNING, "jev metric failed", outcome="error")
 
 
 def fault_code(

@@ -1799,6 +1799,7 @@ def test_jev_flag_adds_jev_and_scopes_the_key_read() -> None:
     assert variables["JEV_API_KEY_PARAM"] == "/oerf/jev/api-key"
     assert variables["JEV_MODEL"] == "jev-1.14.0"
     assert variables["JEV_TIMEOUT_SECONDS"] == "3"
+    assert variables["METRIC_NAMESPACE"] == "OERF/Channels"
     assert variables["AGENTCORE_ENABLED"] == "false"
     assert "AGENT_RUNTIME_ARN" not in variables
 
@@ -1823,6 +1824,7 @@ def test_jev_and_agentcore_together_cascade() -> None:
     interpret = functions_by_name(both)["oerf-engage-interpret"]
     variables = interpret["Environment"]["Variables"]
     assert variables["JEV_API_KEY_PARAM"] == "/oerf/jev/api-key"
+    assert variables["METRIC_NAMESPACE"] == "OERF/Channels"
     assert variables["AGENTCORE_ENABLED"] == "true"
     assert "AGENT_RUNTIME_ARN" in variables
     actions = role_actions(both, "oerf-engage-interpret")

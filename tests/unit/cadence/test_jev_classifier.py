@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from oerf.platform.agent.jev import DEFAULT_MODEL
+from oerf.platform.agent.jev import DEFAULT_MODEL, JevError
 from oerf.platform.cadence import interpret
 from oerf.platform.cadence.interpret import interpret_workflow
 from oerf.platform.cadence.jev_classifier import (
@@ -172,6 +172,77 @@ def test_a_broken_tracer_does_not_fail_the_classification() -> None:
         raise OSError("xray down")
 
     proposal = _classifier(_Jev(), trace=broken)("t1", "INC-1", "running", "critical_field")
+
+    assert proposal["intent"] == "unit_running"
+
+
+def _emf_lines(captured: str) -> list[dict[str, Any]]:
+    return [
+        json.loads(line)
+        for line in captured.splitlines()
+        if line.startswith("{") and '"_aws"' in line
+    ]
+
+
+def test_a_jev_error_emits_the_error_metric_without_the_reply(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An Interpret-path Jev failure writes one sanitized EMF line.
+
+    The line carries the outcome token and the error count. It must not carry
+    the reply text, the prompt, the key, or the phone number.
+    """
+
+    monkeypatch.setenv("METRIC_NAMESPACE", "OERF/Channels")
+    reply = "unit is down, call 98450 00000, key sk-secret"
+    jev = _Jev()
+    jev.status = 429
+
+    with pytest.raises(JevError):
+        _classifier(jev)("t1", "INC-1", reply, "critical_field")
+
+    [document] = _emf_lines(capsys.readouterr().out)
+    metrics = document["_aws"]["CloudWatchMetrics"]
+    assert metrics == [
+        {
+            "Namespace": "OERF/Channels",
+            "Dimensions": [["outcome"], []],
+            "Metrics": [
+                {"Name": "JevError", "Unit": "Count"},
+                {"Name": "JevLatencyMs", "Unit": "Milliseconds"},
+            ],
+        }
+    ]
+    assert document["outcome"] == "HTTP_429"
+    assert document["JevError"] == 1
+    assert isinstance(document["JevLatencyMs"], int) and document["JevLatencyMs"] >= 0
+    rendered = json.dumps(document)
+    assert reply not in rendered
+    assert "98450" not in rendered and "sk-secret" not in rendered
+
+
+def test_a_successful_call_emits_a_zero_error_count_and_a_latency(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("METRIC_NAMESPACE", "OERF/Dev/Channels")
+
+    _classifier(_Jev())("t1", "INC-1", "compressor is on, cooling fine", "critical_field")
+
+    [document] = _emf_lines(capsys.readouterr().out)
+    metrics = document["_aws"]["CloudWatchMetrics"][0]
+    assert metrics["Namespace"] == "OERF/Dev/Channels"
+    assert metrics["Dimensions"] == [["outcome"], []]
+    assert {metric["Name"] for metric in metrics["Metrics"]} == {"JevError", "JevLatencyMs"}
+    assert document["outcome"] == "OK"
+    assert document["JevError"] == 0
+    assert isinstance(document["JevLatencyMs"], int) and document["JevLatencyMs"] >= 0
+
+
+def test_a_broken_metric_writer_does_not_fail_the_classification() -> None:
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise OSError("stdout closed")
+
+    proposal = _classifier(_Jev(), emit_metric=broken)("t1", "INC-1", "running", "critical_field")
 
     assert proposal["intent"] == "unit_running"
 

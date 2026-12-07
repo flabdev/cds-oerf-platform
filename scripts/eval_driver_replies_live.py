@@ -390,6 +390,9 @@ def _jev_classifier() -> ProposalFn | None:
         knows_fault_code=lambda _tenant, _code: True,
         model=_jev_model_id(),
         trace=trace,
+        # The scorer prints one JSON report to stdout; a CloudWatch EMF line
+        # would be extra data. Interpret writes the metric; this CLI does not.
+        emit_metric=lambda **_kwargs: None,
     )
 
     def classify(text: str) -> tuple[dict[str, Any] | None, dict[str, int]]:
