@@ -149,8 +149,9 @@ def test_nested_engagement_state_machine_is_deployed_as_standard(template: Templ
     fire = next(value for value in definitions if "Building fire alert workflow" in value)
     assert "__STEP_" not in fire
     assert "oerf-fire-step-context" in fire
-    # The fire pack may or may not nest the shared engagement machine; either
-    # way the placeholder is resolved when present and never left literal.
+    # The fire pack drives its roll call through the channel router's
+    # EngagementBroadcast, not the nested engagement machine.
+    assert "oerf-channel-router" in fire
     assert "__ENGAGE_PARTY_ARN__" not in fire
 
 
