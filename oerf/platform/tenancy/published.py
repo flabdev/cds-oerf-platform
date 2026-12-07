@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
-from importlib.resources import files
 from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -290,10 +289,15 @@ def load_message_catalog(
     tenant_id: str | None = None,
     *,
     store: PublishedRows | None = None,
+    domain: str | None = None,
 ) -> dict[str, Any]:
-    """Return the message catalog. A published COMMS row replaces the file."""
+    """Return the message catalog. A published COMMS row replaces the file.
 
-    document = _packaged_messages()
+    ``domain`` names the pack whose ``messages.json`` is the packaged fallback;
+    a missing or blank value keeps the cold-chain pack (K28).
+    """
+
+    document = _packaged_messages(domain)
     if store is None or not tenant_id:
         return document
     row = store.comms(tenant_id, COMMS_PROFILE)
@@ -511,9 +515,10 @@ def _document(item: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def _packaged_messages() -> dict[str, Any]:
-    raw = (files("domains") / "cold_chain_excursion" / "messages.json").read_text(encoding="utf-8")
-    document = json.loads(raw)
+def _packaged_messages(domain: str | None = None) -> dict[str, Any]:
+    from oerf.platform.workflow.pack_data import read_pack_json
+
+    document = read_pack_json(domain, "messages.json")
     document["version"] = 0
     document["source"] = "packaged"
     document.setdefault("templates", {})

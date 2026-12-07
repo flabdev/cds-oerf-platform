@@ -85,60 +85,50 @@ __all__ = [
     "run_step",
 ]
 
-PHASES: dict[str, str] = {
-    "open": "OPEN",
-    "context": "GatherContext",
-    "diagnose": "Diagnose",
-    "assess": "Assess",
-    "approval": "Approval",
-    "secure_facility": "SecureFacility",
-    "secure_facility_fallback": "SecureFacilityFallback",
-    "facility_decision": "FacilityDecision",
-    "act": "Act",
-    "verify": "Verify",
-    "record_containment": "RecordContainment",
-    "begin_disposition": "BeginDisposition",
-    "handle_reopen": "HandleReopen",
-    "generate_report": "GenerateReport",
-    "qa": "QA",
-    "close": "Close",
-    "no_response": "NoResponse",
-    "record_failure": "RecordFailure",
-    "escalate": "Escalate",
-    "cancel": "Cancel",
-}
+#: Runtime phase key -> the ASL ``step_name`` it serves, derived from every
+#: registered pack's ``workflow.json`` (K28). A pack names its own phases and
+#: the state each one serves, so adding a pack adds its phases here with no
+#: change to this module.
+def _pack_phases() -> dict[str, str]:
+    from importlib.resources import files
+    from pathlib import Path
 
-#: Phase name to the module path ``docs/interfaces.md`` freezes for it.
-MODULES: dict[str, str] = {
-    **{phase: f"domains.cold_chain_excursion.steps.{phase}" for phase in PHASES},
-    "secure_facility_fallback": "domains.cold_chain_excursion.steps.secure_facility",
-    "facility_decision": "domains.cold_chain_excursion.steps.secure_facility",
-}
+    from oerf.platform.workflow import load_workflow
+    from oerf.platform.workflow.registry import WorkflowRegistry
 
-#: The building fire alert pack (K20). Phase key -> state-machine step value.
-#: Keys are ``fire_*`` so they never collide with the cold-chain phases.
-FIRE_PHASES: dict[str, str] = {
-    "fire_open": "FireOpen",
-    "fire_context": "FireContext",
-    "fire_broadcast": "FireBroadcast",
-    "fire_assess": "FireAssess",
-    "fire_coordinate": "FireCoordinate",
-    "fire_act": "FireAct",
-    "fire_verify": "FireVerify",
-    "fire_record_accounted": "FireRecordAccounted",
-    "fire_begin_disposition": "FireBeginDisposition",
-    "fire_generate_report": "FireGenerateReport",
-    "fire_close": "FireClose",
-    "fire_no_response": "FireNoResponse",
-    "fire_record_failure": "FireRecordFailure",
-    "fire_escalate": "FireEscalate",
-    "fire_cancel": "FireCancel",
-}
+    phases: dict[str, str] = {}
+    registry = WorkflowRegistry(Path(str(files("domains"))))
+    for domain in registry.registered_domains():
+        workflow = load_workflow(domain)
+        for phase, step in workflow.step_names().items():
+            phases[phase] = step
+    return phases
 
-PHASES.update(FIRE_PHASES)
-MODULES.update(
-    {phase: f"domains.building_fire_alert.steps.{phase}" for phase in FIRE_PHASES}
-)
+
+PHASES: dict[str, str] = _pack_phases()
+
+#: Runtime phase key -> the frozen module path that serves it, derived from the
+#: packs' ``workflow.json`` step handlers (K28). A pack names its own handler
+#: modules, so a new pack needs no edit here.
+def _pack_modules() -> dict[str, str]:
+    from importlib.resources import files
+    from pathlib import Path
+
+    from oerf.platform.workflow import load_workflow
+    from oerf.platform.workflow.registry import WorkflowRegistry
+
+    modules: dict[str, str] = {}
+    registry = WorkflowRegistry(Path(str(files("domains"))))
+    for domain in registry.registered_domains():
+        workflow = load_workflow(domain)
+        for step in workflow.steps:
+            modules[step.key] = step.handler.rsplit(".handler", 1)[0]
+            for phase_key, _state in step.aliases:
+                modules[phase_key] = step.handler.rsplit(".handler", 1)[0]
+    return modules
+
+
+MODULES: dict[str, str] = _pack_modules()
 
 
 class WiringError(Exception):

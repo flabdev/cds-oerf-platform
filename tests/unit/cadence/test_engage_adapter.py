@@ -29,7 +29,7 @@ def _policy() -> CadencePolicy:
 
 def test_compute_rung_respects_callback_pause_without_changing_deadline(monkeypatch) -> None:
     deadline = NOW + timedelta(minutes=10)
-    monkeypatch.setattr(engage, "load_policies", lambda: {"test": _policy()})
+    monkeypatch.setattr(engage, "load_policies", lambda *_a, **_k: {"test": _policy()})
     workflow = {
         "policy_id": "test",
         "engagement_started_at": NOW.isoformat(),
