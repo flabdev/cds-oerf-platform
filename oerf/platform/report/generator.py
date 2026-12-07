@@ -420,6 +420,11 @@ def _facility_line(
     return "; ".join(lines) or None
 
 
+#: Facility response words that mean the partner never answered: a timeout, an
+#: exhausted ladder, or an unusable reply. An explicit decline is not one of these.
+_FACILITY_NO_ANSWER = frozenset({"no answer", "exhausted", "timed out", "timeout"})
+
+
 def _facility_status(
     record: dict[str, Any], workflows: dict[str, dict[str, Any]], facility_id: str
 ) -> str | None:
@@ -429,8 +434,21 @@ def _facility_status(
     if accepted is True:
         return "accepted"
     if accepted is False:
-        return "declined"
+        # A decline and a timeout both set ``accepted`` false, so read the
+        # partner's response to tell them apart.
+        return "no answer" if _facility_timed_out(source) else "declined"
     return None
+
+
+def _facility_timed_out(source: dict[str, Any]) -> bool:
+    """Whether the partner never answered, rather than explicitly declining."""
+
+    response = _mapping(source.get("response"))
+    for value in (response.get("reason"), response.get("status")):
+        folded = value.strip().lower().replace("_", " ") if isinstance(value, str) else ""
+        if folded in _FACILITY_NO_ANSWER:
+            return True
+    return False
 
 
 def _facility_decision(
@@ -447,6 +465,12 @@ def _facility_decision(
         facility = _mapping(snapshot.get("facility"))
         if "accepted" not in facility:
             continue
+        # The decision record carries the partner's response, and the same step
+        # also stores it beside the record. Read whichever is present.
+        if "response" not in facility:
+            response = _mapping(snapshot.get("facility_response"))
+            if response:
+                facility["response"] = response
         chosen = facility
         chosen_cycle = cycle
     return chosen
