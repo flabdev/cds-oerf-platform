@@ -578,25 +578,6 @@
         }
       ]
     },
-    "CancelRequested?": {
-      "Type": "Choice",
-      "Choices": [
-        {
-          "And": [
-            {
-              "Variable": "$.cancel_requested",
-              "IsPresent": true
-            },
-            {
-              "Variable": "$.cancel_requested",
-              "BooleanEquals": true
-            }
-          ],
-          "Next": "Cancel"
-        }
-      ],
-      "Default": "WorkflowComplete"
-    },
     "Cancel": {
       "Type": "Task",
       "Resource": "__STEP_CANCEL_ARN__",
