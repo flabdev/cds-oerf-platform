@@ -385,6 +385,8 @@ class InboundDependencies:
     executions: ExecutionStop | None = None
     qa_reviews: Any | None = None
     roll_calls: Any | None = None
+    reroutes: Any | None = None
+    channel_router: Any | None = None
     state_machine_arn: str = ""
     sandbox: SandboxStore | None = None
     audience: AudienceStore | None = None
@@ -439,6 +441,12 @@ def build_dependencies(*, clock: Callable[[], datetime] | None = None) -> Inboun
         incidents=DynamoIncidentStore(_client, INCIDENT_TABLE_NAME, tenant_table=TENANT_TABLE_NAME),
         qa_reviews=DynamoQAReviewStore(_client, INCIDENT_TABLE_NAME, clock=moment),
         roll_calls=_roll_call_replies(_client),
+        reroutes=_reroute_replies(_client),
+        channel_router=(
+            boto3.client("lambda")
+            if os.environ.get("CHANNEL_ROUTER_FUNCTION_NAME", "").strip()
+            else None
+        ),
         executions=stepfunctions,
         state_machine_arn=os.environ.get("STATE_MACHINE_ARN", ""),
         sandbox=DynamoSandboxStore(_client, ROUTING_TABLE_NAME, TENANT_TABLE_NAME)
@@ -456,6 +464,16 @@ def build_dependencies(*, clock: Callable[[], datetime] | None = None) -> Inboun
         audience_join_enabled=audience_enabled,
         clock=moment,
     )
+
+
+def _reroute_replies(client: Any) -> Any | None:
+    """A reader/writer for reroute acknowledgements."""
+
+    if not ROUTING_TABLE_NAME:
+        return None
+    from oerf.platform.channels.reroute_correlation import DynamoRerouteCorrelation
+
+    return DynamoRerouteCorrelation(client, ROUTING_TABLE_NAME)
 
 
 def _roll_call_replies(client: Any) -> Any | None:
@@ -579,6 +597,10 @@ def process_message(body: dict[str, Any], dependencies: InboundDependencies) -> 
         return "duplicate"
     if dependencies.registry is None:
         raise RuntimeError("provider inbound requires a sender registry")
+    if context_id is not None and dependencies.reroutes is not None:
+        disposition = _handle_reroute_reply(message, context_id, dependencies)
+        if disposition is not None:
+            return disposition
     if context_id is not None and dependencies.roll_calls is not None:
         recorded = _record_roll_call_reply(message, context_id, dependencies)
         if recorded is not None:
@@ -1161,6 +1183,9 @@ def _unowned_kind(
         return None
     if context_id and dependencies.engagements.correlate(context_id) is not None:
         return None
+    if context_id and dependencies.reroutes is not None:
+        if dependencies.reroutes.lookup(context_id) is not None:
+            return None
     if context_id and dependencies.roll_calls is not None:
         roll_call = dependencies.roll_calls.lookup(context_id)
         if roll_call is not None:
@@ -1205,6 +1230,78 @@ def _release(dedupe: MessageDedupePort, message_id: str) -> None:
             outcome="error",
             count=1,
         )
+
+
+def _handle_reroute_reply(
+    message: Any, context_id: str, dependencies: InboundDependencies
+) -> str | None:
+    """Acknowledge a quoted ``On my way`` tap through the channel router.
+
+    The reroute remains a one-way send: there is no engagement, task token,
+    callback, or execution resume. The sender must own the exact contact that
+    received the reroute.
+    """
+
+    correlation = dependencies.reroutes.lookup(context_id)
+    if correlation is None:
+        return None
+    text_value = getattr(message, "text", None)
+    if not isinstance(text_value, str) or " ".join(text_value.casefold().split()) not in {
+        "on my way",
+        "on_my_way",
+    }:
+        return None
+    if dependencies.registry is None:
+        return "ignored"
+    owns_contact = any(
+        match.tenant_id == correlation["tenant_id"]
+        and match.contact_id == correlation["contact_id"]
+        and match.role == "driver"
+        for match in dependencies.registry.resolve_sender(message.sender).matches
+    )
+    if not owns_contact:
+        return "ignored"
+    if dependencies.channel_router is None:
+        raise RuntimeError("CHANNEL_ROUTER_FUNCTION_NAME is required for reroute acknowledgement")
+    function_name = os.environ.get("CHANNEL_ROUTER_FUNCTION_NAME", "").strip()
+    if not function_name:
+        raise RuntimeError("CHANNEL_ROUTER_FUNCTION_NAME is required for reroute acknowledgement")
+    response = dependencies.channel_router.invoke(
+        FunctionName=function_name,
+        InvocationType="RequestResponse",
+        Payload=json.dumps(
+            {
+                "step_name": "EngagementSendOneWay",
+                "tenant_id": correlation["tenant_id"],
+                "incident_id": correlation["incident_id"],
+                "role": "driver",
+                "message": "driver_ack",
+                "channel": "whatsapp",
+                "facts": {
+                    "answer": "On my way",
+                    "shipment_id": correlation["shipment_id"],
+                    "contact_id": correlation["contact_id"],
+                },
+                "dedupe_key": (
+                    f"{correlation['incident_id']}:reroute_ack:{correlation['contact_id']}"
+                ),
+            },
+            separators=(",", ":"),
+        ).encode(),
+    )
+    status_code = response.get("StatusCode", 0)
+    if status_code != 200 or response.get("FunctionError"):
+        raise RuntimeError("channel router invocation failed for reroute acknowledgement")
+    payload = response.get("Payload")
+    if payload is not None:
+        result = json.loads(payload.read())
+        if not isinstance(result, dict) or result.get("status") not in {
+            "sent",
+            "simulated",
+            "skipped",
+        }:
+            raise RuntimeError("channel router did not acknowledge the reroute reply")
+    return "reroute_ack"
 
 
 def _record_roll_call_reply(

@@ -90,6 +90,7 @@ EXPECTED_FUNCTIONS = {
             "PLATFORM_TABLE_NAME",
             "EVIDENCE_BUCKET_NAME",
             "STATE_MACHINE_ARN",
+            "CHANNEL_ROUTER_FUNCTION_NAME",
             "WA_PHONE_NUMBER_ID_PARAM",
             "WHATSAPP_PHONE_NUMBER_ID",
             "INBOUND_MEDIA_MAX_BYTES",
@@ -803,6 +804,23 @@ def test_send_task_success_is_only_on_the_inbound_role(template: Template) -> No
     assert all(not key.endswith("trigger") for key in routes)
     http_methods = {"GET", "POST", "PUT", "DELETE", "PATCH"}
     assert not any(key.split(" ", 1)[0] in http_methods for key in routes)
+
+
+@pytest.mark.security
+def test_reroute_ack_inbound_invokes_only_the_channel_router(template: Template) -> None:
+    inbound = functions_by_name(template)["oerf-inbound"]
+    invocations = [
+        statement
+        for statement in statements_for_role(template, role_logical_id(inbound))
+        if "lambda:InvokeFunction" in _action_list(statement)
+    ]
+
+    assert len(invocations) == 1
+    resources = invocations[0]["Resource"]
+    rendered = json.dumps(resources)
+    assert "ChannelRouterFunction" in rendered
+    assert rendered != "*"
+    assert resources != "*"
 
 
 @pytest.mark.security
