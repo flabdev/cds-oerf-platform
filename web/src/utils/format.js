@@ -18,22 +18,33 @@ export function formatTenths(value) {
   return (Math.round(value * 10) / 10).toFixed(1);
 }
 
-export function formatTemperature(value) {
+export function formatTemperature(value, unit = "°C") {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return null;
   }
-  return `${(Math.round(value * 10) / 10).toFixed(1)} °C`;
+  return `${displayTemperature(value, unit).toFixed(1)} ${unit}`;
 }
 
 /** Whole degrees stay whole. "8 °C", not "8.0 °C". */
-export function formatLimit(value) {
+export function formatLimit(value, unit = "°C") {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return null;
   }
-  if (Math.abs(value - Math.round(value)) < 1e-9) {
-    return `${Math.round(value)} °C`;
+  const displayed = displayTemperature(value, unit);
+  if (Math.abs(displayed - Math.round(displayed)) < 1e-9) {
+    return `${Math.round(displayed)} ${unit}`;
   }
-  return formatTemperature(value);
+  return formatTemperature(value, unit);
+}
+
+export function displayTemperature(value, unit = "°C") {
+  if (unit === "°F") {
+    return (value * 9) / 5 + 32;
+  }
+  if (unit === "K") {
+    return value + 273.15;
+  }
+  return value;
 }
 
 export function formatDuration(minutes) {

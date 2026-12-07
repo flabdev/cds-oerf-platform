@@ -274,6 +274,9 @@ class OerfApiStack(Stack):
         action_integration = apigw.LambdaIntegration(self.action_fn, proxy=True)
         incidents = self.rest_api.root.add_resource("incidents")
         incidents.add_method("GET", query_integration, **authorization)
+        self.rest_api.root.add_resource("desk").add_resource("metadata").add_method(
+            "GET", query_integration, **authorization
+        )
         one = incidents.add_resource("{id}")
         one.add_method("GET", query_integration, **authorization)
         one.add_resource("actions").add_method("POST", action_integration, **authorization)

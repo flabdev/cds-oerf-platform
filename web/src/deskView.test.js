@@ -1,8 +1,47 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildDesk, heroNote, temperaturePlot } from "./deskView.js";
-import { stageProgress, stateMeta, visibleActions } from "./states.js";
+import { buildDesk as buildDeskWithMetadata, heroNote, temperaturePlot } from "./deskView.js";
+import { stageProgress as stageProgressWithMetadata, stateMeta as stateMetaWithMetadata, visibleActions } from "./states.js";
+
+const COLD_CHAIN_DESK = {
+  stages: [
+    { id: "detect", label: "Detect" },
+    { id: "understand", label: "Understand" },
+    { id: "assess", label: "Assess" },
+    { id: "coordinate", label: "Coordinate" },
+    { id: "act", label: "Act" },
+    { id: "verify", label: "Verify" },
+    { id: "close", label: "Close" },
+  ],
+  states: {
+    OPEN: { label: "Open", tone: "neutral", stage: "detect" },
+    DIAGNOSING: { label: "Diagnosing", tone: "info", stage: "understand" },
+    ASSESSING: { label: "Assessing", tone: "info", stage: "assess" },
+    AWAITING_APPROVAL: { label: "Awaiting approval", tone: "info", stage: "assess" },
+    SECURING_FACILITY: { label: "Securing facility", tone: "info", stage: "coordinate" },
+    IN_TRANSIT: { label: "In transit", tone: "amber", stage: "act" },
+    VERIFYING: { label: "Verifying", tone: "amber", stage: "verify" },
+    CONTAINED: { label: "Contained", tone: "green", stage: "verify" },
+    REOPENED: { label: "Reopened", tone: "amber", stage: "verify" },
+    AWAITING_DISPOSITION: { label: "Awaiting disposition", tone: "amber", stage: "close" },
+    CLOSED: { label: "Closed", tone: "green", stage: "close" },
+    ESCALATED: { label: "Escalated", tone: "red", stage: null },
+    CANCELLED: { label: "Cancelled", tone: "grey", stage: null },
+  },
+};
+
+function buildDesk(item, at = now, metadata = COLD_CHAIN_DESK) {
+  return buildDeskWithMetadata(item, at, metadata);
+}
+
+function stageProgress(item, metadata = COLD_CHAIN_DESK) {
+  return stageProgressWithMetadata(item, metadata);
+}
+
+function stateMeta(value, metadata = COLD_CHAIN_DESK) {
+  return stateMetaWithMetadata(value, metadata);
+}
 
 const now = Date.parse("2026-10-28T14:12:00Z");
 
@@ -60,6 +99,15 @@ test("actions follow the state, and escalation freezes on the timeline", () => {
   assert.equal(progress.stages.find((stage) => stage.id === "coordinate").status, "escalated");
 });
 
+test("stage labels and state stages come from desk metadata", () => {
+  const metadata = {
+      stages: [{ id: "detect", label: "Notice" }, { id: "resolve", label: "Resolve" }],
+      states: { ASSESSING: { label: "Evaluating", tone: "info", stage: "resolve" } },
+  };
+  assert.equal(stateMeta("ASSESSING", metadata).label, "Evaluating");
+  assert.equal(stageProgress({ state: "ASSESSING" }, metadata).activeLabel, "Resolve");
+});
+
 test("the chart draws the band, the upper limit, and red points above it", () => {
   assert.equal(temperaturePlot([], [2, 8]).empty, true);
   const plot = temperaturePlot([
@@ -76,6 +124,20 @@ test("the chart draws the band, the upper limit, and red points above it", () =>
   assert.ok(plot.threshold);
   assert.equal(plot.markers[0].label, "Opened");
   assert.equal(plot.line.split(" ").length, 2);
+});
+
+test("temperature display follows tenant unit metadata", () => {
+  const item = {
+    state: "ASSESSING",
+    range_c: [2, 8],
+    readings: [{ ts: "2026-10-28T14:00:00Z", temperature_c: 9 }],
+  };
+  const desk = buildDesk(item, now, { ...COLD_CHAIN_DESK, units: { temperature: "°F" } });
+  assert.equal(desk.rangeLabel, "35.6–46.4 °F");
+  assert.equal(desk.kpis.temperature.value, "48.2 °F");
+  assert.equal(desk.chart.yLabel, "°F");
+  assert.equal(desk.chart.points[0].title.includes("48.2 °F"), true);
+  assert.equal(desk.chart.points[0].hot, true);
 });
 
 test("diagnosing with no assessment waits for the driver's answer", () => {

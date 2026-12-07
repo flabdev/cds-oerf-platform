@@ -27,6 +27,7 @@ import {
   exchangeOnce,
   loadIncident,
   loadIncidents,
+  loadDeskMetadata,
   principalFromIdToken,
   sendDashboard,
   shouldOpenSocket,
@@ -40,6 +41,7 @@ export function LiveDesk({ config }) {
   const [accessToken, setAccessToken] = useState(() => sessionStorage.getItem(ACCESS_TOKEN_KEY) || "");
   const [principal, setPrincipal] = useState(() => principalFromIdToken(tokenFromStorage()));
   const [incidents, setIncidents] = useState(null);
+  const [metadata, setMetadata] = useState(null);
   const [watchId, setWatchId] = useState("");
   const [presence, setPresence] = useState("");
   const [expired, setExpired] = useState(false);
@@ -64,6 +66,7 @@ export function LiveDesk({ config }) {
     setWatchId("");
     setPresence("");
     setIncidents(null);
+    setMetadata(null);
     setPrincipal(principalFromIdToken(""));
     setExpired(true);
   }, []);
@@ -109,10 +112,14 @@ export function LiveDesk({ config }) {
     }
     let cancel = false;
     setIncidents(null);
-    loadIncidents(config.apiUrl, idToken)
-      .then((rows) => {
+    Promise.all([
+      loadIncidents(config.apiUrl, idToken),
+      loadDeskMetadata(config.apiUrl, idToken),
+    ])
+      .then(([rows, value]) => {
         if (!cancel && !signingOut.current) {
           setIncidents(rows);
+          setMetadata(value);
         }
       })
       .catch((error) => {
@@ -141,6 +148,7 @@ export function LiveDesk({ config }) {
       setWatchId("");
       setPresence("");
       setIncidents(null);
+      setMetadata(null);
       setPrincipal(principalFromIdToken(""));
     }
     window.addEventListener("pageshow", onPageShow);
@@ -352,6 +360,7 @@ export function LiveDesk({ config }) {
     }
     clearStoredSession();
     setIncidents(null);
+    setMetadata(null);
     setWatchId("");
     setPresence("");
     setIdToken("");
@@ -427,7 +436,7 @@ export function LiveDesk({ config }) {
             <img className="brand-mark" src="/logo.png" alt="" />
             <span className="brand-name">
               OERF
-              <small>Excursion desk</small>
+              <small>Operations desk</small>
             </span>
           </div>
           {expired ? (
@@ -438,8 +447,8 @@ export function LiveDesk({ config }) {
             </>
           ) : (
             <>
-              <h1>Sign in to the excursion desk</h1>
-              <p>You will see the open temperature incidents for your tenant.</p>
+              <h1>Sign in to the operations desk</h1>
+              <p>You will see the open incidents for your tenant.</p>
               {incidents?.error ? <p className="note" role="alert">{incidents.error}</p> : null}
               <button type="button" className="send" onClick={signIn}>Sign in</button>
             </>
@@ -453,6 +462,7 @@ export function LiveDesk({ config }) {
     <App
       principal={principal}
       incidents={incidents}
+      metadata={metadata}
       onSubmit={submit}
       onSelect={select}
       onSignOut={signOut}

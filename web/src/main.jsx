@@ -24,8 +24,8 @@ loadRuntimeConfig().then((loaded) => {
   const params = new URLSearchParams(window.location.search);
   const principal = {
     authenticated: params.get("signedOut") !== "1",
-    tenantId: params.get("tenant") || "t2",
-    role: params.get("role") || "tenant_admin",
+    tenantId: params.get("tenant") || "",
+    role: params.get("role") || "ops_user",
     name: params.get("name") || "",
   };
   root.render(
