@@ -3,10 +3,10 @@
 **Document owner:** Vivek (flabdev)
 **Purpose:** survive chat auto-compression and chat switches. Any fresh chat or agent must be able to pick up
 OERF multi-tenant work without re-deriving context.
-**Last verified:** 2026-12-03 against the live repo, `gh api` PR state and the tracker workbook.
+**Last verified:** 2026-12-04 against live GitHub PR state, CI checks and the tracker workbook.
 **Canonical copies of this file:**
 - `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform/HANDOFF_OERF_MULTI_TENANT.md` (IDE checkout)
-- `/private/tmp/k13-work/HANDOFF_OERF_MULTI_TENANT.md` (K13 worktree — where the code work happens)
+- `/private/tmp/k14-work/HANDOFF_OERF_MULTI_TENANT.md` (K14 worktree — where the code work happens)
 
 > ### RULE 0 — two mandatory references, every time
 > Before planning or implementing **anything**, always consult these two sources and reconcile them with the
@@ -30,7 +30,7 @@ OERF multi-tenant work without re-deriving context.
 | If you need to… | Read |
 | --- | --- |
 | Know exactly what we own and what is left | §4 (our bucket), §6 (backlog) |
-| Continue K13 (current task) | §7 |
+| Review K13 completion and remaining work | §7 |
 | Recall what K4 / K11 actually shipped and why | §5 |
 | Avoid breaking the environment | §8 (cautions), §9 (commands) |
 | Understand the target platform design | §3 + the two mandatory references |
@@ -48,11 +48,12 @@ Verified branch/worktree state (2026-12-03):
 
 | Location | Branch | Tip | Notes |
 | --- | --- | --- | --- |
-| `origin/develop` | `develop` | `ad8aea2` | **PR #112 (K11) merge** — current integration target |
-| `/private/tmp/k13-work` | `feature/domain-pack-workflows` | `ad8aea2` | **K13 worktree.** Base = develop tip. Has **untracked** K13 starting files (see §7.3) |
-| `/private/tmp/k11-work` | `feature/k12-generic-measurement-triggers` | `bebedce` | K12 branch worktree (PR #114 open) |
-| IDE checkout `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform` | `refactor/domain-from-incident` | `5b3b459` (behind origin) | **Dirty.** Has uncommitted K4-scope edits not on any remote branch (see §5.4, §8) |
-| local `develop` | `develop` | `b460865` | Stale, "behind 11". Do not work from it. |
+| `origin/develop` | `develop` | `1fc12ed` | **PR #116 merge** — current integration target as of 2026-12-04 |
+| `/private/tmp/k14-work` | `feature/geo-ranked-resources` | `1fc12ed` + K14 | **K14 worktree.** Base = develop tip. K14 implementation + handoff edits (this file). |
+| `/private/tmp/k13-work` | `feature/domain-pack-workflows` | `0eb4b03` (stale; based on pre-merge develop) | K13 PR #115 is merged; local worktree retains handoff edits, do not treat as integration tip |
+| `/private/tmp/k11-work` | `feature/k12-generic-measurement-triggers` | `bebedce` | K12 PR #114 merged; local branch is now stale |
+| IDE checkout `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform` | `refactor/domain-from-incident` | `5b3b459` (behind origin) | **Dirty.** Has uncommitted K4-scope edits not on any remote branch (see §5.6, §8) |
+| local `develop` | `develop` | `b460865` | Stale; do not work from it. |
 
 - **CDK stage** is mandatory: `-c stage=main` or `-c stage=dev` (`infra/naming.py`). `main` keeps today's physical
   names (`oerf-*`); `dev` inserts `dev` (`oerf-dev-*`). See ADR-037.
@@ -102,21 +103,20 @@ data residency stay simulated / later-phase.
 
 ## 4. Our bucket — Vivek's tickets (scope of record)
 
-Owners follow Vivek's list where his ticket names one. **The tracker Status column lags reality** — reconcile with
-`git`/`gh` before believing it. Verified status below.
+Owners follow Vivek's list where his ticket names one. **The tracker and this table are snapshots** — reconcile with `git`/`gh` before believing either. Verified status below.
 
 ### 4.1 Multi-tenant platform track (K-series) — ours
 
 | ID | Item | Wave | Deps | Tracker status | **Verified actual status** |
 | --- | --- | --- | --- | --- | --- |
-| **K4** | Remove DOMAIN constants | 6 | K3 | In review | **DONE — PR #110 merged 2026-12-02** (see §5.1) |
-| **K11** | Generic signal ingest | 7 | K3, K4 | Not started | **DONE — PR #112 merged 2026-12-02** (see §5.2) |
-| **K12** | Generic trigger evaluator | 7 | K11 | Not started | **IN REVIEW — PR #114 open, mergeable clean** (see §5.3) |
-| **K13** | Domain-pack workflow deployment | 8 | K4, K5 | Not started | **IN PROGRESS — infra + loader slice done in `feature/domain-pack-workflows`** (see §7) |
-| K14 | Geo-ranked resources | 8 | K5 | Not started | Not started |
-| K16 | Broadcast and roll-call engagement | 8 | K13 | Not started | Not started |
-| K17 | Generic report sections | 8 | K13 | Not started | Not started |
-| K18 | Generic desk | 8 | K8, K13 | Not started | **IN REVIEW — `feature/generic-desk`** (see §5.5) |
+| **K4** | Remove DOMAIN constants | 6 | K3 | Done | **DONE — PR #110 merged 2026-12-02** (see §5.1) |
+| **K11** | Generic signal ingest | 7 | K3, K4 | Done | **DONE — PR #112 merged 2026-12-02** (see §5.2) |
+| **K12** | Generic trigger evaluator | 7 | K11 | Done | **DONE — PR #114 merged 2026-12-04** (see §5.3) |
+| **K13** | Domain-pack workflow deployment | 8 | K4, K5 | Done | **DONE — PR #115 merged 2026-12-04** (desk metadata remains K18) (see §7) |
+| K14 | Geo-ranked resources | 8 | K5 | Not started | **IN REVIEW — PR #119 open on `feature/geo-ranked-resources`** (see §5.5) |
+| **K16** | Broadcast and roll-call engagement | 8 | K13 | Done | **DONE — PR #116 merged 2026-12-04** (see §5.4) |
+| **K17** | Generic report sections | 8 | K13 | Done | **DONE — PR #116 merged 2026-12-04** (see §5.4) |
+| **K18** | Generic desk | 8 | K8, K13 | Done | **DONE — PR #118 merged 2026-12-04** (see §5.6) |
 | K20 | Second domain: building fire alert | 9 | K11–K16 | Not started | Not started |
 | K21 | Multi-tenant test matrix | 9 | K20 | Not started | Not started |
 | K23 | Adopter guides | 9 | K20, K22 | Not started | Not started |
@@ -134,7 +134,7 @@ Owners follow Vivek's list where his ticket names one. **The tracker Status colu
 
 ```
 K4 done  ─┐
-          ├─ K11 done ── K12 (in review) ───────┐
+          ├─ K11 done ── K12 done ───────┐
 K3 done  ─┘                                      ├─ K20 ── K21 ── K25
 K5(Mudita)─┐                                     │        └─ K23 ──┘
            ├─ K13 ─┬─ K16 ───────────────────────┘
@@ -205,13 +205,12 @@ Practical sequence for us: **K12 (finish review) → K13 → K16 → K17 → K20
 **Do not start K16/K17/K18/K28 before K13**, and do not start K20 work before K13+K16 land.
 
 ---
-### 5.3 K12 — Generic trigger evaluator (PR #114, OPEN — in review)
+### 5.3 K12 — Generic trigger evaluator (PR #114, merged 2026-12-04)
 
 **Tracker detail (verbatim):** *"Audit W-03, HC-013, 014, 022, 023 (M): conditions above, below, outside range,
 equals, boolean, count in window; reason codes from config. Done when a non-temperature metric opens an incident in tests."*
 
-**Branch:** `feature/k12-generic-measurement-triggers` (head `bebedce`), base `develop`, state **open**,
-`mergeable_state: clean`, no reviewer assigned yet. PR title: *"K12: Generic scalar measurement triggers"*.
+**Branch:** `feature/k12-generic-measurement-triggers`; PR #114 merged 2026-12-04. Python and Web CI passed. PR title: *"K12: Generic scalar measurement triggers"*.
 
 **PR #114 summary (from the PR body):**
 - Validated generic scalar measurement triggers keyed by metric; existing temperature flow unchanged.
@@ -226,11 +225,58 @@ equals, boolean, count in window; reason codes from config. Done when a non-temp
 `oerf/platform/ingest/signals.py`, `oerf/platform/incidents/{debounce,dynamo,repository}.py`,
 `oerf/platform/tenancy/config_resolver.py` (+66), 3 domain JSON files, 7 test files.
 
-**Our action:** drive review to merge. After merge, K12 is Done.
-> Tracker note: the tracker's Branch column for K12 says `feature/generic-trigger-evaluator`, but the **actual**
-> branch is `feature/k12-generic-measurement-triggers`. Tracker branch names are not always the real ones.
+**Result:** PR #114 merged 2026-12-04; K12 is Done. The tracker Branch column previously named `feature/generic-trigger-evaluator`; the actual branch was `feature/k12-generic-measurement-triggers`.
 
-### 5.4 IMPORTANT — uncommitted K4-scope work in the IDE checkout (not on any remote)
+### 5.4 K16/K17 — Broadcast validation and pack-defined reports (PR #116, merged 2026-12-04T09:53Z)
+
+**Branch:** `feature/k16-k17-platform`; merge commit `1fc12ed60914ca679fe864218cda70f67ce45392`.
+**CI:** Python and Web checks passed.
+
+- **K16:** validates the entire broadcast recipient list before sending; sends each recipient via the existing deduped path with recipient-scoped keys. Roll-call state/store is tenant/incident/broadcast scoped; validation covers duplicate/blank recipients and naive deadlines, with reminder and one-shot timeout escalation tracking. Router handles `EngagementBroadcast` and returns sent/simulated/skipped/failed counts and `sent`/`partial` status.
+- **K17:** reads and validates report section layouts from `report.sections` in the domain pack, preserving cold-chain defaults. Generic sections escape and filter PII; signal charts support generic measurements and legacy temperature rows. Private-field filtering normalizes snake/camel/nested forms.
+- `docs/interfaces.md` v1.70 documents the event/result contract and pack-defined report sections. PR validation: `ruff check .`; touched suites `tests/unit/channels`, `tests/unit/report`, `tests/unit/inbound` — 276 passed. Full suite was not run locally; CI was the merge arbiter.
+
+### 5.5 K14 — Geo-ranked resources (IN REVIEW, `feature/geo-ranked-resources`)
+
+**Tracker detail (verbatim):** *"Audit G-02, HC-017, 047, 048, 073 (M): `RESOURCE#{type}#{id}` with lat/lon, roles,
+capacity; ranking by distance, optional Amazon Location travel time, ranking model chosen by the pack (cold-chain
+keeps drive_min and allowance maths)."* Depends on K5 (done). Branch `feature/geo-ranked-resources`.
+
+**What it adds (no core-code change to add a resource type):**
+- `oerf/platform/tenancy/resources.py` — `ResourceCatalog` (`Memory`/`Dynamo`). Reads `RESOURCE#{type}#{id}` **and**
+  legacy `FACILITY#{id}` rows; `normalize_resource` maps a legacy facility onto the generic shape (type `facility`,
+  keeps `facility_id`, `drive_min`, `approved`, `emergency_fee_usd`, `contact_id`). Decodes `lat`/`lon`/`roles`/capacity.
+- `oerf/platform/rules/geo.py` — `haversine_km`, `GeoPoint`, `rank_by_distance` (nearest-first, optional radius/limit,
+  tie-break on id). Cold-chain `rank_options` is untouched.
+- `oerf/platform/workflow/resources.py` — pack loader for `pack.json` `resources` block (`types`, `ranking` model:
+  `distance` | `allowance_projection`). Missing block → cold-chain default (one `facility` type, `allowance_projection`).
+  Re-exported from `oerf/platform/workflow/__init__.py`.
+- Wiring: `StepDependencies.resources`; `runtime.py` builds `DynamoResourceCatalog`; `Diagnose` uses the pack's first
+  declared type and ranking model (distance ranking needs the trigger `latitude`/`longitude`), falling back to the
+  legacy facility catalog.
+- `domains/cold_chain_excursion/pack.json` declares its `resources` block explicitly (same behaviour).
+- Tests: `tests/unit/tenancy/test_resources.py`, `tests/unit/rules/test_geo.py`,
+  `tests/unit/workflow/test_pack_resources.py` (incl. a synthetic distance-ranked second pack),
+  `tests/unit/agent/test_diagnose_resources.py`.
+- Docs: `docs/interfaces.md` entry + `docs/change-requests/2026-12-04-k14-geo-ranked-resources.md`.
+
+**Cold-chain parity:** candidates and order are unchanged; `Assess` still calls `rank_options`. Full suite:
+**1508 passed, 1 skipped** (`pytest -q -m "not aws"`), `ruff check .` clean.
+
+**Status:** PR #119 open against `develop`; Python + Web CI green. Rebased onto `develop` after K18 (PR #118) merged. Not yet merged.
+
+**Scope boundary — what K14 does NOT finish (so it is not mistaken for done):**
+- K14 makes the *selection* generic (catalog + distance ranking + pack ranking model). It does **not** make
+  `Assess` domain-generic. `Assess` still applies the cold-chain allowance/drive-time projection
+  (`rank_options`) to whatever `Diagnose` produced. A non-cold-chain domain that needs different maths ships a
+  small per-domain handler — that is by design (ADR-044 §5, approach doc §5), not a K14 gap.
+- **K20 "Second domain: building fire alert"** is where assembly point / fire station selection and its workflow
+  are built on top of K14, and **K21 "Multi-tenant test matrix"** is where it is verified. K14 alone does not
+  prove a second domain end to end.
+
+**Open coordination:** resolved for now. K18 merged as `docs/interfaces.md` **v1.71**; K14 renumbered to **v1.72** on rebase. PR #117 (`decision_model`/`QUESTION#`) still claims v1.71 and must renumber when it rebases. The K14 change request notes this.
+
+### 5.6 IMPORTANT — uncommitted K4-scope work in the IDE checkout (not on any remote)
 
 The IDE checkout `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform` (branch `refactor/domain-from-incident`,
 `5b3b459`) has **uncommitted, local-only** edits that are **not present on `origin/develop` nor
@@ -254,7 +300,7 @@ fallback), or (c) to be discarded. Agree with the user before touching that chec
 
 ---
 
-### 5.5 K18 — Generic desk (`feature/generic-desk`)
+### 5.7 K18 — Generic desk (`feature/generic-desk`, PR #118 merged 2026-12-04)
 
 **Tracker detail (verbatim):** *"Audit C-04, HC-051–053/055/088: labels, units, stage names and settings schema from the
 pack; remove `PH-2841`/`FAC-A` fixtures and the 2–8 °C copy from the bundle; schema-driven settings forms."*
@@ -287,7 +333,7 @@ reconciled before merge.
 
 ## 6. Backlog detail for our remaining K-items (tracker wording)
 
-- **K13 — Domain-pack workflow deployment** (L). Audit W-02, HC-009–012, 034, 036, 054, 065, 081, 088.
+- **K13 — Domain-pack workflow deployment (DONE, PR #115).** Tracker acceptance includes pack-driven timeline/desk metadata; PR #115 defers the desk/web portion to K18, so that gap is tracked there.
   *"CDK deploys a state machine and step-handler map per domain pack; stage names, statuses, action kinds and timeouts
   from the pack; the timeline and desk read them. Cold-chain runs unchanged."* → §7.
 - **K14 — Geo-ranked resources** (M). Audit G-02, HC-017/047/048/073: `RESOURCE#{type}#{id}` with lat/lon, roles,
@@ -321,11 +367,11 @@ reconciled before merge.
 - **C17/C18/C19** — small cold-chain UX gaps (ack "On my way"; immediate re-ask after unclear reply; report wording for a
   facility timeout) — confirm still open against current develop before starting.
 
-**Our immediate queue:** (1) land K12 (PR #114), (2) implement K13, (3) K16, (4) K17, then K20/K21.
+**Completed in this sequence:** K12 (#114), K13 (#115), K16/K17 (#116). **K14 is now in review** (PR open on `feature/geo-ranked-resources`). Remaining dependency-ready work includes K18; K20 follows the remaining K11–K16 prerequisites.
 
 ---
 
-## 7. K13 — Domain-pack workflow deployment (CURRENT TASK)
+## 7. K13 — Domain-pack workflow deployment (DONE — PR #115 merged 2026-12-04)
 
 ### 7.1 Goal and acceptance (tracker wording)
 
@@ -396,36 +442,12 @@ IDE checkout.
    (either via the existing incident payload's `stage` + a new metadata endpoint, or by shipping the pack JSON to the
    bundle). **Decide this contract deliberately** — `docs/interfaces.md` §7.1 is the frozen surface, owned by Ananda
    (OERF-304); a change needs an interface bump, not a silent edit.
-
-   > **Scope decision (2026-12-03):** defer this slice. The tracker gives it to other tickets:
-   > **K18 "Generic desk"** owns *"labels, units, stage names … from the pack; remove … from the bundle"*
-   > (the `web/src/states.js` + bundle slice), and **K28** owns *"remove remaining cold-chain-specific literals from
-   > platform runtime by resolving state-machine handler modules, cadence schemas/policies and engagement messages
-   > from the selected domain pack"*. K13 therefore lands the **registry + pack-driven infra** slice only, which does
-   > not touch `web/**`, `docs/interfaces.md`, `agent/runtime.py`, cadence schemas, or engagement messages.
-   > The registry already exposes `stages()/status()`/`stage_for()`/`actions()`/`timeouts()`, so K18 and K28 consume it
-   > without new platform code.
 5. **Tests.** Add a `tests/unit/` pack-routing test proving the loader returns cold-chain's stages/statuses and that a
    synthetic second pack resolves its own handler map and ASL. Extend `tests/unit/test_stages.py`, and if infra
    changes affect synthesis, `tests/unit/test_compute_stack.py`. Keep `pytest -q -m "not aws"` green.
 6. **Docs.** Update `docs/architecture.md` and, if the wire contract changes, `docs/interfaces.md` (coordinate
    §7.1/§8 ownership with Ananda). The K28 remainder (cadence schemas, engagement messages, `agent/runtime.py`)
    stays **out** of K13.
-
-### 7.3a What landed in the registry + infra slice (2026-12-03)
-
-| Change | Where |
-| --- | --- |
-| Pack workflow manifest gains `engage_asl_file`, a `function` per step, and an `engagement` block | `domains/cold_chain_excursion/workflow.json` |
-| Pack loader: `WorkflowRegistry`, `DomainWorkflow` view, `load_workflow`, `cold_chain_workflow` | `oerf/platform/workflow/registry.py` (+ `__init__.py` re-exports) |
-| Module constants built from the pack; new `step_function_names(workflow, stage)`, `engage_function_names(...)`, `channel_router_name(...)`, `workflow_for(domain)` | `infra/step_functions.py` |
-| ASL + engagement-ASL paths taken from the registry instead of a hardcoded pack path | `infra/stacks/data_stack.py` (change request: `docs/change-requests/2026-12-03-k13-pack-driven-workflow-deployment.md`) |
-| Pack-routing + cold-chain-parity tests (incl. a synthetic second pack) | `tests/unit/workflow/test_workflow_registry.py` |
-| One state machine per pack documented | `docs/architecture.md` |
-
-Cold-chain parity: `STEP_FUNCTION_NAMES`, `STEP_HANDLERS`, `ASL_STEP_PLACEHOLDERS`, `ASL_ENGAGE_PLACEHOLDERS`,
-`ENGAGE_FUNCTION_NAMES`, `CHANNEL_ROUTER_NAME`, `WIRED_STATES`, construct ids, physical names, outputs, and the ASL
-bytes are all unchanged. `WIRED_STATES` stays a literal (cold-chain ASL structure, not pack metadata).
 
 ### 7.4 Definition of done (K13)
 
@@ -451,7 +473,7 @@ bytes are all unchanged. `WIRED_STATES` stays a literal (cold-chain ASL structur
 ## 8. Working agreements & environment cautions
 
 1. **Always read the two mandatory references first** (RULE 0). Reconcile the tracker's Status column with live
-   `git`/`gh` — the tracker lags (K4 and K11 still say "In review"/"Not started" but are merged).
+   `git`/`gh` — verify the tracker against live GitHub state; statuses are reconciled as of 2026-12-04.
 2. **Work in a worktree**, never the shared IDE checkout. The IDE checkout is dirty with uncommitted K4-scope edits
    (§5.4) and a lot of unrelated untracked user files. **Never `git reset`, `git clean`, `git checkout --`, or
    `git stash` it.** Do not commit its unrelated files.
@@ -535,8 +557,9 @@ cdk synth --lookups false --quiet -c account=000000000000 -c region=us-east-1 -c
 
 | Date | Change |
 | --- | --- |
-| 2026-12-03 | Created. Verified K4 (#110) and K11 (#112) merged; K12 (#114) open; K13 not started. Captured K13 worktree state, untracked starter files, and the implementation plan. |
-| 2026-12-03 | K13 registry + pack-driven infra slice implemented in `/private/tmp/k13-work` (`feature/domain-pack-workflows`): `domains/cold_chain_excursion/workflow.json` extended, `oerf/platform/workflow/registry.py` added, `infra/step_functions.py` + `infra/stacks/data_stack.py` driven from the pack, `tests/unit/workflow/test_workflow_registry.py` added, `docs/architecture.md` + a data-stack change request updated. Scope note: desk/web metadata is K18 and remaining runtime literals are K28. |
+| 2026-12-03 | Created. Verified K4 (#110) and K11 (#112) merged; K12 (#114) and K13 (#115) were then open. Captured K13 worktree state and implementation plan. |
+| 2026-12-04 | K14 "Geo-ranked resources" implemented in `/private/tmp/k14-work` (`feature/geo-ranked-resources`, base `origin/develop` `1fc12ed`): `oerf/platform/tenancy/resources.py`, `oerf/platform/rules/geo.py`, `oerf/platform/workflow/resources.py`, `Diagnose`/`runtime`/`StepDependencies` wiring, cold-chain `pack.json` `resources` block, 4 new test files, `docs/interfaces.md` entry + K14 change request. Full suite 1508 passed, 1 skipped; ruff clean. §4.1, §5.5, §11 updated. |
+| 2026-12-05 | K14 PR #119 opened against `develop` (Python + Web CI green, `clean`). Recorded the K14 scope boundary in §5.5: selection is generic, `Assess` stays cold-chain allowance maths by design; second-domain selection + verification are K20/K21. |
 
 **When you finish or start a ticket:** update §4.1 (status), §5 (add what shipped), and §7 (advance K13 → next ticket),
 then commit this file on the ticket branch (`docs: update multi-tenant handoff`) so a fresh chat inherits the truth.
