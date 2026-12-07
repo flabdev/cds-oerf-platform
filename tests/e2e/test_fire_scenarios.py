@@ -183,7 +183,11 @@ def test_fire_workflow_walks_detector_to_closed() -> None:
         "value": 1,
         "location": {"latitude": 17.47, "longitude": 78.42},
     }
-    workflow = {"domain": "building_fire_alert", "trigger": trigger, "shipment": {"building_id": BUILDING}}
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": trigger,
+        "shipment": {"building_id": BUILDING},
+    }
 
     def run(step: str, wf: dict[str, Any]):
         from oerf.platform.agent.envelope import StepEnvelope
