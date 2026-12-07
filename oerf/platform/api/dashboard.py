@@ -596,7 +596,7 @@ def _cadence(
         return 200, services.catalog.get(tenant_id, kind)
     if method != "PUT":
         return 404, {"error": "not_found"}
-    schema = services.cadence_schema or _cadence_schema()
+    schema = services.cadence_schema or _cadence_schema(domain)
     errors = list(Draft202012Validator(schema).iter_errors(body))
     if errors:
         return 400, {"error": "invalid_cadence", "message": errors[0].message}
@@ -605,10 +605,12 @@ def _cadence(
     return 200, {"saved": "cadence"}
 
 
-def _cadence_schema() -> dict[str, Any]:
-    files = FileConfigRepository()
-    path = files.domains_dir / "cold_chain_excursion" / "cadence_schema.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+def _cadence_schema(domain: str) -> dict[str, Any]:
+    """The cadence schema of the routed domain's pack (K28)."""
+
+    from oerf.platform.workflow.pack_data import read_pack_json
+
+    return read_pack_json(domain, "cadence_schema.json")
 
 
 def _audit(

@@ -68,8 +68,9 @@ def compute_rung(
     if not isinstance(policy_id, str) or not policy_id.strip():
         raise ValueError("engagement cadence needs policy_id")
     tenant_id = workflow.get("tenant_id")
+    domain = workflow.get("domain")
     if store is None:
-        policies = load_policies()
+        policies = load_policies(domain if isinstance(domain, str) else None)
     else:
         policies = policies_for(
             tenant_id if isinstance(tenant_id, str) else None,

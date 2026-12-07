@@ -5,34 +5,155 @@
   "asl_file": "statemachine.asl.json",
   "engage_asl_file": "engage_party.asl.json",
   "stages": [
-    { "id": "detect", "label": "Detect" },
-    { "id": "understand", "label": "Understand" },
-    { "id": "assess", "label": "Assess" },
-    { "id": "coordinate", "label": "Coordinate" },
-    { "id": "act", "label": "Act" },
-    { "id": "verify", "label": "Verify" },
-    { "id": "close", "label": "Close" }
+    {
+      "id": "detect",
+      "label": "Detect"
+    },
+    {
+      "id": "understand",
+      "label": "Understand"
+    },
+    {
+      "id": "assess",
+      "label": "Assess"
+    },
+    {
+      "id": "coordinate",
+      "label": "Coordinate"
+    },
+    {
+      "id": "act",
+      "label": "Act"
+    },
+    {
+      "id": "verify",
+      "label": "Verify"
+    },
+    {
+      "id": "close",
+      "label": "Close"
+    }
   ],
   "statuses": [
-    { "state": "OPEN", "label": "Open", "tone": "neutral", "stage": "detect" },
-    { "state": "DIAGNOSING", "label": "Diagnosing", "tone": "info", "stage": "understand" },
-    { "state": "ASSESSING", "label": "Assessing", "tone": "info", "stage": "assess" },
-    { "state": "AWAITING_APPROVAL", "label": "Awaiting approval", "tone": "info", "stage": "assess" },
-    { "state": "SECURING_FACILITY", "label": "Securing facility", "tone": "info", "stage": "coordinate" },
-    { "state": "IN_TRANSIT", "label": "In transit", "tone": "amber", "stage": "act" },
-    { "state": "VERIFYING", "label": "Verifying", "tone": "amber", "stage": "verify" },
-    { "state": "CONTAINED", "label": "Contained", "tone": "green", "stage": "verify" },
-    { "state": "REOPENED", "label": "Reopened", "tone": "amber", "stage": "verify" },
-    { "state": "AWAITING_DISPOSITION", "label": "Awaiting disposition", "tone": "amber", "stage": "close" },
-    { "state": "CLOSED", "label": "Closed", "tone": "green", "stage": "close" },
-    { "state": "ESCALATED", "label": "Escalated", "tone": "red", "stage": null },
-    { "state": "CANCELLED", "label": "Cancelled", "tone": "grey", "stage": null }
+    {
+      "state": "OPEN",
+      "label": "Open",
+      "tone": "neutral",
+      "stage": "detect"
+    },
+    {
+      "state": "DIAGNOSING",
+      "label": "Diagnosing",
+      "tone": "info",
+      "stage": "understand"
+    },
+    {
+      "state": "ASSESSING",
+      "label": "Assessing",
+      "tone": "info",
+      "stage": "assess"
+    },
+    {
+      "state": "AWAITING_APPROVAL",
+      "label": "Awaiting approval",
+      "tone": "info",
+      "stage": "assess"
+    },
+    {
+      "state": "SECURING_FACILITY",
+      "label": "Securing facility",
+      "tone": "info",
+      "stage": "coordinate"
+    },
+    {
+      "state": "IN_TRANSIT",
+      "label": "In transit",
+      "tone": "amber",
+      "stage": "act"
+    },
+    {
+      "state": "VERIFYING",
+      "label": "Verifying",
+      "tone": "amber",
+      "stage": "verify"
+    },
+    {
+      "state": "CONTAINED",
+      "label": "Contained",
+      "tone": "green",
+      "stage": "verify"
+    },
+    {
+      "state": "REOPENED",
+      "label": "Reopened",
+      "tone": "amber",
+      "stage": "verify"
+    },
+    {
+      "state": "AWAITING_DISPOSITION",
+      "label": "Awaiting disposition",
+      "tone": "amber",
+      "stage": "close"
+    },
+    {
+      "state": "CLOSED",
+      "label": "Closed",
+      "tone": "green",
+      "stage": "close"
+    },
+    {
+      "state": "ESCALATED",
+      "label": "Escalated",
+      "tone": "red",
+      "stage": null
+    },
+    {
+      "state": "CANCELLED",
+      "label": "Cancelled",
+      "tone": "grey",
+      "stage": null
+    }
   ],
   "actions": [
-    { "id": "cancel", "label": "Cancel", "roles": ["platform_admin", "tenant_admin", "ops_user"], "needs_engagement": false },
-    { "id": "confirm_transfer", "label": "Confirm transfer", "roles": ["platform_admin", "tenant_admin", "ops_user"], "needs_engagement": true },
-    { "id": "pick_option", "label": "Pick option", "roles": ["platform_admin", "tenant_admin", "ops_user"], "needs_engagement": true },
-    { "id": "review_qa", "label": "QA review", "roles": ["platform_admin", "tenant_admin"], "needs_engagement": false }
+    {
+      "id": "cancel",
+      "label": "Cancel",
+      "roles": [
+        "platform_admin",
+        "tenant_admin",
+        "ops_user"
+      ],
+      "needs_engagement": false
+    },
+    {
+      "id": "confirm_transfer",
+      "label": "Confirm transfer",
+      "roles": [
+        "platform_admin",
+        "tenant_admin",
+        "ops_user"
+      ],
+      "needs_engagement": true
+    },
+    {
+      "id": "pick_option",
+      "label": "Pick option",
+      "roles": [
+        "platform_admin",
+        "tenant_admin",
+        "ops_user"
+      ],
+      "needs_engagement": true
+    },
+    {
+      "id": "review_qa",
+      "label": "QA review",
+      "roles": [
+        "platform_admin",
+        "tenant_admin"
+      ],
+      "needs_engagement": false
+    }
   ],
   "timeouts": {
     "step_seconds": 30,
@@ -40,32 +161,156 @@
     "state_machine_seconds": 691200
   },
   "steps": [
-    { "phase": "open", "function": "oerf-step-open", "handler": "domains.cold_chain_excursion.steps.open.handler", "timeout_seconds": 30 },
-    { "phase": "context", "function": "oerf-step-context", "handler": "domains.cold_chain_excursion.steps.context.handler", "timeout_seconds": 30 },
-    { "phase": "diagnose", "function": "oerf-step-diagnose", "handler": "domains.cold_chain_excursion.steps.diagnose.handler", "timeout_seconds": 30 },
-    { "phase": "assess", "function": "oerf-step-assess", "handler": "domains.cold_chain_excursion.steps.assess.handler", "timeout_seconds": 30 },
-    { "phase": "approval", "function": "oerf-step-approval", "handler": "domains.cold_chain_excursion.steps.approval.handler", "timeout_seconds": 30 },
-    { "phase": "secure_facility", "function": "oerf-step-secure-facility", "handler": "domains.cold_chain_excursion.steps.secure_facility.handler", "timeout_seconds": 30 },
-    { "phase": "act", "function": "oerf-step-act", "handler": "domains.cold_chain_excursion.steps.act.handler", "timeout_seconds": 30 },
-    { "phase": "verify", "function": "oerf-step-verify", "handler": "domains.cold_chain_excursion.steps.verify.handler", "timeout_seconds": 30 },
-    { "phase": "record_containment", "function": "oerf-step-record-containment", "handler": "domains.cold_chain_excursion.steps.record_containment.handler", "timeout_seconds": 30 },
-    { "phase": "begin_disposition", "function": "oerf-step-begin-disposition", "handler": "domains.cold_chain_excursion.steps.begin_disposition.handler", "timeout_seconds": 30 },
-    { "phase": "handle_reopen", "function": "oerf-step-handle-reopen", "handler": "domains.cold_chain_excursion.steps.handle_reopen.handler", "timeout_seconds": 30 },
-    { "phase": "generate_report", "function": "oerf-step-generate-report", "handler": "domains.cold_chain_excursion.steps.generate_report.handler", "timeout_seconds": 30 },
-    { "phase": "qa", "function": "oerf-step-qa", "handler": "domains.cold_chain_excursion.steps.qa.handler", "timeout_seconds": 30 },
-    { "phase": "close", "function": "oerf-step-close", "handler": "domains.cold_chain_excursion.steps.close.handler", "timeout_seconds": 30 },
-    { "phase": "no_response", "function": "oerf-step-no-response", "handler": "domains.cold_chain_excursion.steps.no_response.handler", "timeout_seconds": 30 },
-    { "phase": "record_failure", "function": "oerf-step-record-failure", "handler": "domains.cold_chain_excursion.steps.record_failure.handler", "timeout_seconds": 30 },
-    { "phase": "escalate", "function": "oerf-step-escalate", "handler": "domains.cold_chain_excursion.steps.escalate.handler", "timeout_seconds": 30 },
-    { "phase": "cancel", "function": "oerf-step-cancel", "handler": "domains.cold_chain_excursion.steps.cancel.handler", "timeout_seconds": 30 }
+    {
+      "phase": "open",
+      "function": "oerf-step-open",
+      "handler": "domains.cold_chain_excursion.steps.open.handler",
+      "timeout_seconds": 30,
+      "step": "OPEN"
+    },
+    {
+      "phase": "context",
+      "function": "oerf-step-context",
+      "handler": "domains.cold_chain_excursion.steps.context.handler",
+      "timeout_seconds": 30,
+      "step": "GatherContext"
+    },
+    {
+      "phase": "diagnose",
+      "function": "oerf-step-diagnose",
+      "handler": "domains.cold_chain_excursion.steps.diagnose.handler",
+      "timeout_seconds": 30,
+      "step": "Diagnose"
+    },
+    {
+      "phase": "assess",
+      "function": "oerf-step-assess",
+      "handler": "domains.cold_chain_excursion.steps.assess.handler",
+      "timeout_seconds": 30,
+      "step": "Assess"
+    },
+    {
+      "phase": "approval",
+      "function": "oerf-step-approval",
+      "handler": "domains.cold_chain_excursion.steps.approval.handler",
+      "timeout_seconds": 30,
+      "step": "Approval"
+    },
+    {
+      "phase": "secure_facility",
+      "function": "oerf-step-secure-facility",
+      "handler": "domains.cold_chain_excursion.steps.secure_facility.handler",
+      "timeout_seconds": 30,
+      "step": "SecureFacility",
+      "aliases": {
+        "secure_facility_fallback": "SecureFacilityFallback",
+        "facility_decision": "FacilityDecision"
+      }
+    },
+    {
+      "phase": "act",
+      "function": "oerf-step-act",
+      "handler": "domains.cold_chain_excursion.steps.act.handler",
+      "timeout_seconds": 30,
+      "step": "Act"
+    },
+    {
+      "phase": "verify",
+      "function": "oerf-step-verify",
+      "handler": "domains.cold_chain_excursion.steps.verify.handler",
+      "timeout_seconds": 30,
+      "step": "Verify"
+    },
+    {
+      "phase": "record_containment",
+      "function": "oerf-step-record-containment",
+      "handler": "domains.cold_chain_excursion.steps.record_containment.handler",
+      "timeout_seconds": 30,
+      "step": "RecordContainment"
+    },
+    {
+      "phase": "begin_disposition",
+      "function": "oerf-step-begin-disposition",
+      "handler": "domains.cold_chain_excursion.steps.begin_disposition.handler",
+      "timeout_seconds": 30,
+      "step": "BeginDisposition"
+    },
+    {
+      "phase": "handle_reopen",
+      "function": "oerf-step-handle-reopen",
+      "handler": "domains.cold_chain_excursion.steps.handle_reopen.handler",
+      "timeout_seconds": 30,
+      "step": "HandleReopen"
+    },
+    {
+      "phase": "generate_report",
+      "function": "oerf-step-generate-report",
+      "handler": "domains.cold_chain_excursion.steps.generate_report.handler",
+      "timeout_seconds": 30,
+      "step": "GenerateReport"
+    },
+    {
+      "phase": "qa",
+      "function": "oerf-step-qa",
+      "handler": "domains.cold_chain_excursion.steps.qa.handler",
+      "timeout_seconds": 30,
+      "step": "QA"
+    },
+    {
+      "phase": "close",
+      "function": "oerf-step-close",
+      "handler": "domains.cold_chain_excursion.steps.close.handler",
+      "timeout_seconds": 30,
+      "step": "Close"
+    },
+    {
+      "phase": "no_response",
+      "function": "oerf-step-no-response",
+      "handler": "domains.cold_chain_excursion.steps.no_response.handler",
+      "timeout_seconds": 30,
+      "step": "NoResponse"
+    },
+    {
+      "phase": "record_failure",
+      "function": "oerf-step-record-failure",
+      "handler": "domains.cold_chain_excursion.steps.record_failure.handler",
+      "timeout_seconds": 30,
+      "step": "RecordFailure"
+    },
+    {
+      "phase": "escalate",
+      "function": "oerf-step-escalate",
+      "handler": "domains.cold_chain_excursion.steps.escalate.handler",
+      "timeout_seconds": 30,
+      "step": "Escalate"
+    },
+    {
+      "phase": "cancel",
+      "function": "oerf-step-cancel",
+      "handler": "domains.cold_chain_excursion.steps.cancel.handler",
+      "timeout_seconds": 30,
+      "step": "Cancel"
+    }
   ],
   "engagement": {
     "state_machine_slug": "engage-party",
     "channel_router": "oerf-channel-router",
     "tasks": [
-      { "task": "cadence", "function": "oerf-engage-cadence", "handler": "oerf.platform.cadence.engage.handler" },
-      { "task": "interpret", "function": "oerf-engage-interpret", "handler": "oerf.platform.cadence.interpret.handler" },
-      { "task": "lifecycle", "function": "oerf-engage-lifecycle", "handler": "oerf.platform.cadence.engagement_lifecycle.handler" }
+      {
+        "task": "cadence",
+        "function": "oerf-engage-cadence",
+        "handler": "oerf.platform.cadence.engage.handler"
+      },
+      {
+        "task": "interpret",
+        "function": "oerf-engage-interpret",
+        "handler": "oerf.platform.cadence.interpret.handler"
+      },
+      {
+        "task": "lifecycle",
+        "function": "oerf-engage-lifecycle",
+        "handler": "oerf.platform.cadence.engagement_lifecycle.handler"
+      }
     ]
   }
 }

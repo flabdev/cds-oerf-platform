@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import timedelta
-from importlib.resources import files
 from typing import Literal
 
 from jsonschema import Draft202012Validator
@@ -63,12 +61,18 @@ def parse_duration(value: str) -> timedelta:
     )
 
 
-def load_policies() -> dict[str, CadencePolicy]:
-    """Validate and return the packaged cold-chain cadence policies."""
+def load_policies(domain: str | None = None) -> dict[str, CadencePolicy]:
+    """Validate and return one pack's cadence policies.
 
-    directory = files("domains") / "cold_chain_excursion"
-    schema = json.loads((directory / "cadence_schema.json").read_text(encoding="utf-8"))
-    document = json.loads((directory / "cadence.json").read_text(encoding="utf-8"))
+    ``domain`` names the pack; a missing or blank value keeps the cold-chain
+    pack, so existing callers are unchanged. The policy files live in the
+    pack's directory, resolved without a cold-chain literal (K28).
+    """
+
+    from oerf.platform.workflow.pack_data import read_pack_json
+
+    schema = read_pack_json(domain, "cadence_schema.json")
+    document = read_pack_json(domain, "cadence.json")
     errors = sorted(
         Draft202012Validator(schema).iter_errors(document),
         key=lambda error: list(error.path),

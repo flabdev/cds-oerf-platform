@@ -431,7 +431,7 @@ def diagnose(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnve
         _DIAGNOSE_ROLE,
         _DIAGNOSE_ASK,
         dict(config.resolved.cadence),
-        load_policies(),
+        load_policies(incident.domain),
     )
     gathered = dict(mapping(workflow, "context") or envelope.context)
     facilities = _diagnose_candidates(
@@ -905,7 +905,7 @@ def approval(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnve
         approver_role,
         "approve",
         dict(resolved.cadence),
-        load_policies(),
+        load_policies(incident.domain),
     )
     assessment = mapping(workflow, "assessment") or {}
     # Assess already applied the pre-approved limits to the recommended option.

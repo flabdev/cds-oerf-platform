@@ -181,7 +181,7 @@ def send_one_way(
 ) -> dict[str, Any]:
     """Send one message, or return failed. This function does not raise for a send error."""
 
-    built = ports if ports is not None else _ports()
+    built = ports if ports is not None else _ports(event.get("domain"))
     if ports is None:
         from oerf.platform.tenancy.published import catalog_for
 
@@ -493,12 +493,12 @@ def _attr_number(item: dict[str, Any], name: str) -> float | None:
     return float(attribute["N"])
 
 
-def _ports() -> Any:
+def _ports(domain: str | None = None) -> Any:
     import boto3
 
     from oerf.platform.channels.engagement_send import _ports as engagement_ports
 
-    built = engagement_ports()
+    built = engagement_ports(domain)
     client = boto3.client("dynamodb")
     routing = os.environ["ROUTING_TABLE_NAME"]
     tenant = os.environ.get("TENANT_TABLE_NAME", "").strip()
