@@ -59,8 +59,10 @@ from oerf.platform.agent.envelope import parse_envelope
 from oerf.platform.agent.handlers import HANDLERS
 from oerf.platform.agent.qa_review import DynamoQAReviewStore
 from oerf.platform.agent.reports import GeneratorReportPublisher
+from oerf.platform.channels.roll_call_store import DynamoRollCallStore
 from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.observability.logging import get_logger, log
+from oerf.platform.tenancy.contacts import DynamoContactCatalog
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.facilities import DynamoFacilityCatalog
 from oerf.platform.tenancy.resources import DynamoResourceCatalog
@@ -112,6 +114,31 @@ MODULES: dict[str, str] = {
     "secure_facility_fallback": "domains.cold_chain_excursion.steps.secure_facility",
     "facility_decision": "domains.cold_chain_excursion.steps.secure_facility",
 }
+
+#: The building fire alert pack (K20). Phase key -> state-machine step value.
+#: Keys are ``fire_*`` so they never collide with the cold-chain phases.
+FIRE_PHASES: dict[str, str] = {
+    "fire_open": "FireOpen",
+    "fire_context": "FireContext",
+    "fire_broadcast": "FireBroadcast",
+    "fire_assess": "FireAssess",
+    "fire_coordinate": "FireCoordinate",
+    "fire_act": "FireAct",
+    "fire_verify": "FireVerify",
+    "fire_record_accounted": "FireRecordAccounted",
+    "fire_begin_disposition": "FireBeginDisposition",
+    "fire_generate_report": "FireGenerateReport",
+    "fire_close": "FireClose",
+    "fire_no_response": "FireNoResponse",
+    "fire_record_failure": "FireRecordFailure",
+    "fire_escalate": "FireEscalate",
+    "fire_cancel": "FireCancel",
+}
+
+PHASES.update(FIRE_PHASES)
+MODULES.update(
+    {phase: f"domains.building_fire_alert.steps.{phase}" for phase in FIRE_PHASES}
+)
 
 
 class WiringError(Exception):
@@ -186,10 +213,14 @@ def build_dependencies(
     config: ConfigReader | None = None
     facilities = None
     resources = None
+    contacts = None
+    roll_calls = None
     if resolved.tenant_table:
         config = DynamoConfigRepository(dynamo, resolved.tenant_table)
         facilities = DynamoFacilityCatalog(dynamo, resolved.tenant_table)
         resources = DynamoResourceCatalog(dynamo, resolved.tenant_table)
+        contacts = DynamoContactCatalog(dynamo, resolved.tenant_table)
+        roll_calls = DynamoRollCallStore(dynamo, resolved.incident_table)
     return StepDependencies(
         incidents=DynamoIncidentStore(
             dynamo,
@@ -201,6 +232,8 @@ def build_dependencies(
         config=config,
         facilities=facilities,
         resources=resources,
+        contacts=contacts,
+        roll_calls=roll_calls,
         reports=GeneratorReportPublisher(),
         qa_reviews=DynamoQAReviewStore(dynamo, resolved.incident_table, clock=moment),
         clock=moment,

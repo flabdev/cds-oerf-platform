@@ -7,6 +7,7 @@ One role, one 30-day log group, and active tracing per function.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 
@@ -40,7 +41,13 @@ from infra.iam_conditions import pin_source_account
 from infra.naming import Stage, qualify_dev_names
 from infra.runtime_asset import LAMBDA_RUNTIME, runtime_code_args
 from infra.stacks.data_stack import OerfDataStack
-from infra.step_functions import STEP_HANDLERS, step_function_names_for
+from infra.step_functions import (
+    COLD_CHAIN_DOMAIN,
+    handler_construct_id,
+    registered_domains,
+    step_function_names,
+    workflow_for,
+)
 from oerf.platform.ingest.signals import SIGNAL_REGISTRY
 
 # Task-token APIs have no resource type in the IAM Service Authorization
@@ -76,6 +83,18 @@ def _with_dev_name(
     if stage.is_main:
         return environment
     return {**environment, key: value}
+
+
+def _state_machine_arns_json(data_stack: OerfDataStack) -> str:
+    """The ingest domain -> state machine ARN map, encoded as JSON."""
+
+    return json.dumps(
+        {
+            domain: machine.state_machine_arn
+            for domain, machine in data_stack.state_machines.items()
+        },
+        separators=(",", ":"),
+    )
 
 
 def _context_enabled(scope: Construct, key: str, *, default: bool) -> bool:
@@ -767,6 +786,7 @@ class OerfComputeStack(Stack):
                 "ROUTING_TABLE_NAME": data_stack.routing_table.table_name,
                 "EVENT_BUS_NAME": data_stack.event_bus.event_bus_name,
                 "STATE_MACHINE_ARN": data_stack.cold_chain_state_machine.state_machine_arn,
+                "STATE_MACHINE_ARNS": _state_machine_arns_json(data_stack),
                 "METRIC_NAMESPACE": stage.channels_namespace(),
                 "LOG_LEVEL": "INFO",
             },
@@ -784,6 +804,9 @@ class OerfComputeStack(Stack):
         data_stack.incident_table.grant_read_write_data(self.ingest_fn)
         # Ingest is the only caller of StartExecution. Cancel rebuilds this name.
         data_stack.cold_chain_state_machine.grant_start_execution(self.ingest_fn)
+        for domain, machine in data_stack.state_machines.items():
+            if domain != COLD_CHAIN_DOMAIN:
+                machine.grant_start_execution(self.ingest_fn)
 
         self.ingest_dlq = sqs.Queue(
             self,
@@ -868,12 +891,11 @@ class OerfComputeStack(Stack):
             qualify_dev_names(self)
 
     def _step_functions(self, data_stack: OerfDataStack, code: lambda_.Code) -> None:
-        """One function and one role per cold-chain phase."""
+        """One function and one role per registered pack step."""
 
         # 30s stays under the 60s task timeout. 256 MiB covers the rules import.
         # Failure handlers do not read tenant config. Explicit construct ids
-        # keep the error alarms named RecordFailureFunctionErrors,
-        # EscalateFunctionErrors, and CancelFunctionErrors.
+        # keep the existing cold-chain error alarm names stable.
         failure_ids = {
             "record_failure": "RecordFailureFunction",
             "escalate": "EscalateFunction",
@@ -892,48 +914,60 @@ class OerfComputeStack(Stack):
             "escalate": (True, False),
             "cancel": (True, True),
         }
-        for phase, function_name in step_function_names_for(self.stage).items():
-            failure = phase in failure_grants
-            construct_id = failure_ids.get(phase, f"{phase.capitalize()}Function")
-            environment = {
-                "INCIDENT_TABLE_NAME": data_stack.incident_table.table_name,
-                "LOG_LEVEL": "INFO",
-            }
-            if not failure:
-                environment["TENANT_TABLE_NAME"] = data_stack.tenant_table.table_name
-            if phase == "generate_report":
-                # The report generator reads REPORT_BUCKET_NAME at import time.
-                # Without it the publisher silently falls back to memory.
-                environment["REPORT_BUCKET_NAME"] = data_stack.report_bucket.bucket_name
-            function = self._function(
-                construct_id,
-                function_name=function_name,
-                handler=STEP_HANDLERS[phase],
-                code=code,
-                timeout=Duration.seconds(30),
-                memory_size=256,
-                environment=environment,
-            )
-            if failure:
-                update, delete = failure_grants[phase]
-                self._grant_step_data(
-                    function,
-                    data_stack,
-                    update=update,
-                    delete=delete,
-                    tenant=False,
+        for domain in registered_domains():
+            workflow = workflow_for(domain)
+            names = step_function_names(workflow, self.stage)
+            for step in workflow.steps:
+                phase = step.phase
+                function_name = names[phase]
+                failure = phase in failure_grants
+                if domain == COLD_CHAIN_DOMAIN:
+                    construct_id = failure_ids.get(phase, f"{phase.capitalize()}Function")
+                else:
+                    construct_id = handler_construct_id(step.function)
+                environment = {
+                    "INCIDENT_TABLE_NAME": data_stack.incident_table.table_name,
+                    "LOG_LEVEL": "INFO",
+                }
+                if not failure:
+                    environment["TENANT_TABLE_NAME"] = data_stack.tenant_table.table_name
+                if phase == "generate_report":
+                    environment["REPORT_BUCKET_NAME"] = data_stack.report_bucket.bucket_name
+                function = self._function(
+                    construct_id,
+                    function_name=function_name,
+                    handler=step.handler,
+                    code=code,
+                    timeout=Duration.seconds(step.timeout_seconds),
+                    memory_size=256,
+                    environment=environment,
                 )
-            else:
-                self._grant_step_data(
-                    function,
-                    data_stack,
-                    update=phase not in _NO_UPDATE_PHASES,
-                    delete=phase == "close",
-                    query_tenant=phase == "diagnose",
-                    query_incident=phase == "verify",
-                )
-            if phase == "generate_report":
-                self._grant_report_step(function, data_stack)
+                if failure:
+                    update, delete = failure_grants[phase]
+                    self._grant_step_data(
+                        function,
+                        data_stack,
+                        update=update,
+                        delete=delete,
+                        tenant=False,
+                    )
+                else:
+                    self._grant_step_data(
+                        function,
+                        data_stack,
+                        update=phase not in _NO_UPDATE_PHASES,
+                        delete=phase == "close",
+                        query_tenant=(
+                            phase == "diagnose"
+                            or (
+                                domain == "building_fire_alert"
+                                and phase in {"context", "broadcast", "assess"}
+                            )
+                        ),
+                        query_incident=phase == "verify",
+                    )
+                if phase == "generate_report":
+                    self._grant_report_step(function, data_stack)
         self._engage_functions(data_stack, code)
 
     def _grant_step_data(

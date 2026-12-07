@@ -1,0 +1,31 @@
+{
+  "policies": [
+    {
+      "policy_id": "roll_call",
+      "urgency": "critical",
+      "respect_quiet_hours": false,
+      "exhaust_after": "PT3M",
+      "exhaust_action": { "type": "escalate_to_services" },
+      "final_question": null,
+      "rungs": [
+        { "after": "PT0S", "anchor": "engagement_start", "action": "send", "channel": "whatsapp", "message": "resident_alert" },
+        { "after": "PT60S", "anchor": "engagement_start", "action": "send", "channel": "whatsapp", "message": "resident_reminder" },
+        { "after": "PT120S", "anchor": "engagement_start", "action": "send", "channel": "sms", "message": "resident_reminder" },
+        { "after": "PT150S", "anchor": "engagement_start", "action": "escalate", "channel": "whatsapp", "message": "security_escalation", "to_role": "security" }
+      ]
+    },
+    {
+      "policy_id": "account_confirm",
+      "urgency": "critical",
+      "respect_quiet_hours": false,
+      "exhaust_after": "PT5M",
+      "exhaust_action": { "type": "escalate_to_services" },
+      "final_question": null,
+      "rungs": [
+        { "after": "PT0S", "anchor": "engagement_start", "action": "send", "channel": "whatsapp", "message": "security_rollcall" },
+        { "after": "PT90S", "anchor": "engagement_start", "action": "send", "channel": "whatsapp", "message": "security_reminder" },
+        { "after": "PT180S", "anchor": "engagement_start", "action": "escalate", "channel": "whatsapp", "message": "fire_brigade_escalation", "to_role": "facility_manager" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "domain": "building_fire_alert",
+  "messages": {
+    "resident_alert": {
+      "sms": "Fire alert at Meridian Tower. Check WhatsApp now.",
+      "whatsapp": "A fire alarm has been raised at Meridian Tower. If you are in the building, leave by the nearest exit and go to your assembly point. Are you safe?"
+    },
+    "resident_reminder": {
+      "whatsapp": "Reminder: fire alarm at Meridian Tower. Please reply \"I'm safe\" or \"I need help\" so we can account for you."
+    },
+    "resident_ack": {
+      "whatsapp": "Thank you. Your \"{answer}\" reply has been recorded. Keep clear of the building until the all-clear."
+    },
+    "security_rollcall": {
+      "whatsapp": "Roll call for Meridian Tower. Confirm you are accounted for and report anyone still inside. Reply \"accounted\" when your floor is clear."
+    },
+    "security_reminder": {
+      "whatsapp": "Reminder: roll call for Meridian Tower is open. Reply \"accounted\" when your floor is clear."
+    },
+    "security_ack": {
+      "whatsapp": "Thank you. Your \"{answer}\" response has been recorded."
+    },
+    "security_escalation": {
+      "whatsapp": "A resident has not replied to the Meridian Tower fire alert for {minutes} minutes. Please check on them and report."
+    },
+    "fire_brigade_escalation": {
+      "whatsapp": "Meridian Tower roll call is not complete after {minutes} minutes. Some occupants are unaccounted for. Please advise."
+    },
+    "assembly_directions": {
+      "whatsapp": "Nearest assembly point: {resource_name}, about {minutes} minutes away. Directions: {directions}"
+    },
+    "status_update": {
+      "whatsapp": "Update on the Meridian Tower alert: {status}. Next step: {next_step}. No action is needed from you."
+    },
+    "all_clear": {
+      "whatsapp": "All clear at Meridian Tower. Everyone is accounted for and the alarm is cleared. Thank you for responding."
+    },
+    "callback_request": {},
+    "callback_ack": {},
+    "disambiguation": {},
+    "incident_cancelled": {},
+    "sandbox_full": {},
+    "voice_note_unsupported": {}
+  }
+}

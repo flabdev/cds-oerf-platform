@@ -27,6 +27,7 @@ from oerf.platform.incidents.repository import (
     IncidentStore,
     StaleIncidentUpdate,
     ensure_transition,
+    transitions_for,
 )
 from oerf.platform.tenancy.config_resolver import (
     ConfigError,
@@ -129,6 +130,22 @@ STAGE_ONLY_STEPS = frozenset(
     step for step, position in STEP_POSITIONS.items() if position.target is None
 )
 
+# The building fire alert pack (K20) owns its own states and steps. Its step
+# names are ``Fire*``-prefixed, so they merge into the shared maps additively
+# and no cold-chain entry changes.
+from oerf.platform.fire.states import (  # noqa: E402
+    FIRE_DOWNSTREAM,
+    FIRE_STAGE_BY_STEP,
+    FIRE_STEP_POSITIONS,
+)
+
+STAGE_BY_STEP.update(FIRE_STAGE_BY_STEP)
+for _fire_step, (_fire_accepts, _fire_target) in FIRE_STEP_POSITIONS.items():
+    STEP_POSITIONS[_fire_step] = StepPosition(_fire_accepts, _fire_target)
+STAGE_ONLY_STEPS = STAGE_ONLY_STEPS | frozenset(
+    step for step, position in FIRE_STEP_POSITIONS.items() if position[1] is None
+)
+
 #: States that mean a step already ran, so re-running it is a replay.
 _DOWNSTREAM: dict[str, frozenset[str]] = {
     "GatherContext": frozenset({"DIAGNOSING", "ASSESSING"}),
@@ -148,6 +165,7 @@ _DOWNSTREAM: dict[str, frozenset[str]] = {
     "QA": frozenset({"AWAITING_DISPOSITION", "CLOSED"}),
     "Close": frozenset({"CLOSED"}),
 }
+_DOWNSTREAM.update(FIRE_DOWNSTREAM)
 
 
 class StepError(Exception):
@@ -237,6 +255,8 @@ class StepDependencies:
     config: ConfigReader | None = None
     facilities: FacilityCatalog | None = None
     resources: ResourceCatalog | None = None
+    contacts: Any | None = None
+    roll_calls: Any | None = None
     reports: ReportPublisher | None = None
     qa_reviews: Any | None = None
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
@@ -359,9 +379,10 @@ def _walk(
 ) -> dict[str, Any]:
     """Apply every hop this step owns, then report where the incident ended up."""
     current = from_state
+    graph = transitions_for(incident_for(envelope, dependencies).domain)
     try:
-        for hop in _route(from_state, to_state):
-            ensure_transition(current, hop)
+        for hop in _route(from_state, to_state, graph):
+            ensure_transition(current, hop, domain=incident_for(envelope, dependencies).domain)
             current = dependencies.incidents.transition(
                 envelope.tenant_id,
                 envelope.incident_id,
@@ -380,18 +401,21 @@ def _walk(
     return _advance_record(from_state, current)
 
 
-def _route(from_state: str, to_state: str) -> list[str]:
+def _route(
+    from_state: str, to_state: str, graph: dict[str, frozenset[str]] | None = None
+) -> list[str]:
     """The shortest chain of allowed edges from one state to the next.
 
     ``Act`` secures the facility before the shipment moves, so a step can span
     an intermediate state. Every hop is still checked against the repository's
     transitions before it is applied.
     """
+    edges = graph if graph is not None else TRANSITIONS
     frontier: deque[tuple[str, list[str]]] = deque([(from_state, [])])
     visited = {from_state}
     while frontier:
         state, path = frontier.popleft()
-        for hop in sorted(TRANSITIONS.get(state, frozenset())):
+        for hop in sorted(edges.get(state, frozenset())):
             if hop in visited:
                 continue
             if hop == to_state:

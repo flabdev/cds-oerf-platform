@@ -19,7 +19,7 @@ def test_schema_comes_from_the_pack_and_domains_are_listed() -> None:
 
     assert "trigger" in schema["properties"]
     assert "communication_profile" not in schema["properties"]
-    assert registry.registered_domains() == ("cold_chain_excursion",)
+    assert registry.registered_domains() == ("building_fire_alert", "cold_chain_excursion")
 
 
 @pytest.mark.parametrize(

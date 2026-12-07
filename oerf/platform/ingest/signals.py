@@ -96,7 +96,34 @@ GENERIC_SCALAR_SIGNAL = SignalDefinition(
     location_fields=("lat", "lon"),
 )
 
-SIGNAL_REGISTRY = (COLD_CHAIN_TEMPERATURE, GENERIC_SCALAR_SIGNAL)
+FIRE_SMOKE_DETECTOR = SignalDefinition(
+    source="sim.fire",
+    detail_type="SmokeDetector",
+    metric="smoke_alarm",
+    value_field="value",
+    unit="1",
+    timestamp_field="ts",
+    rule_id="SmokeDetectorRule",
+    location_fields=("lat", "lon"),
+)
+
+FIRE_HEAT_READING = SignalDefinition(
+    source="sim.fire",
+    detail_type="HeatReading",
+    metric="heat_c",
+    value_field="heat_c",
+    unit="Cel",
+    timestamp_field="ts",
+    rule_id="HeatReadingRule",
+    location_fields=("lat", "lon"),
+)
+
+SIGNAL_REGISTRY = (
+    COLD_CHAIN_TEMPERATURE,
+    GENERIC_SCALAR_SIGNAL,
+    FIRE_SMOKE_DETECTOR,
+    FIRE_HEAT_READING,
+)
 _SIGNAL_BY_EVENT = {
     (definition.source, definition.detail_type): definition for definition in SIGNAL_REGISTRY
 }

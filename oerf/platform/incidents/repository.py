@@ -42,6 +42,37 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "CANCELLED": frozenset(),
 }
 
+#: The building fire alert domain's own graph (K20). Its state names do not
+#: overlap the cold-chain graph except ``ESCALATED``/``CANCELLED``/``CLOSED``,
+#: which behave the same in both. A transition is validated against the graph
+#: of the incident's domain, so adding this leaves every cold-chain edge alone.
+FIRE_TRANSITIONS: dict[str, frozenset[str]] = {
+    "OPEN": frozenset({"ALERTING", "CANCELLED"}),
+    "ALERTING": frozenset({"ROLL_CALL", "CANCELLED"}),
+    "ROLL_CALL": frozenset({"ASSESSING", "ESCALATED", "CANCELLED"}),
+    "ASSESSING": frozenset({"DISPATCHING", "ESCALATED", "CANCELLED"}),
+    "DISPATCHING": frozenset({"RESPONDING", "ESCALATED", "CANCELLED"}),
+    "RESPONDING": frozenset({"VERIFYING", "ESCALATED", "CANCELLED"}),
+    "VERIFYING": frozenset({"ACCOUNTED", "ESCALATED", "CANCELLED"}),
+    "ACCOUNTED": frozenset({"AWAITING_DISPOSITION", "CANCELLED"}),
+    "AWAITING_DISPOSITION": frozenset({"AWAITING_DISPOSITION", "CLOSED", "CANCELLED"}),
+    "ESCALATED": frozenset({"CANCELLED"}),
+    "CLOSED": frozenset(),
+    "CANCELLED": frozenset(),
+}
+
+#: Domain id to its transition graph. An unknown domain uses the cold-chain
+#: graph, which is the platform default.
+_DOMAIN_TRANSITIONS: dict[str, dict[str, frozenset[str]]] = {
+    "building_fire_alert": FIRE_TRANSITIONS,
+}
+
+
+def transitions_for(domain: str | None) -> dict[str, frozenset[str]]:
+    """The transition graph for a domain. Unknown/None is the cold-chain graph."""
+
+    return _DOMAIN_TRANSITIONS.get((domain or "").strip(), TRANSITIONS)
+
 
 class IncidentError(Exception):
     """Base error for incident persistence."""
@@ -147,13 +178,14 @@ class IncidentStore(Protocol):
         """Move the incident when it is still in ``from_state``."""
 
 
-def ensure_transition(from_state: str, to_state: str) -> None:
-    """Raise ``IllegalTransition`` when the state machine has no such edge."""
+def ensure_transition(from_state: str, to_state: str, *, domain: str | None = None) -> None:
+    """Raise ``IllegalTransition`` when the domain's state machine has no such edge."""
 
-    allowed = TRANSITIONS.get(to_state)
-    if from_state not in TRANSITIONS or allowed is None:
+    graph = transitions_for(domain)
+    allowed = graph.get(to_state)
+    if from_state not in graph or allowed is None:
         raise IllegalTransition(f"unknown state in {from_state!r} -> {to_state!r}")
-    if to_state not in TRANSITIONS[from_state]:
+    if to_state not in graph[from_state]:
         raise IllegalTransition(f"{from_state} -> {to_state} is not allowed")
 
 
@@ -288,13 +320,13 @@ class IncidentRepository:
         from_state: str,
         to_state: str,
     ) -> TransitionResult:
-        ensure_transition(from_state, to_state)
         context = TenantContext(tenant_id=tenant_id)
         key = _meta_key(context.tenant_id, _required(incident_id, "incident_id"))
         with self._guard:
             incident = self._incidents.get(key)
             if incident is None:
                 raise IncidentNotFound(f"incident {incident_id!r} does not exist")
+            ensure_transition(from_state, to_state, domain=incident.domain)
             if incident.state != from_state:
                 raise StaleIncidentUpdate(
                     f"incident {incident_id} is {incident.state}, not {from_state}"

@@ -1,0 +1,74 @@
+{
+  "domain": "building_fire_alert",
+  "version": 1,
+  "status": "published",
+  "trigger": {
+    "metric": "smoke_alarm",
+    "condition": "equals",
+    "debounce_readings": 1
+  },
+  "generic_triggers": [
+    {
+      "metric": "smoke_alarm",
+      "operator": "equals",
+      "threshold": 1,
+      "debounce_readings": 1,
+      "reason_code": "SMOKE_DETECTED",
+      "window_seconds": 120
+    },
+    {
+      "metric": "heat_c",
+      "operator": "at_or_above",
+      "threshold": 57,
+      "debounce_readings": 2,
+      "reason_code": "HEAT_ALARM",
+      "window_seconds": 120
+    }
+  ],
+  "assessment": {
+    "search_radius_km": 2,
+    "max_candidates": 3
+  },
+  "questions": {
+    "safety": {
+      "prompt": "Are you safe?",
+      "answers": [
+        {"id": "safe", "intent": "im_safe", "label": "I'm safe"},
+        {"id": "help", "intent": "need_help", "label": "I need help"},
+        {"id": "unclear", "intent": "clarify", "label": "Not sure"}
+      ]
+    }
+  },
+  "closure": {
+    "accounted_for_role": "security",
+    "roll_call_roles": ["resident"],
+    "dispositions": ["safe", "false_alarm", "escalated_to_services"]
+  },
+  "cadence": {
+    "resident.safety": "roll_call",
+    "security.account": "account_confirm",
+    "security.ack": "account_confirm",
+    "default": "notify_only"
+  },
+  "callback_roles": {
+    "resident": "security",
+    "security": "facility_manager",
+    "facility_manager": "fire_brigade"
+  },
+  "callback": { "wait": "PT5M" },
+  "communication_profile": {
+    "tone": "urgent",
+    "locale": "en",
+    "branding": "Meridian Tower"
+  },
+  "calendar": "cal_24x7",
+  "channels": {
+    "priority": ["whatsapp", "sms", "voice", "email"],
+    "rcs_for_roles": ["facility_manager"]
+  },
+  "evidence": { "min_confidence": 0.8 },
+  "messaging": {
+    "brand_name": "Meridian Tower",
+    "default_language": "en"
+  }
+}

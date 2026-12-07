@@ -1,0 +1,219 @@
+"""The building fire alert pack runs end to end on the shared core (K20).
+
+Detector event -> broadcast/roll-call -> accounted for -> report -> closed,
+with no cold-chain behaviour changed. These tests drive the fire step handlers
+directly with in-memory ports, the same way the cold-chain handler tests do.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from oerf.platform.agent.context import StepDependencies
+from oerf.platform.agent.envelope import StepEnvelope
+from oerf.platform.agent.handlers import HANDLERS
+from oerf.platform.agent.idempotency import MemoryStepResultStore
+from oerf.platform.incidents.repository import IncidentRepository
+from oerf.platform.tenancy.resources import MemoryResourceCatalog
+
+TENANT = "t3"
+BUILDING = "BLD-1"
+NOW = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
+
+
+class _Contacts:
+    def __init__(self, rows: list[dict]) -> None:
+        self._rows = rows
+
+    def list_contacts(self, tenant_id: str) -> list[dict]:
+        return [dict(row) for row in self._rows if row.get("tenant_id") == tenant_id]
+
+
+class _Reporter:
+    def publish(self, *, tenant_id: str, incident_id: str) -> dict:
+        return {
+            "report_key": f"reports/{tenant_id}/{incident_id}/v1.html",
+            "s3_uri": f"s3://reports/{tenant_id}/{incident_id}/v1.html",
+            "report_version": 1,
+            "sha256": "0" * 64,
+            "generated_at": "2026-12-06T10:05:00Z",
+            "sections": ["incident", "roll_call"],
+        }
+
+
+def _resources() -> MemoryResourceCatalog:
+    return MemoryResourceCatalog(
+        [
+            {
+                "tenant_id": TENANT,
+                "resource_id": "AP-1",
+                "type": "assembly_point",
+                "lat": 17.47,
+                "lon": 78.42,
+            },
+            {
+                "tenant_id": TENANT,
+                "resource_id": "FS-1",
+                "type": "fire_station",
+                "lat": 17.45,
+                "lon": 78.40,
+            },
+        ]
+    )
+
+
+def _dependencies() -> StepDependencies:
+    incidents = IncidentRepository(clock=lambda: NOW)
+    incidents.create(
+        tenant_id=TENANT,
+        shipment_id=BUILDING,
+        reason="SMOKE_DETECTED",
+        config_version=1,
+        config_snapshot={"domain": "building_fire_alert", "version": 1},
+        domain="building_fire_alert",
+    )
+    return StepDependencies(
+        incidents=incidents,
+        results=MemoryStepResultStore(clock=lambda: NOW),
+        resources=_resources(),
+        reports=_Reporter(),
+        contacts=_Contacts(
+            [
+                {"tenant_id": TENANT, "contact_id": "C-1", "role": "resident"},
+                {"tenant_id": TENANT, "contact_id": "C-2", "role": "resident"},
+            ]
+        ),
+        clock=lambda: NOW,
+    )
+
+
+def _envelope(step: str, **workflow) -> StepEnvelope:
+    return StepEnvelope(
+        step=step,
+        tenant_id=TENANT,
+        incident_id="INC-000001",
+        shipment_id=BUILDING,
+        workflow=workflow,
+    )
+
+
+def test_fire_pack_registers_all_its_steps() -> None:
+    assert {
+        "FireOpen",
+        "FireContext",
+        "FireBroadcast",
+        "FireAssess",
+        "FireCoordinate",
+        "FireAct",
+        "FireVerify",
+        "FireRecordAccounted",
+        "FireBeginDisposition",
+        "FireGenerateReport",
+        "FireClose",
+        "FireNoResponse",
+        "FireRecordFailure",
+        "FireEscalate",
+        "FireCancel",
+    } <= HANDLERS.keys()
+
+
+def test_fire_incident_runs_detector_to_closed() -> None:
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1, "latitude": 17.46, "longitude": 78.41},
+        "shipment": {"building_id": BUILDING},
+    }
+
+    # OPEN -> ALERTING
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    assert result.incident_state == "OPEN"
+
+    result = HANDLERS["FireContext"](
+        result.model_copy(update={"step": "FireContext"}), dependencies
+    )
+    assert result.incident_state == "ALERTING"
+    assert result.workflow["context"]["resources"][0]["type"] == "assembly_point"
+
+    # ALERTING -> ROLL_CALL
+    result = HANDLERS["FireBroadcast"](
+        result.model_copy(update={"step": "FireBroadcast"}), dependencies
+    )
+    assert result.incident_state == "ROLL_CALL"
+    assert len(result.workflow["roll_call"]["recipients"]) == 2
+
+    result = HANDLERS["FireAssess"](
+        result.model_copy(update={"step": "FireAssess"}), dependencies
+    )
+    assert result.incident_state == "ASSESSING"
+    assert result.workflow["assessment"]["recommended_assembly_point"] == "AP-1"
+    assert result.workflow["assessment"]["recommended_fire_station"] == "FS-1"
+
+    result = HANDLERS["FireCoordinate"](
+        result.model_copy(update={"step": "FireCoordinate"}), dependencies
+    )
+    assert result.incident_state == "DISPATCHING"
+
+    result = HANDLERS["FireAct"](result.model_copy(update={"step": "FireAct"}), dependencies)
+    assert result.incident_state == "RESPONDING"
+
+    # Everyone has replied, so verification reports accounted_for.
+    roll_call = dict(result.workflow["roll_call"])
+    roll_call["responses"] = {"C-1": {"intent": "im_safe"}, "C-2": {"intent": "im_safe"}}
+    result = result.model_copy(update={"workflow": {**result.workflow, "roll_call": roll_call}})
+    result = HANDLERS["FireVerify"](result.model_copy(update={"step": "FireVerify"}), dependencies)
+    assert result.workflow["verification"]["accounted_for"] is True
+
+    result = HANDLERS["FireRecordAccounted"](
+        result.model_copy(update={"step": "FireRecordAccounted"}), dependencies
+    )
+    assert result.incident_state == "ACCOUNTED"
+
+    result = HANDLERS["FireBeginDisposition"](
+        result.model_copy(update={"step": "FireBeginDisposition"}), dependencies
+    )
+    assert result.incident_state == "AWAITING_DISPOSITION"
+
+    result = HANDLERS["FireGenerateReport"](
+        result.model_copy(update={"step": "FireGenerateReport"}), dependencies
+    )
+    assert "report" in result.workflow
+
+    result = HANDLERS["FireClose"](result.model_copy(update={"step": "FireClose"}), dependencies)
+    assert result.incident_state == "CLOSED"
+    assert dependencies.incidents.get(TENANT, "INC-000001").state == "CLOSED"
+
+
+def test_fire_incident_escalates_when_not_everyone_replies() -> None:
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1, "latitude": 17.46, "longitude": 78.41},
+        "shipment": {"building_id": BUILDING},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    result = HANDLERS["FireContext"](
+        result.model_copy(update={"step": "FireContext"}), dependencies
+    )
+    result = HANDLERS["FireBroadcast"](
+        result.model_copy(update={"step": "FireBroadcast"}), dependencies
+    )
+    result = HANDLERS["FireAssess"](
+        result.model_copy(update={"step": "FireAssess"}), dependencies
+    )
+    result = HANDLERS["FireCoordinate"](
+        result.model_copy(update={"step": "FireCoordinate"}), dependencies
+    )
+    result = HANDLERS["FireAct"](result.model_copy(update={"step": "FireAct"}), dependencies)
+
+    roll_call = dict(result.workflow["roll_call"])
+    roll_call["responses"] = {"C-1": {"intent": "im_safe"}}  # C-2 silent
+    result = result.model_copy(update={"workflow": {**result.workflow, "roll_call": roll_call}})
+    result = HANDLERS["FireVerify"](result.model_copy(update={"step": "FireVerify"}), dependencies)
+    assert result.workflow["verification"]["accounted_for"] is False
+
+    escalated = HANDLERS["FireEscalate"](
+        result.model_copy(update={"step": "FireEscalate"}), dependencies
+    )
+    assert escalated.incident_state == "ESCALATED"
+    assert escalated.workflow["escalation"]["notify"] == "fire_brigade"

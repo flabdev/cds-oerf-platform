@@ -2149,3 +2149,10 @@ def cancel(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnvelo
     if replay is not None:
         return replay
     return _apply_hop(envelope, dependencies, "CANCELLED")
+
+
+# The building fire alert pack registers its own step handlers here (K20).
+# Importing the module is the registration: each handler decorates itself with
+# ``@handles("Fire...")`` into the same map. It is imported last so the shared
+# names above exist first and there is no import cycle.
+from oerf.platform.fire import handlers as _fire_handlers  # noqa: E402,F401

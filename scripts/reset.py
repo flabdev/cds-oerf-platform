@@ -34,7 +34,7 @@ from scripts._stage import add_stage_argument, remember_stage, require_stack, re
 from sim.seed.load import load_seed
 
 REGION = "us-east-1"
-DEMO_TENANTS = ("t1", "t2", "sbx")
+DEMO_TENANTS = ("t1", "t2", "sbx", "t3")
 STACK = "OerfDataStack"
 PROFILE_ID = "PP-2-8-45"
 _DRAFT_SKIP = frozenset(
