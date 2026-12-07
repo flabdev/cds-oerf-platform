@@ -96,6 +96,10 @@ _FAULT_CODE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z])[\s.\-]{0,2}(\d)\s?(\d)(?![
 fault_code_pattern: ContextVar[re.Pattern[str] | None] = ContextVar(
     "fault_code_pattern", default=None
 )
+#: A published QUESTION row can replace the packaged ``asked`` prompt for one invocation.
+question_prompt_override: ContextVar[str | None] = ContextVar(
+    "question_prompt_override", default=None
+)
 
 
 class JevReplyClassifier:
@@ -111,6 +115,7 @@ class JevReplyClassifier:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         send: Sender | None = None,
         trace: Callable[[dict[str, object]], object] = record_invocation,
+        asked: str | None = None,
     ) -> None:
         self._api_key = api_key
         self._knows_fault_code = knows_fault_code
@@ -119,6 +124,7 @@ class JevReplyClassifier:
         self._timeout = timeout
         self._send = send
         self._trace = trace
+        self._asked = asked.strip() if isinstance(asked, str) and asked.strip() else None
 
     def __call__(
         self, tenant_id: str, incident_id: str, reply_text: str, policy_id: str | None
@@ -138,10 +144,16 @@ class JevReplyClassifier:
         }
 
     def _decide(self, reply_text: str) -> JevChoice:
+        override = question_prompt_override.get()
+        asked = (
+            self._asked
+            or (override.strip() if isinstance(override, str) and override.strip() else None)
+            or ASKED
+        )
         try:
             answer = decide_choice(
                 api_key=self._api_key(),
-                state={"asked": ASKED, "reply": reply_text},
+                state={"asked": asked, "reply": reply_text},
                 name=QUESTION,
                 instructions=INSTRUCTIONS,
                 criteria=CRITERIA,

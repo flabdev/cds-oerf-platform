@@ -247,7 +247,39 @@ PLATFORM_SCHEMA: dict[str, Any] = {
                 "branding": {"type": "string", "minLength": 1},
             },
         },
-        "decision_model": {"type": "object"},
+        "decision_model": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["min_confidence", "data_egress_consent"],
+            "properties": {
+                "min_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                "data_egress_consent": {"type": "boolean"},
+                "questions": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "critical_field": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "providers": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "jev": {"type": "boolean"},
+                                        "agentcore": {"type": "boolean"},
+                                    },
+                                },
+                                "proposer_order": {
+                                    "type": "array",
+                                    "items": {"enum": ["jev", "agentcore"]},
+                                },
+                            },
+                        }
+                    },
+                },
+            },
+        },
     },
 }
 

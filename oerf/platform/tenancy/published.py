@@ -96,7 +96,9 @@ class PublishedRows(Protocol):
     def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
         """Return the published message catalog."""
 
-    def questions(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
+    def questions(
+        self, tenant_id: str, policy_id: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
         """Return the published QUESTION document for one policy."""
 
     def platform_settings(self) -> Mapping[str, Any] | None:
@@ -114,6 +116,7 @@ class MemoryRows:
         cadence: dict[tuple[str, str], Mapping[str, Any]] | None = None,
         comms: dict[tuple[str, str], Mapping[str, Any]] | None = None,
         questions: dict[tuple[str, str], Mapping[str, Any]] | None = None,
+        question_versions: dict[tuple[str, str, int], Mapping[str, Any]] | None = None,
         settings: Mapping[str, Any] | None = None,
     ) -> None:
         self._profiles = profiles or {}
@@ -121,6 +124,7 @@ class MemoryRows:
         self._cadence = cadence or {}
         self._comms = comms or {}
         self._questions = questions or {}
+        self._question_versions = question_versions or {}
         self._settings = settings
 
     def profile(self, tenant_id: str) -> Mapping[str, Any] | None:
@@ -135,7 +139,19 @@ class MemoryRows:
     def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
         return self._comms.get((tenant_id, profile))
 
-    def questions(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
+    def questions(
+        self, tenant_id: str, policy_id: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        if version is not None:
+            if version <= 0:
+                return None
+            pinned = self._question_versions.get((tenant_id, policy_id, version))
+            if pinned is not None:
+                return pinned
+            row = self._questions.get((tenant_id, policy_id))
+            if isinstance(row, Mapping) and row.get("version") == version:
+                return row
+            return None
         return self._questions.get((tenant_id, policy_id))
 
     def platform_settings(self) -> Mapping[str, Any] | None:
@@ -162,7 +178,13 @@ class DynamoRows:
     def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
         return _versioned(self, tenant_id, f"COMMS#{profile}")
 
-    def questions(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
+    def questions(
+        self, tenant_id: str, policy_id: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        if version is not None:
+            if version <= 0:
+                return None
+            return _versioned_at(self, tenant_id, f"QUESTION#{policy_id}", version)
         return _versioned(self, tenant_id, f"QUESTION#{policy_id}")
 
     def platform_settings(self) -> Mapping[str, Any] | None:
@@ -468,6 +490,13 @@ def _versioned(store: DynamoRows, tenant_id: str, prefix: str) -> Mapping[str, A
     if active is None or "version" not in active:
         return None
     version = int(active["version"]["N"])
+    return _versioned_at(store, tenant_id, prefix, version)
+
+
+def _versioned_at(
+    store: DynamoRows, tenant_id: str, prefix: str, version: int
+) -> Mapping[str, Any] | None:
+    pk = f"TENANT#{tenant_id}"
     item = store._load(store._tenant, pk, f"{prefix}#v{version}")
     document = _document(item)
     if document is None:

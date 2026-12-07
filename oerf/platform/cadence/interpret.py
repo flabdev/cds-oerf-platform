@@ -101,9 +101,10 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     )
     jev_on, agentcore_on, order, free_text = _proposers(model, policy_id)
     enabled = jev_on or agentcore_on
-    keywords = _keywords(tenant_id if isinstance(tenant_id, str) else None, policy_id)
+    question = _question(tenant_id if isinstance(tenant_id, str) else None, policy_id, workflow)
+    keywords = question.keywords
     # Buttons and known words never call the model, so they never read the catalog.
-    # Without a published decision_model, only driver diagnose classifies free text.
+    # Free-text classification is scoped to supported policies (critical_field).
     needs_policy = (
         enabled
         and free_text
@@ -134,10 +135,13 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     floor = _floor_from_policy(policy)
     if model is not None:
         floor = model.min_confidence
-    from oerf.platform.cadence.jev_classifier import fault_code_pattern
+    from oerf.platform.cadence.jev_classifier import (
+        fault_code_pattern,
+        question_prompt_override,
+    )
 
-    pattern = _fault_pattern(tenant_id if isinstance(tenant_id, str) else None, policy_id)
-    token = fault_code_pattern.set(pattern)
+    pattern_token = fault_code_pattern.set(_compile_pattern(question.fault_code_pattern))
+    prompt_token = question_prompt_override.set(question.prompt or None)
     try:
         return interpret_workflow(
             workflow,
@@ -149,7 +153,8 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
             free_text=free_text,
         )
     finally:
-        fault_code_pattern.reset(token)
+        fault_code_pattern.reset(pattern_token)
+        question_prompt_override.reset(prompt_token)
 
 
 def _published_model(tenant_id: str, domain: str):
@@ -161,10 +166,15 @@ def _published_model(tenant_id: str, domain: str):
 def _proposers(model: Any, policy_id: str | None) -> tuple[bool, bool, list[str], bool]:
     """Deployment flags, narrowed by a published decision model when one exists."""
 
+    from oerf.platform.tenancy.decision_model import FREE_TEXT_POLICIES
+
     jev_on = _jev_enabled()
     agentcore_on = _agentcore_enabled()
+    supported = policy_id in FREE_TEXT_POLICIES
     if model is None:
-        return jev_on, agentcore_on, ["jev", "agentcore"], policy_id == "critical_field"
+        return jev_on, agentcore_on, ["jev", "agentcore"], supported
+    if not supported:
+        return False, False, [], False
     return (
         jev_on and model.allow("jev", policy_id),
         agentcore_on and model.allow("agentcore", policy_id),
@@ -173,28 +183,46 @@ def _proposers(model: Any, policy_id: str | None) -> tuple[bool, bool, list[str]
     )
 
 
-def _keywords(tenant_id: str | None, policy_id: str | None) -> dict[str, Reply]:
+def _pinned_question_version(workflow: Mapping[str, Any], policy_id: str | None) -> int | None:
+    """The incident's pinned QUESTION version for ``policy_id``, or ``None`` when unpinned."""
+
+    if not policy_id:
+        return None
+    pins = workflow.get("published_versions")
+    if not isinstance(pins, Mapping):
+        return None
+    questions = pins.get("questions")
+    if not isinstance(questions, Mapping):
+        return None
+    version = questions.get(policy_id)
+    if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+        return None
+    return version
+
+
+def _question(
+    tenant_id: str | None,
+    policy_id: str | None,
+    workflow: Mapping[str, Any],
+):
     from oerf.platform.tenancy.published import published_store_from_env
-    from oerf.platform.tenancy.questions import keyword_map
+    from oerf.platform.tenancy.questions import resolve_question
 
     try:
         store = published_store_from_env()
     except Exception:
         store = None
-    return keyword_map(tenant_id, policy_id, store)
+    return resolve_question(
+        tenant_id,
+        policy_id,
+        store,
+        version=_pinned_question_version(workflow, policy_id),
+    )
 
 
-def _fault_pattern(tenant_id: str | None, policy_id: str | None):
+def _compile_pattern(pattern: str | None):
     import re
 
-    from oerf.platform.tenancy.published import published_store_from_env
-    from oerf.platform.tenancy.questions import fault_code_pattern as published_pattern
-
-    try:
-        store = published_store_from_env()
-    except Exception:
-        store = None
-    pattern = published_pattern(tenant_id, policy_id, store)
     if pattern is None:
         return None
     try:
@@ -363,8 +391,10 @@ def _classify_reply(
     the reply clarifies.
     """
 
-    # Without a published model, only driver diagnose classifies free text.
-    allowed = policy_id == "critical_field" if free_text is None else free_text
+    # Free-text classification is scoped to supported policies (critical_field).
+    from oerf.platform.tenancy.decision_model import FREE_TEXT_POLICIES
+
+    allowed = policy_id in FREE_TEXT_POLICIES and (free_text is None or free_text)
     if not allowed:
         return _clarification()
     tenant_id, incident_id = workflow.get("tenant_id"), workflow.get("incident_id")
@@ -622,12 +652,18 @@ def _runtime_classifier(
         raise RuntimeError("classifier runtime is not configured")
     import boto3
 
+    from oerf.platform.cadence.jev_classifier import question_prompt_override
+
+    inputs: dict[str, Any] = {"reply_text": reply_text}
+    prompt = question_prompt_override.get()
+    if isinstance(prompt, str) and prompt.strip():
+        inputs["question_prompt"] = prompt.strip()
     payload = {
         "tenant_id": tenant_id,
         "incident_id": incident_id,
         "domain": domain if domain is not None else _classifier_domain.get(),
         "task": "interpret",
-        "inputs": {"reply_text": reply_text},
+        "inputs": inputs,
         "trace_id": incident_id,
     }
     prefix = os.environ.get("AGENT_SESSION_PREFIX", "oerf-interpret").strip() or "oerf-interpret"

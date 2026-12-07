@@ -12,6 +12,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+#: Policies whose free-text proposals have a closed vocabulary and validator.
+FREE_TEXT_POLICIES = frozenset({"critical_field"})
+
 
 class ProviderFlags(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -55,10 +58,24 @@ class DecisionModel(BaseModel):
             raise ValueError("min_confidence must be a number from 0 to 1")
         return float(value)
 
+    @field_validator("questions")
+    @classmethod
+    def supported_questions(
+        cls, value: dict[str, QuestionDecision]
+    ) -> dict[str, QuestionDecision]:
+        unsupported = [policy for policy in value if policy not in FREE_TEXT_POLICIES]
+        if unsupported:
+            raise ValueError(
+                f"free-text classification is not supported for policy {unsupported[0]!r}"
+            )
+        return value
+
     def allow(self, provider: str, policy_id: str | None) -> bool:
         """Whether this question may call ``provider``. Jev also needs egress consent."""
 
-        question = self.questions.get(policy_id or "")
+        if policy_id not in FREE_TEXT_POLICIES:
+            return False
+        question = self.questions.get(policy_id)
         if question is None:
             return False
         enabled = bool(getattr(question.providers, provider, False))

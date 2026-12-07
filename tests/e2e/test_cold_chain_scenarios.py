@@ -581,6 +581,9 @@ def _parent_walk(
                         "role": "driver",
                         "ask": "diagnose",
                         "policy_id": diagnosis["policy_id"],
+                        "published_versions": data.get("workflow", {}).get(
+                            "published_versions", {}
+                        ),
                         "facts": data["context"],
                     },
                 )
@@ -597,6 +600,9 @@ def _parent_walk(
                         "role": request["role"],
                         "ask": request["ask"],
                         "policy_id": request["policy_id"],
+                        "published_versions": data.get("workflow", {}).get(
+                            "published_versions", {}
+                        ),
                         "facts": data["context"],
                     },
                 )

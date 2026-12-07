@@ -212,21 +212,24 @@
         "data_egress_consent": { "type": "boolean" },
         "questions": {
           "type": "object",
-          "additionalProperties": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "providers": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "jev": { "type": "boolean" },
-                  "agentcore": { "type": "boolean" }
+          "additionalProperties": false,
+          "properties": {
+            "critical_field": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "providers": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "jev": { "type": "boolean" },
+                    "agentcore": { "type": "boolean" }
+                  }
+                },
+                "proposer_order": {
+                  "type": "array",
+                  "items": { "enum": ["jev", "agentcore"] }
                 }
-              },
-              "proposer_order": {
-                "type": "array",
-                "items": { "enum": ["jev", "agentcore"] }
               }
             }
           }
