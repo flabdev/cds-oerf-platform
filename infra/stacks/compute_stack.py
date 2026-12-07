@@ -804,6 +804,9 @@ class OerfComputeStack(Stack):
         data_stack.incident_table.grant_read_write_data(self.ingest_fn)
         # Ingest is the only caller of StartExecution. Cancel rebuilds this name.
         data_stack.cold_chain_state_machine.grant_start_execution(self.ingest_fn)
+        for domain, machine in data_stack.state_machines.items():
+            if domain != COLD_CHAIN_DOMAIN:
+                machine.grant_start_execution(self.ingest_fn)
 
         self.ingest_dlq = sqs.Queue(
             self,

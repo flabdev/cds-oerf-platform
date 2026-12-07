@@ -132,7 +132,7 @@ def _remember_roll_call_correlations(
                 provider_msg_id=provider_msg_id,
             )
     except Exception:  # noqa: BLE001 - correlation is best-effort, never fails the send
-        logger.warning("roll-call correlation write failed", outcome="error")
+        log(logger, logging.WARNING, "roll-call correlation write failed", outcome="error")
 
 
 def record_outbound_message(

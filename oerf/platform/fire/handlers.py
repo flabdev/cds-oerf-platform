@@ -72,8 +72,13 @@ def _ranked_resources(
     rows = dependencies.resources.list_resources(envelope.tenant_id)
     workflow = envelope.workflow
     trigger = mapping(workflow, "trigger") or mapping(envelope.context, "trigger") or {}
+    location = mapping(trigger, "location") or {}
     lat = _finite(field(trigger, "latitude"))
     lon = _finite(field(trigger, "longitude"))
+    if lat is None:
+        lat = _finite(field(location, "latitude"))
+    if lon is None:
+        lon = _finite(field(location, "longitude"))
     assessment = _section(config, "assessment", {}) or {}
     radius = _finite(_section(assessment, "search_radius_km", None))
     limit = _section(assessment, "max_candidates", None)
@@ -301,7 +306,13 @@ def _roll_call_recipients(
         role = str(row.get("party_role") or row.get("role") or "resident")
         if roles is not None and role not in roles:
             continue
-        recipients.append({"recipient_id": str(contact_id), "role": role})
+        recipients.append(
+            {
+                "recipient_id": str(contact_id),
+                "role": role,
+                "contact_id": str(contact_id),
+            }
+        )
     return recipients
 
 
