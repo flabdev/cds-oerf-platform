@@ -110,9 +110,7 @@ def _remember_roll_call_correlations(
         return
     tenant_id = _required_text(event.get("tenant_id"))
     incident_id = _required_text(event.get("incident_id"))
-    broadcast_id = _required_text(event.get("broadcast_id")) or _required_text(
-        event.get("dedupe_key")
-    )
+    broadcast_id = _required_text(event.get("broadcast_id"))
     if not tenant_id or not incident_id or not broadcast_id:
         return
     try:

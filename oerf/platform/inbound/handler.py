@@ -1161,6 +1161,10 @@ def _unowned_kind(
         return None
     if context_id and dependencies.engagements.correlate(context_id) is not None:
         return None
+    if context_id and dependencies.roll_calls is not None:
+        roll_call = dependencies.roll_calls.lookup(context_id)
+        if roll_call is not None:
+            return None
     waiting = dependencies.engagements.for_address(message.channel, message.sender)
     if len(waiting) == 1:
         return None
@@ -1220,8 +1224,12 @@ def _record_roll_call_reply(
     if correlation is None:
         return None
     resolution = dependencies.registry.resolve_sender(message.sender)
-    owned = {match.tenant_id for match in resolution.matches}
-    if correlation["tenant_id"] not in owned:
+    owns_recipient = any(
+        match.tenant_id == correlation["tenant_id"]
+        and match.contact_id == correlation["recipient_id"]
+        for match in resolution.matches
+    )
+    if not owns_recipient:
         return "ignored"
     intent = safety_intent(getattr(message, "text", None))
     recorded = dependencies.roll_calls.record_response(

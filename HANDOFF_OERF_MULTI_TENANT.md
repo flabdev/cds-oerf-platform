@@ -351,18 +351,28 @@ messages, `action_handler` routes) stays open.
 - Core extended **additively** (cold chain unchanged): per-domain transition graph (`transitions_for`), fire step
   positions/stages merged into the shared maps, `Fire*` step names in the envelope, `fire_*` runtime phases,
   ingest selects the machine by domain (`STATE_MACHINE_ARNS`) and resolves `as_fire`, reason codes are pack-supplied.
-- `oerf/platform/tenancy/contacts.py` (list `CONTACT#` rows) + `oerf/platform/channels/roll_call_store.py`
-  (durable `RollCall` on the incident table) for the broadcast/roll-call.
+- `oerf/platform/tenancy/contacts.py` (list `CONTACT#` rows), `oerf/platform/channels/roll_call_store.py`
+  (durable `RollCall` on the incident table), and `oerf/platform/channels/roll_call_correlation.py`
+  (router writes a per-recipient correlation row keyed by provider message id; inbound matches a
+  quoted reply to it) for the broadcast/roll-call.
 - Tenant `t3` seed, `sim.fire` signals + `sim/fire.py` simulator, WhatsApp fire message catalog.
+- Infra: `data_stack` iterates `registered_domains()` and builds one state machine per pack;
+  `compute_stack` creates each pack's step functions and sets `STATE_MACHINE_ARNS` on `oerf-ingest`.
+  Cold-chain construct ids, names, outputs, and the engage machine are unchanged.
 
 **Fire flow:** `FireOpen → FireContext → FireBroadcast` (router `EngagementBroadcast`) `→ FireAssess` (nearest
 assembly point / fire station) `→ FireCoordinate → FireAct → FireVerify → FireRecordAccounted →
 FireBeginDisposition → FireGenerateReport → FireClose`, with `NoResponse`/`RecordFailure`/`Escalate`/`Cancel` exits.
+A quoted resident reply matches the router's correlation row and records `im_safe`/`need_help`/`unclear` against the
+durable roll call; no task token is created.
 
-**Open gaps / not yet done:** infra deploy of the second machine + function set (`data_stack`/`compute_stack`,
-change request `docs/change-requests/2026-12-06-k20-second-domain-deploy.md`); the `ConfigPublisher` still requires
-the legacy `schema.json`, which the fire pack does not ship, so `t3` config resolves from files; end-to-end scenario
-test + dev deploy + PR to `develop` remain. WhatsApp templates are not submitted to Meta (per ADR-044 §5).
+**Verified 2026-12-07:** rebased onto `develop` (K9/J7 #117 merged); `ruff` clean; `cdk synth` succeeds for
+**main and dev**; full `pytest -q -m "not aws"` green. Fire e2e (`tests/e2e/test_fire_scenarios.py`), fire handlers,
+pack loader, roll-call store/correlation, t3 seed, and `sim.fire` tests pass.
+
+**Open gaps / not yet done:** dev deploy and live verification (AWS `oerf-dev`); the `ConfigPublisher` still requires
+the legacy `schema.json`, which the fire pack does not ship, so `t3` config resolves from files; PR to `develop` not
+yet raised. WhatsApp templates are not submitted to Meta (per ADR-044 §5).
 
 ---
 
@@ -596,6 +606,7 @@ cdk synth --lookups false --quiet -c account=000000000000 -c region=us-east-1 -c
 | 2026-12-03 | Created. Verified K4 (#110) and K11 (#112) merged; K12 (#114) and K13 (#115) were then open. Captured K13 worktree state and implementation plan. |
 | 2026-12-04 | K14 "Geo-ranked resources" implemented in `/private/tmp/k14-work` (`feature/geo-ranked-resources`, base `origin/develop` `1fc12ed`): `oerf/platform/tenancy/resources.py`, `oerf/platform/rules/geo.py`, `oerf/platform/workflow/resources.py`, `Diagnose`/`runtime`/`StepDependencies` wiring, cold-chain `pack.json` `resources` block, 4 new test files, `docs/interfaces.md` entry + K14 change request. Full suite 1508 passed, 1 skipped; ruff clean. §4.1, §5.5, §11 updated. |
 | 2026-12-05 | K14 PR #119 opened against `develop` (Python + Web CI green, `clean`). Recorded the K14 scope boundary in §5.5: selection is generic, `Assess` stays cold-chain allowance maths by design; second-domain selection + verification are K20/K21. |
+| 2026-12-07 | K14 PR #119 merged. K20 "building fire alert" implemented in `/private/tmp/k20-work` (`feature/domain-building-fire-alert`): full `domains/building_fire_alert/` pack + `oerf/platform/fire/` runtime, per-domain transition graph, ingest domain routing (`STATE_MACHINE_ARNS`), contacts catalog, durable roll-call store + reply correlation, t3 seed, `sim.fire`, infra one machine per pack. Rebased onto `develop` (K9/J7 #117). ruff clean; `cdk synth` main+dev succeed; full suite green. §4.1/§5.8/§11 updated. Remaining: dev deploy + PR. |
 
 **When you finish or start a ticket:** update §4.1 (status), §5 (add what shipped), and §7 (advance K13 → next ticket),
 then commit this file on the ticket branch (`docs: update multi-tenant handoff`) so a fresh chat inherits the truth.

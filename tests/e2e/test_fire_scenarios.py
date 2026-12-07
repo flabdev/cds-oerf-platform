@@ -17,11 +17,13 @@ from typing import Any
 from oerf.platform.agent.context import StepDependencies
 from oerf.platform.agent.handlers import HANDLERS
 from oerf.platform.agent.idempotency import MemoryStepResultStore
+from oerf.platform.channels.roll_call_store import DynamoRollCallStore
 from oerf.platform.incidents.debounce import MemoryDebounce
 from oerf.platform.incidents.repository import IncidentRepository
 from oerf.platform.ingest.handler import IngestDependencies, handler as ingest
 from oerf.platform.tenancy.contacts import MemoryContactCatalog
 from oerf.platform.tenancy.resources import MemoryResourceCatalog
+from tests.unit.support.fake_dynamo import FakeDynamoClient
 
 ROOT = Path(__file__).resolve().parents[2]
 START = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
@@ -160,11 +162,15 @@ def _fire_dependencies() -> StepDependencies:
         [dict(row) for row in _seed_rows("resources.json")]
     )
     contacts = MemoryContactCatalog([dict(row) for row in _seed_rows("contacts.json")])
+    # One client backs both the incident-table roll call and the routing-table
+    # correlation, so a quoted reply reaches the same aggregate the step wrote.
+    client = FakeDynamoClient()
     return StepDependencies(
         incidents=incidents,
         results=MemoryStepResultStore(clock=clock),
         resources=resources,
         contacts=contacts,
+        roll_calls=DynamoRollCallStore(client, "incident"),
         reports=_Reports(),
         clock=clock,
     )
@@ -205,12 +211,13 @@ def test_fire_workflow_walks_detector_to_closed() -> None:
     result = run("FireAct", result.workflow)
     assert result.incident_state == "RESPONDING"
 
-    # Every resident replied.
-    wf = dict(result.workflow)
-    roll_call = dict(wf["roll_call"])
-    roll_call["responses"] = {row["recipient_id"]: {"intent": "im_safe"} for row in recipients}
-    wf["roll_call"] = roll_call
-    result = run("FireVerify", wf)
+    # Every resident replied through the durable roll call.
+    store = deps.roll_calls
+    for row in recipients:
+        store.record_response(
+            TENANT, "INC-000001", "roll-call", row["recipient_id"], {"intent": "im_safe"}
+        )
+    result = run("FireVerify", result.workflow)
     assert result.workflow["verification"]["accounted_for"] is True
 
     result = run("FireRecordAccounted", result.workflow)

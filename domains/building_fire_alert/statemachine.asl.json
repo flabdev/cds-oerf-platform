@@ -121,6 +121,7 @@
           "incident_id.$": "$.incident_id",
           "message": "resident_alert",
           "channel": "whatsapp",
+          "broadcast_id": "roll-call",
           "dedupe_key.$": "States.Format('{}:rollcall', $.incident_id)",
           "recipients.$": "$.workflow.roll_call.recipients",
           "facts": {
@@ -307,10 +308,19 @@
       "Type": "Choice",
       "Choices": [
         {
+          "Variable": "$.workflow.verification.needs_help",
+          "BooleanEquals": true,
+          "Next": "Escalate"
+        },
+        {
           "Variable": "$.workflow.verification.accounted_for",
-          "IsPresent": true,
           "BooleanEquals": true,
           "Next": "RecordAccounted"
+        },
+        {
+          "Variable": "$.workflow.verification.timed_out",
+          "BooleanEquals": true,
+          "Next": "NoResponse"
         }
       ],
       "Default": "WaitBeforeVerify"

@@ -17,7 +17,7 @@ The flow mirrors the seven stages:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from oerf.platform.agent.carriers import (
@@ -36,6 +36,7 @@ from oerf.platform.agent.context import (
 )
 from oerf.platform.agent.envelope import StepEnvelope
 from oerf.platform.agent.handlers import _replay, handles
+from oerf.platform.channels.broadcast import RollCall
 from oerf.platform.rules.geo import GeoPoint, rank_by_distance
 
 FIRE_DOMAIN = "building_fire_alert"
@@ -216,11 +217,31 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
     if not recipients:
         raise MissingStepInput("FireBroadcast needs at least one roll-call recipient")
     deadline = _deadline(workflow, config)
+    deadline_at = _deadline_at(dependencies, config)
+    roll_call = RollCall(
+        tenant_id=envelope.tenant_id,
+        incident_id=envelope.incident_id,
+        broadcast_id=BROADCAST_ID,
+        recipients=tuple(item["recipient_id"] for item in recipients),
+        deadline=deadline_at,
+        escalation_list=("security", "fire_brigade"),
+    )
+    if dependencies.roll_calls is not None:
+        try:
+            dependencies.roll_calls.create(roll_call)
+        except ValueError as exc:
+            # A retry reads the already-created aggregate; it never opens a
+            # second broadcast id for the incident.
+            if "already exists" not in str(exc):
+                raise
     workflow["roll_call"] = {
         "broadcast_id": BROADCAST_ID,
         "recipients": [dict(item) for item in recipients],
-        "deadline": deadline,
+        "deadline": deadline_at.isoformat(),
         "message": "resident_alert",
+        "responses": {},
+        "status": "WAITING",
+        "configured_wait": deadline,
     }
     outcome = decision(
         "fire.broadcast",
@@ -300,6 +321,15 @@ def _deadline(workflow: Mapping[str, Any], config: Any) -> str:
     callback = _section(config, "callback", {}) or {}
     wait = callback.get("wait") if isinstance(callback, Mapping) else None
     return wait if isinstance(wait, str) and wait.strip() else "PT5M"
+
+
+def _deadline_at(dependencies: StepDependencies, config: Any) -> datetime:
+    """The absolute timezone-aware roll-call deadline from the pack's wait."""
+
+    from oerf.platform.cadence.policy import parse_duration
+
+    seconds = parse_duration(_deadline({}, config)).total_seconds()
+    return dependencies.now().astimezone(UTC) + timedelta(seconds=seconds)
 
 
 @handles("FireAssess")
@@ -415,11 +445,36 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
         return replay
     workflow = dict(envelope.workflow)
     roll_call = mapping(workflow, "roll_call") or {}
+    if dependencies.roll_calls is not None:
+        durable = dependencies.roll_calls.get(
+            envelope.tenant_id,
+            envelope.incident_id,
+            str(roll_call.get("broadcast_id") or BROADCAST_ID),
+        )
+        if durable is not None:
+            roll_call["responses"] = dict(durable.responses)
+            roll_call["accounted_for"] = durable.accounted_for
+            workflow["roll_call"] = roll_call
     responses = roll_call.get("responses") if isinstance(roll_call, Mapping) else None
     recipients = roll_call.get("recipients") if isinstance(roll_call, Mapping) else None
     accounted = _accounted_for(responses, recipients)
+    deadline = roll_call.get("deadline")
+    timed_out = False
+    if isinstance(deadline, str):
+        try:
+            deadline_at = datetime.fromisoformat(deadline.replace("Z", "+00:00"))
+            timed_out = not accounted and dependencies.now() >= deadline_at
+        except ValueError:
+            timed_out = not accounted
+    help_count = sum(
+        isinstance(reply, Mapping) and reply.get("intent") == "need_help"
+        for reply in (responses.values() if isinstance(responses, Mapping) else [])
+    )
     workflow["verification"] = {
         "accounted_for": accounted,
+        "timed_out": timed_out,
+        "needs_help": help_count > 0,
+        "help_count": help_count,
         "checked_at": _now(dependencies),
     }
     return apply(
@@ -439,12 +494,14 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
 def _accounted_for(responses: Any, recipients: Any) -> bool:
     if not isinstance(recipients, list) or not recipients:
         return False
-    responded = responses if isinstance(responses, Mapping) else {}
-    return all(
-        str(item.get("recipient_id")) in responded
-        for item in recipients
-        if isinstance(item, Mapping)
-    )
+    response_map = responses if isinstance(responses, Mapping) else {}
+    for item in recipients:
+        if not isinstance(item, Mapping):
+            continue
+        reply = response_map.get(str(item.get("recipient_id")))
+        if not isinstance(reply, Mapping) or reply.get("intent") != "im_safe":
+            return False
+    return True
 
 
 @handles("FireRecordAccounted")
