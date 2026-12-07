@@ -33,6 +33,7 @@ This page is the operator runbook. Jev is off by default, so AgentCore alone sta
 6. **Fallback.** When Jev errors (no key, timeout, non-200, malformed body, a different model version) or its confidence is below the tenant floor, Interpret asks AgentCore, if `agentcore:enabled` is on, with one attempt. A confident Jev answer stops there, even a `decline` or `help` that clarifies. If AgentCore also fails, or is off, the reply clarifies. The engagement never fails because of Jev.
 7. The response carries `source`: `jev` or `llm` (AgentCore), whichever proposal decided it. Interpret sets it.
 8. Each Jev call writes a sanitized trace: model id, latency, token counts, and an outcome token (`OK`, `TIMEOUT`, `HTTP_429`, `MODEL_MISMATCH`, …). The reply text and the key are never logged.
+9. Each Jev call also writes one Embedded Metric Format line in the stage channel namespace (`OERF/Channels` on main, `OERF/Dev/Channels` on dev): `JevError` (one unless the call succeeded) and `JevLatencyMs`, dimensioned by the same outcome token and again with no dimension. The reply text, prompt, model output, and key are never in the line. When `jev:enabled` is on, `OerfObservabilityStack` adds a `JevError` alarm (no-dimension sum, greater than zero in five minutes) and a dashboard widget; with the flag off there is no line and no alarm.
 
 ## What deploys
 

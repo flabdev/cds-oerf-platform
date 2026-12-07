@@ -31,6 +31,23 @@ _PERIOD = Duration.minutes(5)
 _DELIVERY_FAILURE_OUTCOMES = ("error", "not_sent")
 
 
+def jev_enabled(scope: Construct) -> bool:
+    """True when context ``jev:enabled`` turns the Jev classifier on.
+
+    Matches ``compute_stack._context_enabled``: a missing value is off. With
+    Jev off no Embedded Metric Format line is emitted, so the Jev alarm would
+    only ever sit on missing data. The alarm is created only when the flag is
+    on, so it stays inert when Jev is off.
+    """
+
+    raw = scope.node.try_get_context("jev:enabled")
+    if raw is None:
+        return False
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() not in {"false", "0", "no"}
+
+
 def lambda_functions(*scopes: Construct) -> list[lambda_.Function]:
     """Every Lambda construct under ``scopes``, including nested ones."""
 
@@ -227,6 +244,23 @@ class OerfObservabilityStack(Stack):
         unresolvable_alarm = self._alarm("UnresolvableDomain", unresolvable)
         unresolvable_alarm.add_alarm_action(action)
         self.alarms.append(unresolvable_alarm)
+        # Interpret writes an EMF line for each Jev call: JevError (one unless
+        # the call succeeded) and JevLatencyMs, in the stage channel namespace.
+        # The line carries dimension outcome and a copy with no dimension. The
+        # alarm watches the no-dimension error sum, so any outcome counts. It
+        # is created only when jev:enabled is on, so it stays inert when Jev is
+        # off and no line is ever written.
+        jev_error = None
+        if jev_enabled(self):
+            jev_error = cloudwatch.Metric(
+                namespace=namespace,
+                metric_name="JevError",
+                statistic="Sum",
+                period=_PERIOD,
+            )
+            jev_alarm = self._alarm("JevError", jev_error)
+            jev_alarm.add_alarm_action(action)
+            self.alarms.append(jev_alarm)
         ingest = next((fn for fn in functions if fn.node.id == "IngestFunction"), None)
         ingest_p95 = None
         if ingest is not None:
@@ -256,6 +290,11 @@ class OerfObservabilityStack(Stack):
             cloudwatch.GraphWidget(title="Lambda errors", left=error_metrics),
             cloudwatch.GraphWidget(title="Channel delivery failures", left=[delivery_failures]),
             cloudwatch.GraphWidget(title="Unresolvable domain", left=[unresolvable]),
+            *(
+                [cloudwatch.GraphWidget(title="Jev errors", left=[jev_error])]
+                if jev_error is not None
+                else []
+            ),
             cloudwatch.GraphWidget(
                 title="Channel delivery failures by channel", left=[by_channel]
             ),

@@ -10,7 +10,9 @@ and task tokens. Values that look like an E.164 number, an email address, or
 a task token are masked inside the fields that remain.
 
 ``emit_count`` writes one Embedded Metric Format line. It is not a log
-record: the redaction filter would drop the metric fields.
+record: the redaction filter would drop the metric fields. ``emit_jev_metric``
+writes the same kind of line for a Jev call: the error count and the latency,
+dimensioned by the sanitized outcome token.
 """
 
 from __future__ import annotations
@@ -152,6 +154,16 @@ def log(logger: logging.Logger, level: int, msg: str, **fields: object) -> None:
 _METRIC_NAMESPACES = frozenset({"OERF/Channels", "OERF/Dev/Channels"})
 _METRIC_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,63}$")
 _TENANT_DIMENSION = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# An outcome token from Jev: OK, TIMEOUT, HTTP_429, MALFORMED, NO_KEY. It is a
+# short status token, never reply text or model output.
+_OUTCOME_DIMENSION = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,31}$")
+
+
+def _metric_namespace() -> str:
+    """The stage channel namespace, or the main one when the env value is unknown."""
+
+    namespace = os.environ.get("METRIC_NAMESPACE", "OERF/Channels")
+    return namespace if namespace in _METRIC_NAMESPACES else "OERF/Channels"
 
 
 def emit_count(name: str, *, tenant_id: str) -> None:
@@ -164,9 +176,7 @@ def emit_count(name: str, *, tenant_id: str) -> None:
 
     if _METRIC_NAME.fullmatch(name) is None or _TENANT_DIMENSION.fullmatch(tenant_id) is None:
         return
-    namespace = os.environ.get("METRIC_NAMESPACE", "OERF/Channels")
-    if namespace not in _METRIC_NAMESPACES:
-        namespace = "OERF/Channels"
+    namespace = _metric_namespace()
     document = {
         "_aws": {
             "Timestamp": int(datetime.now(UTC).timestamp() * 1000),
@@ -180,6 +190,43 @@ def emit_count(name: str, *, tenant_id: str) -> None:
         },
         "tenant": tenant_id,
         name: 1,
+    }
+    sys.stdout.write(json.dumps(document, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def emit_jev_metric(*, outcome: str, latency_ms: int | None = None) -> None:
+    """One EMF line for a Jev call: the error count and the latency.
+
+    ``outcome`` is a short status token (``OK``, ``TIMEOUT``, ``HTTP_429``,
+    ``MALFORMED``, ``NO_KEY``). The line carries dimension ``outcome`` and a
+    copy with no dimension, so an alarm that does not name an outcome still
+    sees it. ``JevError`` is one unless the call succeeded; ``JevLatencyMs``
+    is written only when a latency was measured. The reply text, the prompt,
+    the model output, the key, and the phone number are never written.
+    """
+
+    if _OUTCOME_DIMENSION.fullmatch(outcome) is None:
+        return
+    if isinstance(latency_ms, bool) or (latency_ms is not None and latency_ms < 0):
+        latency_ms = None
+    metrics = [{"Name": "JevError", "Unit": "Count"}]
+    body: dict[str, object] = {"outcome": outcome, "JevError": 0 if outcome == "OK" else 1}
+    if latency_ms is not None:
+        metrics.append({"Name": "JevLatencyMs", "Unit": "Milliseconds"})
+        body["JevLatencyMs"] = latency_ms
+    document = {
+        "_aws": {
+            "Timestamp": int(datetime.now(UTC).timestamp() * 1000),
+            "CloudWatchMetrics": [
+                {
+                    "Namespace": _metric_namespace(),
+                    "Dimensions": [["outcome"], []],
+                    "Metrics": metrics,
+                }
+            ],
+        },
+        **body,
     }
     sys.stdout.write(json.dumps(document, separators=(",", ":")) + "\n")
     sys.stdout.flush()
