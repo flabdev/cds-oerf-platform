@@ -90,6 +90,10 @@
       "required": ["accounted_for_role", "dispositions"],
       "properties": {
         "accounted_for_role": { "type": "string", "minLength": 1 },
+        "roll_call_roles": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "dispositions": {
           "type": "array",
           "minItems": 1,

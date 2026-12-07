@@ -41,6 +41,7 @@
   },
   "closure": {
     "accounted_for_role": "security",
+    "roll_call_roles": ["resident"],
     "dispositions": ["safe", "false_alarm", "escalated_to_services"]
   },
   "cadence": {

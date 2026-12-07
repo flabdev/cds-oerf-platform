@@ -49,6 +49,7 @@ class FireClosure(BaseModel):
 
     accounted_for_role: str
     dispositions: list[str]
+    roll_call_roles: list[str] = Field(default_factory=lambda: ["resident"])
 
 
 class FireConfig(BaseModel):

@@ -212,7 +212,7 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
     workflow = dict(envelope.workflow)
     incident = incident_for(envelope, dependencies)
     config = _fire_config(envelope, dependencies)
-    recipients = _roll_call_recipients(envelope, dependencies)
+    recipients = _roll_call_recipients(envelope, dependencies, config)
     if not recipients:
         raise MissingStepInput("FireBroadcast needs at least one roll-call recipient")
     deadline = _deadline(workflow, config)
@@ -243,10 +243,16 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
 
 
 def _roll_call_recipients(
-    envelope: StepEnvelope, dependencies: StepDependencies
+    envelope: StepEnvelope, dependencies: StepDependencies, config: Any = None
 ) -> list[dict[str, str]]:
-    """The resident contacts to broadcast to, from the building's contact rows."""
+    """The contacts the roll call asks "are you safe?".
 
+    Defaults to the ``resident`` role; a pack may name other roles through
+    ``closure.roll_call_roles``. Notification roles (security, facility
+    manager, fire brigade) are not asked to answer the roll call.
+    """
+
+    roles = _roll_call_roles(config)
     contacts = getattr(dependencies, "contacts", None)
     rows: list[dict[str, Any]] = []
     if contacts is not None:
@@ -272,8 +278,22 @@ def _roll_call_recipients(
         if not contact_id:
             continue
         role = str(row.get("party_role") or row.get("role") or "resident")
+        if roles is not None and role not in roles:
+            continue
         recipients.append({"recipient_id": str(contact_id), "role": role})
     return recipients
+
+
+def _roll_call_roles(config: Any) -> set[str] | None:
+    """The roles the roll call asks to answer, or ``None`` for every contact."""
+
+    if config is None:
+        return {"resident"}
+    closure = _section(config, "closure", {}) or {}
+    roles = closure.get("roll_call_roles") if isinstance(closure, Mapping) else None
+    if isinstance(roles, list) and roles:
+        return {str(role) for role in roles}
+    return {"resident"}
 
 
 def _deadline(workflow: Mapping[str, Any], config: Any) -> str:

@@ -73,6 +73,8 @@ SYNTHETIC_E164 = {
 SYNTHETIC_E164_BY_CONTACT = {
     "C-T1-DRV-ANANDA": "+15550100011",
     "C-T1-DRV-VIVEK": "+15550100012",
+    # Second t3 resident so the roll call has two distinct numbers.
+    "C-T3-RES2": "+15550100025",
 }
 _KINDS = ("meta", "shipments", "facilities", "contacts", "phones", "faultcodes", "config")
 _SKIP = frozenset({"PK", "SK", "pk", "sk"})
@@ -129,7 +131,7 @@ def seed_runtime(
         ),
         "facilities": sum(
             _put(client, table_name, _record_item(row), apply=apply)
-            for row in seed["facilities"]
+            for row in _facility_rows(seed)
         ),
         "contacts": sum(
             _put(client, table_name, _contact_item(row), apply=apply) for row in contacts
@@ -474,6 +476,23 @@ def _record_item(row: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
+def _facility_rows(seed: dict[str, Any]) -> list[dict[str, Any]]:
+    """Legacy ``FACILITY#`` rows plus generic ``RESOURCE#`` rows for a tenant.
+
+    Cold-chain tenants store ``facilities.json``. A domain pack that ranks
+    assembly points and fire stations stores ``resources.json``. Both write to
+    the same table under the ``facilities`` count so the record kinds a seed
+    run reports do not change.
+    """
+
+    rows: list[dict[str, Any]] = []
+    for name in ("facilities", "resources"):
+        for row in seed.get(name) or []:
+            if isinstance(row, dict):
+                rows.append(row)
+    return rows
+
+
 def _attribute(value: Any) -> dict[str, Any]:
     """Encode one seed value the way the low-level readers decode it.
 
@@ -548,19 +567,53 @@ def _publish_config(
     *,
     apply: bool,
 ) -> int:
-    document = seed.get("domains/cold_chain_excursion")
-    if not isinstance(document, dict):
-        return 0
+    """Publish each ``domains/*.json`` override this tenant ships.
+
+    Cold-chain tenants publish ``cold_chain_excursion``. A second pack is
+    published the same way when its pack carries the legacy ``schema.json``
+    the publisher validates against; a pack without one is left to the file
+    repository, which ingest reads. The return value counts the domains that
+    changed.
+    """
+
     repository = DynamoConfigRepository(client, table_name)
-    stored = repository.read_tenant_config(tenant_id, "cold_chain_excursion")
-    if _config_matches(stored, document):
-        return 0
-    if apply:
-        draft = {name: value for name, value in document.items() if name not in _DRAFT_SKIP}
-        publisher = ConfigPublisher(repository)
-        publisher.save_draft(tenant_id, "cold_chain_excursion", draft)
-        publisher.publish(tenant_id, "cold_chain_excursion", published_by="seed_runtime")
-    return 1
+    changed = 0
+    for domain, document in _domain_documents(seed):
+        if not _publisher_has_schema(repository, domain):
+            continue
+        stored = repository.read_tenant_config(tenant_id, domain)
+        if _config_matches(stored, document):
+            continue
+        if apply:
+            draft = {
+                name: value for name, value in document.items() if name not in _DRAFT_SKIP
+            }
+            publisher = ConfigPublisher(repository)
+            publisher.save_draft(tenant_id, domain, draft)
+            publisher.publish(tenant_id, domain, published_by="seed_runtime")
+        changed += 1
+    return changed
+
+
+def _domain_documents(seed: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """``(domain, document)`` for each ``domains/<domain>.json`` seed file."""
+
+    found: list[tuple[str, dict[str, Any]]] = []
+    for name, document in sorted(seed.items()):
+        if not name.startswith("domains/") or not isinstance(document, dict):
+            continue
+        found.append((name.split("/", 1)[1], document))
+    return found
+
+
+def _publisher_has_schema(repository: DynamoConfigRepository, domain: str) -> bool:
+    """True when the legacy publisher can validate this pack."""
+
+    try:
+        repository.read_schema(domain)
+    except ConfigInvalid:
+        return False
+    return True
 
 
 def _config_matches(stored: Any, document: dict[str, Any]) -> bool:

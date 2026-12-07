@@ -3,10 +3,10 @@
 **Document owner:** Vivek (flabdev)
 **Purpose:** survive chat auto-compression and chat switches. Any fresh chat or agent must be able to pick up
 OERF multi-tenant work without re-deriving context.
-**Last verified:** 2026-12-04 against live GitHub PR state, CI checks and the tracker workbook.
+**Last verified:** 2026-12-06 against live GitHub PR state, CI checks and the tracker workbook.
 **Canonical copies of this file:**
 - `/Users/fl_lpt-544/PycharmProjects/cds-oerf-platform/HANDOFF_OERF_MULTI_TENANT.md` (IDE checkout)
-- `/private/tmp/k14-work/HANDOFF_OERF_MULTI_TENANT.md` (K14 worktree — where the code work happens)
+- `/private/tmp/k20-work/HANDOFF_OERF_MULTI_TENANT.md` (K20 worktree — where the code work happens)
 
 > ### RULE 0 — two mandatory references, every time
 > Before planning or implementing **anything**, always consult these two sources and reconcile them with the
@@ -117,7 +117,7 @@ Owners follow Vivek's list where his ticket names one. **The tracker and this ta
 | **K16** | Broadcast and roll-call engagement | 8 | K13 | Done | **DONE — PR #116 merged 2026-12-04** (see §5.4) |
 | **K17** | Generic report sections | 8 | K13 | Done | **DONE — PR #116 merged 2026-12-04** (see §5.4) |
 | **K18** | Generic desk | 8 | K8, K13 | Done | **DONE — PR #118 merged 2026-12-04** (see §5.6) |
-| K20 | Second domain: building fire alert | 9 | K11–K16 | Not started | Not started |
+| K20 | Second domain: building fire alert | 9 | K11–K16 | Not started | **IN PROGRESS — `feature/domain-building-fire-alert`** (see §5.8) |
 | K21 | Multi-tenant test matrix | 9 | K20 | Not started | Not started |
 | K23 | Adopter guides | 9 | K20, K22 | Not started | Not started |
 | K25 | Public release | 9 | K21, K23, K24 | Not started | Not started |
@@ -327,6 +327,42 @@ endpoint; `tests/unit/api/test_dashboard.py` covers the tenant-scoped metadata c
 **Remaining/watch:** K28 still owns the platform-runtime cold-chain literals (`agent/runtime.py`, cadence schema,
 engagement messages). K18 changes the desk wire shape, so `docs/interfaces.md` §7.1 (owned by Ananda) should be
 reconciled before merge.
+
+---
+
+### 5.8 K20 — Second domain: building fire alert (IN PROGRESS, `feature/domain-building-fire-alert`)
+
+**Tracker detail (verbatim):** *"Audit D-01 (L): pack `building_fire_alert` (schema, defaults, ASL, handlers,
+questions, messages, report), simulator events, tenant `t3`, WhatsApp templates submitted to Meta. Done when
+detector event → broadcast → roll-call → closed runs with no change to core code."* Depends K11–K16 (all done).
+
+**Circular dependency with K28 (found 2026-12-06).** "No change to core code" is not reachable today: ingest
+started a **single** `STATE_MACHINE_ARN`, `as_cold_chain` was the **only** config adapter, and `HANDLERS`/`PHASES`/
+`TRANSITIONS` were **one** global cold-chain map. Those literals are what **K28** owns, and K28's deps include K20.
+K20 therefore includes the minimal per-domain routing it needs; the rest of K28 (cadence schemas, engagement
+messages, `action_handler` routes) stays open.
+
+**What it adds:**
+- `domains/building_fire_alert/` — `pack.json` (distance-ranked `assembly_point`/`fire_station`), `workflow.json`
+  (slug `building-fire`, `Fire*` steps), `domain_schema.json`, `defaults.json`, `cadence.json`+`cadence_schema.json`,
+  `messages.json`, `statemachine.asl.json`, `engage_party.asl.json`, `steps/fire_*.py`.
+- `oerf/platform/fire/` — `states.py` (fire transition graph + step positions), `config.py` (`as_fire`),
+  `handlers.py` (15 `Fire*` handlers).
+- Core extended **additively** (cold chain unchanged): per-domain transition graph (`transitions_for`), fire step
+  positions/stages merged into the shared maps, `Fire*` step names in the envelope, `fire_*` runtime phases,
+  ingest selects the machine by domain (`STATE_MACHINE_ARNS`) and resolves `as_fire`, reason codes are pack-supplied.
+- `oerf/platform/tenancy/contacts.py` (list `CONTACT#` rows) + `oerf/platform/channels/roll_call_store.py`
+  (durable `RollCall` on the incident table) for the broadcast/roll-call.
+- Tenant `t3` seed, `sim.fire` signals + `sim/fire.py` simulator, WhatsApp fire message catalog.
+
+**Fire flow:** `FireOpen → FireContext → FireBroadcast` (router `EngagementBroadcast`) `→ FireAssess` (nearest
+assembly point / fire station) `→ FireCoordinate → FireAct → FireVerify → FireRecordAccounted →
+FireBeginDisposition → FireGenerateReport → FireClose`, with `NoResponse`/`RecordFailure`/`Escalate`/`Cancel` exits.
+
+**Open gaps / not yet done:** infra deploy of the second machine + function set (`data_stack`/`compute_stack`,
+change request `docs/change-requests/2026-12-06-k20-second-domain-deploy.md`); the `ConfigPublisher` still requires
+the legacy `schema.json`, which the fire pack does not ship, so `t3` config resolves from files; end-to-end scenario
+test + dev deploy + PR to `develop` remain. WhatsApp templates are not submitted to Meta (per ADR-044 §5).
 
 ---
 
