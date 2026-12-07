@@ -8,8 +8,8 @@ lists that row, and ``--apply`` writes the JSON string. A missing META row
 is not created.
 
 The value is the JSON string of that tenant's seed ``domains`` list
-(``["cold_chain_excursion"]`` for t1, t2, and sbx). ``scripts.reset`` and
-``make dev-reset`` do not write this attribute.
+(``["cold_chain_excursion"]`` for t1, t2, and sbx; ``["building_fire_alert"]``
+for t3). ``scripts.reset`` and ``make dev-reset`` do not write this attribute.
 
     python -m scripts.migrate_tenant_domains --stage dev --profile <profile>
     python -m scripts.migrate_tenant_domains --stage dev --profile <profile> --apply
@@ -27,9 +27,9 @@ from typing import Any
 from oerf.platform.storage.dynamo import is_conditional_failure, key, s
 from oerf.platform.tenancy.config_resolver import ConfigInvalid
 from oerf.platform.tenancy.dynamo_config import parse_domains_attribute
+from scripts.seed_runtime import DEMO_TENANTS
 from sim.seed.load import load_seed
 
-DEMO_TENANTS = ("t1", "t2", "sbx")
 REGION = "us-east-1"
 
 
