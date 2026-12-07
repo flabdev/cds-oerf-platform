@@ -378,3 +378,25 @@ def test_model_failure_clarify_still_reopens() -> None:
     )
     saved = store.get(workflow["tenant_id"], workflow["incident_id"], workflow["engagement_id"])
     assert saved is not None and saved.status == "WAITING"
+
+def test_an_unclear_reply_reasks_immediately_with_the_first_rung() -> None:
+    """C18: after a clarify the next rung is the first question, due at once."""
+
+    store, registry, recipient, workflow = _ports(
+        "critical_field",
+        role="driver",
+        ask="diagnose",
+        template="driver_checkin",
+        contact="C-T1-DRV",
+    )
+    _send(store, registry, recipient, workflow, token="token-1", rung=1, template="driver_checkin")
+    _inbound_answered(store, workflow)
+
+    clarified = _clarify_path(workflow, "hmm not sure what you mean")
+    reask = compute_rung(clarified, START + timedelta(seconds=30))
+
+    # The re-ask is the first rung, sent now, not the next scheduled reminder.
+    assert reask["cadence"]["next_rung"] == 1
+    assert reask["cadence"]["message"] == "driver_checkin"
+    assert reask["cadence"]["delay_seconds"] == 0
+    assert reask["cadence"]["awaits_reply"] is True
