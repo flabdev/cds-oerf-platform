@@ -122,10 +122,14 @@ def test_oerf_event_bus_is_created(template: Template) -> None:
 
 
 def test_cold_chain_state_machine_is_wired(template: Template) -> None:
-    template.resource_count_is("AWS::StepFunctions::StateMachine", 2)
+    template.resource_count_is("AWS::StepFunctions::StateMachine", 3)
     template.has_resource_properties(
         "AWS::StepFunctions::StateMachine",
         {"StateMachineName": "oerf-cold-chain", "StateMachineType": "STANDARD"},
+    )
+    template.has_resource_properties(
+        "AWS::StepFunctions::StateMachine",
+        {"StateMachineName": "oerf-building-fire", "StateMachineType": "STANDARD"},
     )
     template.has_resource_properties(
         "AWS::StepFunctions::StateMachine",
@@ -135,13 +139,19 @@ def test_cold_chain_state_machine_is_wired(template: Template) -> None:
 
 def test_nested_engagement_state_machine_is_deployed_as_standard(template: Template) -> None:
     machines = template.find_resources("AWS::StepFunctions::StateMachine")
-    assert len(machines) == 2
+    assert len(machines) == 3
     definitions = [json.dumps(item["Properties"]["DefinitionString"]) for item in machines.values()]
     assert any("engage_party_v1" in value for value in definitions)
     assert all("__ENGAGEMENT_STUB_ARN__" not in value for value in definitions)
     parent = next(value for value in definitions if "cold_chain_excursion_v1" in value)
     assert "states:startExecution.sync:2" in parent
     assert "__ENGAGE_PARTY_ARN__" not in parent
+    fire = next(value for value in definitions if "Building fire alert workflow" in value)
+    assert "__STEP_" not in fire
+    assert "oerf-fire-step-context" in fire
+    # The fire pack may or may not nest the shared engagement machine; either
+    # way the placeholder is resolved when present and never left literal.
+    assert "__ENGAGE_PARTY_ARN__" not in fire
 
 
 def test_cold_chain_workflow_has_a_stub_lambda(template: Template) -> None:
@@ -151,6 +161,18 @@ def test_cold_chain_workflow_has_a_stub_lambda(template: Template) -> None:
     )
     assert len(functions) == 1
     assert functions[next(iter(functions))]["Properties"]["Runtime"] == f"python{LAMBDA_PYTHON}"
+
+
+def test_fire_state_machine_construct_and_output(stack: OerfDataStack, template: Template) -> None:
+    assert stack.building_fire_state_machine is stack.state_machines["building_fire_alert"]
+    template.has_resource_properties(
+        "AWS::StepFunctions::StateMachine",
+        {"StateMachineName": "oerf-building-fire", "StateMachineType": "STANDARD"},
+    )
+    outputs = template.to_json()["Outputs"]
+    assert outputs["BuildingFireStateMachineArn"]["Value"] == {
+        "Ref": stack.get_logical_id(stack.building_fire_state_machine.node.default_child)
+    }
 
 
 def test_cold_chain_state_machine_wires_real_steps_and_keeps_the_stub(
@@ -735,13 +757,13 @@ def test_both_state_machines_trace_and_log_errors_without_payloads(
     template: Template,
 ) -> None:
     machines = template.find_resources("AWS::StepFunctions::StateMachine")
-    assert len(machines) == 2
+    assert len(machines) == 3
     log_groups = {
         logical_id: group
         for logical_id, group in template.find_resources("AWS::Logs::LogGroup").items()
         if "StateMachine" in logical_id
     }
-    assert len(log_groups) == 2
+    assert len(log_groups) == 3
     for group in log_groups.values():
         assert group["Properties"]["RetentionInDays"] == 30
 

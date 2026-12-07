@@ -106,6 +106,7 @@ EXPECTED_FUNCTIONS = {
             "ROUTING_TABLE_NAME",
             "EVENT_BUS_NAME",
             "STATE_MACHINE_ARN",
+            "STATE_MACHINE_ARNS",
             "METRIC_NAMESPACE",
             "LOG_LEVEL",
         },
@@ -205,6 +206,71 @@ EXPECTED_FUNCTIONS = {
     "oerf-engage-lifecycle": {
         "handler": "oerf.platform.cadence.engagement_lifecycle.handler",
         "env": {"LOG_LEVEL"},
+    },
+    "oerf-fire-step-open": {
+        "handler": "domains.building_fire_alert.steps.fire_open.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-context": {
+        "handler": "domains.building_fire_alert.steps.fire_context.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-broadcast": {
+        "handler": "domains.building_fire_alert.steps.fire_broadcast.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-assess": {
+        "handler": "domains.building_fire_alert.steps.fire_assess.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-coordinate": {
+        "handler": "domains.building_fire_alert.steps.fire_coordinate.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-act": {
+        "handler": "domains.building_fire_alert.steps.fire_act.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-verify": {
+        "handler": "domains.building_fire_alert.steps.fire_verify.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-record-accounted": {
+        "handler": "domains.building_fire_alert.steps.fire_record_accounted.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-begin-disposition": {
+        "handler": "domains.building_fire_alert.steps.fire_begin_disposition.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-generate-report": {
+        "handler": "domains.building_fire_alert.steps.fire_generate_report.handler",
+        "env": {
+            "INCIDENT_TABLE_NAME",
+            "TENANT_TABLE_NAME",
+            "REPORT_BUCKET_NAME",
+            "LOG_LEVEL",
+        },
+    },
+    "oerf-fire-step-close": {
+        "handler": "domains.building_fire_alert.steps.fire_close.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-no-response": {
+        "handler": "domains.building_fire_alert.steps.fire_no_response.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-record-failure": {
+        "handler": "domains.building_fire_alert.steps.fire_record_failure.handler",
+        "env": {"INCIDENT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-escalate": {
+        "handler": "domains.building_fire_alert.steps.fire_escalate.handler",
+        "env": {"INCIDENT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-cancel": {
+        "handler": "domains.building_fire_alert.steps.fire_cancel.handler",
+        "env": {"INCIDENT_TABLE_NAME", "LOG_LEVEL"},
     },
 }
 

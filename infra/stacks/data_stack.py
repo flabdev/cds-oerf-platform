@@ -26,12 +26,18 @@ from infra.step_functions import (
     ASL_ENGAGE_PLACEHOLDERS,
     ASL_STEP_PLACEHOLDERS,
     COLD_CHAIN_DOMAIN,
+    DOMAINS_DIR,
+    camel,
+    channel_router_name,
     channel_router_name_for,
     engage_function_names_for,
     function_arn,
+    registered_domains,
+    step_function_names,
     step_function_names_for,
     workflow_for,
 )
+from oerf.platform.workflow import WorkflowRegistry
 
 # PITR is enabled on all four DynamoDB tables (see guide section 21).
 # The installed aws-cdk-lib deprecates the boolean ``point_in_time_recovery``
@@ -548,6 +554,90 @@ class OerfDataStack(Stack):
             ),
             definition_body=sfn.DefinitionBody.from_string(definition),
         )
+        self.state_machines = {COLD_CHAIN_DOMAIN: self.cold_chain_state_machine}
+        registry = WorkflowRegistry(DOMAINS_DIR)
+        for domain in registered_domains():
+            if domain == COLD_CHAIN_DOMAIN:
+                continue
+            pack_workflow = registry.load(domain)
+            pack_step_names = step_function_names(pack_workflow, stage)
+            pack_router_name = channel_router_name(pack_workflow, stage)
+            pack_router_arn = function_arn(self.region, self.account, pack_router_name)
+            pack_role = iam.Role(
+                self,
+                f"Oerf{camel(pack_workflow.state_machine_slug)}StateMachineRole",
+                assumed_by=iam.ServicePrincipal("states.amazonaws.com"),
+                description=f"Execution role for the OERF {pack_workflow.domain} state machine",
+            )
+            pack_invoke_resources = []
+            for name in (*pack_step_names.values(), pack_router_name):
+                arn = function_arn(self.region, self.account, name)
+                pack_invoke_resources.extend([arn, f"{arn}:*"])
+            pack_role.add_to_policy(
+                iam.PolicyStatement(
+                    actions=["lambda:InvokeFunction"],
+                    resources=pack_invoke_resources,
+                )
+            )
+            pack_definition = pack_workflow.asl_path().read_text(encoding="utf-8")
+            for placeholder, phase in pack_workflow.asl_step_placeholders().items():
+                pack_definition = pack_definition.replace(
+                    placeholder,
+                    function_arn(self.region, self.account, pack_step_names[phase]),
+                )
+            pack_definition = pack_definition.replace("__CHANNEL_ROUTER_ARN__", pack_router_arn)
+            if "__ENGAGE_PARTY_ARN__" in pack_definition:
+                pack_definition = pack_definition.replace(
+                    "__ENGAGE_PARTY_ARN__",
+                    self.engage_party_state_machine.state_machine_arn,
+                )
+                pack_role.add_to_policy(
+                    iam.PolicyStatement(
+                        actions=["states:StartExecution"],
+                        resources=[self.engage_party_state_machine.state_machine_arn],
+                    )
+                )
+                pack_role.add_to_policy(
+                    iam.PolicyStatement(
+                        actions=["states:DescribeExecution", "states:StopExecution"],
+                        resources=[
+                            f"arn:aws:states:{self.region}:{self.account}:execution:"
+                            f"{engage_state_machine_name}:*"
+                        ],
+                    )
+                )
+                pack_role.add_to_policy(
+                    iam.PolicyStatement(
+                        actions=["events:PutTargets", "events:PutRule", "events:DescribeRule"],
+                        resources=[
+                            f"arn:aws:events:{self.region}:{self.account}:rule/"
+                            "StepFunctionsGetEventsForStepFunctionsExecutionRule"
+                        ],
+                    )
+                )
+            pack_logs = logs.LogGroup(
+                self,
+                f"{camel(pack_workflow.state_machine_slug)}StateMachineLogGroup",
+                retention=logs.RetentionDays.ONE_MONTH,
+                removal_policy=RemovalPolicy.DESTROY,
+            )
+            machine = sfn.StateMachine(
+                self,
+                f"Oerf{camel(pack_workflow.state_machine_slug)}StateMachine",
+                state_machine_name=stage.res(pack_workflow.state_machine_slug),
+                state_machine_type=sfn.StateMachineType.STANDARD,
+                role=pack_role,
+                tracing_enabled=True,
+                logs=sfn.LogOptions(
+                    destination=pack_logs,
+                    level=sfn.LogLevel.ERROR,
+                    include_execution_data=False,
+                ),
+                definition_body=sfn.DefinitionBody.from_string(pack_definition),
+            )
+            self.state_machines[domain] = machine
+            if domain == "building_fire_alert":
+                self.building_fire_state_machine = machine
         # ---------------------------------------------------------
         # Cognito: User Pool for Dashboard Auth
         # ---------------------------------------------------------
@@ -665,6 +755,12 @@ class OerfDataStack(Stack):
             "EngagePartyStateMachineArn",
             value=self.engage_party_state_machine.state_machine_arn,
         )
+        if hasattr(self, "building_fire_state_machine"):
+            CfnOutput(
+                self,
+                "BuildingFireStateMachineArn",
+                value=self.building_fire_state_machine.state_machine_arn,
+            )
         if not stage.is_main:
             qualify_dev_names(self)
 

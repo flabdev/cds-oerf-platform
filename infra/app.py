@@ -155,7 +155,7 @@ stacks.append(
             compute_stack.stream_dlq,
         ],
         state_machines=[
-            data_stack.cold_chain_state_machine,
+            *data_stack.state_machines.values(),
             data_stack.engage_party_state_machine,
         ],
         channel_router_log_group=compute_stack.channel_router_fn.log_group,
