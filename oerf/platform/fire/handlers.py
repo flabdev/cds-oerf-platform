@@ -271,9 +271,8 @@ def _roll_call_recipients(
         contact_id = row.get("contact_id") or row.get("id")
         if not contact_id:
             continue
-        recipients.append(
-            {"recipient_id": str(contact_id), "role": str(row.get("role", "resident"))}
-        )
+        role = str(row.get("party_role") or row.get("role") or "resident")
+        recipients.append({"recipient_id": str(contact_id), "role": role})
     return recipients
 
 

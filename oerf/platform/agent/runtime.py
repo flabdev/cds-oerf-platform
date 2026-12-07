@@ -61,6 +61,7 @@ from oerf.platform.agent.qa_review import DynamoQAReviewStore
 from oerf.platform.agent.reports import GeneratorReportPublisher
 from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.observability.logging import get_logger, log
+from oerf.platform.tenancy.contacts import DynamoContactCatalog
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.facilities import DynamoFacilityCatalog
 from oerf.platform.tenancy.resources import DynamoResourceCatalog
@@ -211,10 +212,12 @@ def build_dependencies(
     config: ConfigReader | None = None
     facilities = None
     resources = None
+    contacts = None
     if resolved.tenant_table:
         config = DynamoConfigRepository(dynamo, resolved.tenant_table)
         facilities = DynamoFacilityCatalog(dynamo, resolved.tenant_table)
         resources = DynamoResourceCatalog(dynamo, resolved.tenant_table)
+        contacts = DynamoContactCatalog(dynamo, resolved.tenant_table)
     return StepDependencies(
         incidents=DynamoIncidentStore(
             dynamo,
@@ -226,6 +229,7 @@ def build_dependencies(
         config=config,
         facilities=facilities,
         resources=resources,
+        contacts=contacts,
         reports=GeneratorReportPublisher(),
         qa_reviews=DynamoQAReviewStore(dynamo, resolved.incident_table, clock=moment),
         clock=moment,
