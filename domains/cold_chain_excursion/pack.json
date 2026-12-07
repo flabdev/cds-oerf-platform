@@ -17,6 +17,12 @@
       "time": "min"
     }
   },
+  "resources": {
+    "ranking": "allowance_projection",
+    "types": [
+      {"id": "facility", "label": "Cold store", "roles": ["facility"]}
+    ]
+  },
   "report": {
     "sections": [
       {"id": "incident", "title": "Incident"},

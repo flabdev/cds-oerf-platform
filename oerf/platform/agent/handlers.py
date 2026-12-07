@@ -64,12 +64,17 @@ from oerf.platform.incidents.repository import (
     StaleIncidentUpdate,
 )
 from oerf.platform.rules.allowance import calculate_allowance
+from oerf.platform.rules.geo import GeoPoint, rank_by_distance
 from oerf.platform.rules.options import (
     AssessmentContext,
     RecoveryOption,
     rank_options,
 )
 from oerf.platform.tenancy.config_resolver import ClosureConfig, ConfigInvalid, VerificationConfig
+from oerf.platform.workflow.resources import (
+    RANKING_DISTANCE,
+    load_resources,
+)
 
 Handler = Callable[[StepEnvelope, StepDependencies], StepEnvelope]
 
@@ -285,6 +290,127 @@ def _facility_candidate(row: Mapping[str, Any]) -> dict[str, Any]:
     return candidate
 
 
+def _resource_candidate(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy one generic resource row into a candidate the rules read.
+
+    A ``facility`` resource keeps the exact fields ``_facility_candidate``
+    produces, so a cold-chain ``FACILITY#`` row reads back the same. Another
+    type may carry a location and roles instead of a drive time; those fields
+    are copied when present and no drive time is required.
+    """
+
+    resource_id = text(row, "resource_id") or text(row, "facility_id") or text(row, "id")
+    if resource_id is None:
+        raise MissingStepInput("a resource row has no id")
+    resource_type = text(row, "type") or ""
+    candidate: dict[str, Any] = {
+        "id": resource_id,
+        "resource_id": resource_id,
+        "type": resource_type,
+    }
+    facility_id = text(row, "facility_id")
+    if facility_id is not None:
+        candidate["facility_id"] = facility_id
+    name = text(row, "name")
+    if name is not None:
+        candidate["name"] = name
+    lat = _finite_float(field(row, "lat"))
+    lon = _finite_float(field(row, "lon"))
+    if lat is not None and lon is not None:
+        candidate["lat"] = lat
+        candidate["lon"] = lon
+    roles = row.get("roles")
+    if isinstance(roles, list):
+        candidate["roles"] = [str(role) for role in roles]
+    if resource_type == "facility":
+        drive = _finite_float(field(row, "drive_min"))
+        if drive is None:
+            raise MissingStepInput("a facility row has no drive_min")
+        if "capacity_available" not in row or "approved" not in row:
+            raise MissingStepInput("a facility row is missing capacity or approval")
+        candidate["drive_min"] = drive
+        candidate["capacity_available"] = bool(row["capacity_available"])
+        candidate["approved"] = bool(row["approved"])
+    else:
+        drive = _finite_float(field(row, "drive_min"))
+        if drive is not None:
+            candidate["drive_min"] = drive
+        capacity = row.get("capacity_available")
+        if isinstance(capacity, bool):
+            candidate["capacity_available"] = capacity
+        approved = row.get("approved")
+        if isinstance(approved, bool):
+            candidate["approved"] = approved
+    distance = _finite_float(field(row, "distance_km"))
+    if distance is not None:
+        candidate["distance_km"] = distance
+    contact_id = text(row, "contact_id")
+    if contact_id is not None:
+        candidate["contact_id"] = contact_id
+    fee = _finite_float(field(row, "emergency_fee_usd"))
+    if fee is not None:
+        candidate["emergency_fee_usd"] = fee
+    return candidate
+
+
+def _resource_origin(workflow: Mapping[str, Any], context: Mapping[str, Any]) -> GeoPoint | None:
+    """The incident's location from the trigger reading, when it has one."""
+
+    trigger = mapping(workflow, "trigger") or mapping(context, "trigger") or {}
+    lat = _finite_float(field(trigger, "latitude"))
+    lon = _finite_float(field(trigger, "longitude"))
+    if lat is None or lon is None:
+        return None
+    return GeoPoint(lat=lat, lon=lon)
+
+
+def _order_by_distance(
+    candidates: list[dict[str, Any]], origin: GeoPoint
+) -> list[dict[str, Any]]:
+    """Nearest-first order for candidates that carry a location."""
+
+    ranked = rank_by_distance(origin, [dict(candidate) for candidate in candidates])
+    return [dict(item.resource) for item in ranked]
+
+
+def _diagnose_candidates(
+    tenant_id: str,
+    domain: str,
+    workflow: Mapping[str, Any],
+    context: Mapping[str, Any],
+    dependencies: StepDependencies,
+) -> list[dict[str, Any]]:
+    """Load the candidates the pack ranks, honouring its ranking model.
+
+    The resource catalog (``RESOURCE#`` plus legacy ``FACILITY#``) wins when it
+    is wired. The pack's first declared resource type is the set to rank, and a
+    pack that chooses the ``distance`` model is ordered nearest-first from the
+    trigger location. Cold chain declares one ``facility`` type with the
+    ``allowance_projection`` model, so its candidates and order are unchanged.
+    """
+
+    if dependencies.resources is not None:
+        rows = dependencies.resources.list_resources(tenant_id)
+        declared = load_resources(domain)
+        if declared.types:
+            primary = declared.types[0].id
+            typed = [row for row in rows if (row.get("type") or "") == primary]
+            if typed:
+                rows = typed
+        candidates = [_resource_candidate(row) for row in rows]
+        if declared.ranking == RANKING_DISTANCE:
+            origin = _resource_origin(workflow, context)
+            if origin is not None:
+                candidates = _order_by_distance(candidates, origin)
+        return candidates
+    if dependencies.facilities is not None:
+        return [
+            _facility_candidate(row)
+            for row in dependencies.facilities.list_facilities(tenant_id)
+        ]
+    raise MissingStepInput("Diagnose needs the facility or resource catalog")
+
+
 @handles("Diagnose")
 def diagnose(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnvelope:
     """Name the driver engagement and load the tenant's facilities.
@@ -297,8 +423,6 @@ def diagnose(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnve
     replay = _replay(envelope, dependencies)
     if replay is not None:
         return replay
-    if dependencies.facilities is None:
-        raise MissingStepInput("Diagnose needs the facility catalog")
 
     workflow = dict(envelope.workflow)
     incident = incident_for(envelope, dependencies)
@@ -309,11 +433,10 @@ def diagnose(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnve
         dict(config.resolved.cadence),
         load_policies(),
     )
-    facilities = [
-        _facility_candidate(row)
-        for row in dependencies.facilities.list_facilities(envelope.tenant_id)
-    ]
     gathered = dict(mapping(workflow, "context") or envelope.context)
+    facilities = _diagnose_candidates(
+        envelope.tenant_id, incident.domain, workflow, gathered, dependencies
+    )
     gathered["facilities"] = facilities
     workflow["context"] = gathered
     if _ship_time(workflow, gathered) is None:
