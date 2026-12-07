@@ -85,28 +85,31 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     workflow = event.get("workflow")
     if not isinstance(workflow, dict):
         raise ValueError("interpret needs a workflow")
-    jev_on = _jev_enabled()
-    agentcore_on = _agentcore_enabled()
-    enabled = jev_on or agentcore_on
     tenant_id = workflow.get("tenant_id")
     reply = workflow.get("reply")
     text = reply.get("text") if isinstance(reply, dict) else None
     policy_id = workflow.get("policy_id")
     policy_id = policy_id if isinstance(policy_id, str) else None
-    # Buttons and known words never call the model, so they never read the catalog.
-    # Only driver diagnose (``critical_field``) classifies free text. Any other
-    # policy, or a missing one, clarifies without a model call or a tenant read.
-    needs_policy = (
-        enabled
-        and policy_id == "critical_field"
-        and isinstance(tenant_id, str)
-        and map_reply(text if isinstance(text, str) else None, policy_id) is None
-    )
     domain = workflow.get("domain")
     domain = (
         domain.strip()
         if isinstance(domain, str) and domain.strip()
         else "cold_chain_excursion"
+    )
+    model = (
+        _published_model(tenant_id, domain) if isinstance(tenant_id, str) else None
+    )
+    jev_on, agentcore_on, order, free_text = _proposers(model, policy_id)
+    enabled = jev_on or agentcore_on
+    question = _question(tenant_id if isinstance(tenant_id, str) else None, policy_id, workflow)
+    keywords = question.keywords
+    # Buttons and known words never call the model, so they never read the catalog.
+    # Free-text classification is scoped to supported policies (critical_field).
+    needs_policy = (
+        enabled
+        and free_text
+        and isinstance(tenant_id, str)
+        and map_reply(text if isinstance(text, str) else None, policy_id, keywords) is None
     )
     if needs_policy:
         policy_domain_token = _policy_domain.set(domain)
@@ -120,20 +123,112 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     def knows_fault_code(checked: str, code: str) -> bool:
         return _policy_knows(policy, checked, code)
 
-    # Jev first when it is configured; AgentCore (Nova) when Jev fails or is
-    # unsure. Each proposal goes through the same ``validate_proposal``.
+    # Order comes from the tenant model. Each proposal still goes through
+    # ``validate_proposal``. AgentCore gets one attempt when Jev may also run.
     proposers: list[Proposer] = []
-    if jev_on:
-        proposers.append(("jev", _jev_classifier(knows_fault_code)))
-    if agentcore_on:
-        proposers.append(("llm", _agentcore_after_jev if jev_on else _runtime_classifier))
-    return interpret_workflow(
-        workflow,
-        enabled=enabled,
-        proposers=proposers,
-        confidence_floor=_floor_from_policy(policy),
-        knows_fault_code=knows_fault_code,
+    for name in order:
+        if name == "jev" and jev_on:
+            proposers.append(("jev", _jev_classifier(knows_fault_code)))
+        elif name == "agentcore" and agentcore_on:
+            classify = _agentcore_after_jev if jev_on else _runtime_classifier
+            proposers.append(("llm", classify))
+    floor = _floor_from_policy(policy)
+    if model is not None:
+        floor = model.min_confidence
+    from oerf.platform.cadence.jev_classifier import (
+        fault_code_pattern,
+        question_prompt_override,
     )
+
+    pattern_token = fault_code_pattern.set(_compile_pattern(question.fault_code_pattern))
+    prompt_token = question_prompt_override.set(question.prompt or None)
+    try:
+        return interpret_workflow(
+            workflow,
+            enabled=enabled,
+            proposers=proposers,
+            confidence_floor=floor,
+            knows_fault_code=knows_fault_code,
+            keywords=keywords,
+            free_text=free_text,
+        )
+    finally:
+        fault_code_pattern.reset(pattern_token)
+        question_prompt_override.reset(prompt_token)
+
+
+def _published_model(tenant_id: str, domain: str):
+    from oerf.platform.tenancy.decision_model import published_decision_model
+
+    return published_decision_model(tenant_id, domain)
+
+
+def _proposers(model: Any, policy_id: str | None) -> tuple[bool, bool, list[str], bool]:
+    """Deployment flags, narrowed by a published decision model when one exists."""
+
+    from oerf.platform.tenancy.decision_model import FREE_TEXT_POLICIES
+
+    jev_on = _jev_enabled()
+    agentcore_on = _agentcore_enabled()
+    supported = policy_id in FREE_TEXT_POLICIES
+    if model is None:
+        return jev_on, agentcore_on, ["jev", "agentcore"], supported
+    if not supported:
+        return False, False, [], False
+    return (
+        jev_on and model.allow("jev", policy_id),
+        agentcore_on and model.allow("agentcore", policy_id),
+        model.order(policy_id),
+        model.allow("jev", policy_id) or model.allow("agentcore", policy_id),
+    )
+
+
+def _pinned_question_version(workflow: Mapping[str, Any], policy_id: str | None) -> int | None:
+    """The incident's pinned QUESTION version for ``policy_id``, or ``None`` when unpinned."""
+
+    if not policy_id:
+        return None
+    pins = workflow.get("published_versions")
+    if not isinstance(pins, Mapping):
+        return None
+    questions = pins.get("questions")
+    if not isinstance(questions, Mapping):
+        return None
+    version = questions.get(policy_id)
+    if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+        return None
+    return version
+
+
+def _question(
+    tenant_id: str | None,
+    policy_id: str | None,
+    workflow: Mapping[str, Any],
+):
+    from oerf.platform.tenancy.published import published_store_from_env
+    from oerf.platform.tenancy.questions import resolve_question
+
+    try:
+        store = published_store_from_env()
+    except Exception:
+        store = None
+    return resolve_question(
+        tenant_id,
+        policy_id,
+        store,
+        version=_pinned_question_version(workflow, policy_id),
+    )
+
+
+def _compile_pattern(pattern: str | None):
+    import re
+
+    if pattern is None:
+        return None
+    try:
+        return re.compile(pattern)
+    except re.error:
+        return None
 
 
 def _jev_enabled() -> bool:
@@ -218,6 +313,8 @@ def interpret_workflow(
     proposers: Sequence[Proposer] = (),
     confidence_floor: float | None = CLASSIFIER_CONFIDENCE_FLOOR,
     knows_fault_code: Callable[[str, str], bool] | None = None,
+    keywords: Mapping[str, Reply] | None = None,
+    free_text: bool | None = None,
 ) -> dict[str, Any]:
     """Map known words deterministically; validate any free-text proposal.
 
@@ -229,7 +326,7 @@ def interpret_workflow(
     text = reply.get("text") if isinstance(reply, dict) else None
     policy_id = workflow.get("policy_id")
     policy_id = policy_id if isinstance(policy_id, str) else None
-    mapped = map_reply(text if isinstance(text, str) else None, policy_id)
+    mapped = map_reply(text if isinstance(text, str) else None, policy_id, keywords)
     if mapped is not None:
         intent, valid, fields = mapped
         response: dict[str, Any] = {
@@ -249,13 +346,18 @@ def interpret_workflow(
             proposers=proposers,
             confidence_floor=confidence_floor,
             knows_fault_code=knows_fault_code,
+            free_text=free_text,
         )
     updated = dict(workflow)
     updated["response"] = response
     return updated
 
 
-def map_reply(text: str | None, policy_id: str | None = None) -> Reply | None:
+def map_reply(
+    text: str | None,
+    policy_id: str | None = None,
+    keywords: Mapping[str, Reply] | None = None,
+) -> Reply | None:
     """A known button or keyword for this policy, or ``None`` when it is not."""
 
     if text is None:
@@ -263,6 +365,8 @@ def map_reply(text: str | None, policy_id: str | None = None) -> Reply | None:
     folded = " ".join(text.strip().casefold().replace("_", " ").split())
     if not folded:
         return None
+    if keywords is not None:
+        return keywords.get(folded)
     named = policy_id.strip() if isinstance(policy_id, str) else ""
     return _REPLIES_BY_POLICY.get(named, _REPLIES).get(folded)
 
@@ -276,6 +380,7 @@ def _classify_reply(
     proposers: Sequence[Proposer],
     confidence_floor: float | None,
     knows_fault_code: Callable[[str, str], bool] | None,
+    free_text: bool | None = None,
 ) -> dict[str, Any]:
     """Try each proposer in order until one is not unsure; the rules decide.
 
@@ -286,8 +391,11 @@ def _classify_reply(
     the reply clarifies.
     """
 
-    # Facility, approval, and every unnamed policy stay on the keyword map.
-    if policy_id != "critical_field":
+    # Free-text classification is scoped to supported policies (critical_field).
+    from oerf.platform.tenancy.decision_model import FREE_TEXT_POLICIES
+
+    allowed = policy_id in FREE_TEXT_POLICIES and (free_text is None or free_text)
+    if not allowed:
         return _clarification()
     tenant_id, incident_id = workflow.get("tenant_id"), workflow.get("incident_id")
     if (
@@ -544,12 +652,18 @@ def _runtime_classifier(
         raise RuntimeError("classifier runtime is not configured")
     import boto3
 
+    from oerf.platform.cadence.jev_classifier import question_prompt_override
+
+    inputs: dict[str, Any] = {"reply_text": reply_text}
+    prompt = question_prompt_override.get()
+    if isinstance(prompt, str) and prompt.strip():
+        inputs["question_prompt"] = prompt.strip()
     payload = {
         "tenant_id": tenant_id,
         "incident_id": incident_id,
         "domain": domain if domain is not None else _classifier_domain.get(),
         "task": "interpret",
-        "inputs": {"reply_text": reply_text},
+        "inputs": inputs,
         "trace_id": incident_id,
     }
     prefix = os.environ.get("AGENT_SESSION_PREFIX", "oerf-interpret").strip() or "oerf-interpret"

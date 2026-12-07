@@ -445,6 +445,7 @@ def diagnose(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnve
         if stamp is None:
             raise MissingStepInput("Diagnose needs the trigger timestamp to set ship_time")
         workflow["ship_time"] = stamp
+    workflow.setdefault("published_versions", {})
     workflow["diagnosis"] = {
         "engagement_id": f"ENG-{envelope.incident_id}-{_DIAGNOSE_ROLE}-{_DIAGNOSE_ASK}",
         "policy_id": policy.policy_id,
@@ -1176,6 +1177,7 @@ def secure_facility(envelope: StepEnvelope, dependencies: StepDependencies) -> S
         drive_min = _finite_float(field(facility, "drive_min"))
         if drive_min is None:
             raise MissingStepInput(f"step {envelope.step} needs the selected facility's drive_min")
+        workflow.setdefault("published_versions", {})
         workflow["facility_request"] = {
             "engagement_id": f"ENG-{envelope.incident_id}-facility-{facility_id}-{_FACILITY_ASK}",
             "policy_id": "partner_request",

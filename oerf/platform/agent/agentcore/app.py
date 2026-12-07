@@ -100,6 +100,9 @@ def _interpret(event: dict[str, object]) -> dict[str, object]:
     reply_text = inputs.get("reply_text") if isinstance(inputs, dict) else None
     if not isinstance(reply_text, str) or not reply_text.strip():
         return dict(_PLACEHOLDER)
+    question_prompt = inputs.get("question_prompt") if isinstance(inputs, dict) else None
+    if not isinstance(question_prompt, str) or not question_prompt.strip():
+        question_prompt = None
     tenant_id = str(event.get("tenant_id", ""))
     domain = event.get("domain")
     if not isinstance(domain, str) or not domain.strip():
@@ -107,7 +110,12 @@ def _interpret(event: dict[str, object]) -> dict[str, object]:
     try:
         policy = _interpret_policy(tenant_id, domain.strip())
         agent = classifier.build_agent()
-        proposal = classifier.classify_reply(reply_text, policy=policy, agent=agent)
+        proposal = classifier.classify_reply(
+            reply_text,
+            policy=policy,
+            agent=agent,
+            question_prompt=question_prompt,
+        )
     except Exception:  # noqa: BLE001 - a classifier failure is the fallback
         log(
             logger,

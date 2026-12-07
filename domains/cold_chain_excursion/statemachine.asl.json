@@ -160,6 +160,7 @@
           "role": "driver",
           "ask": "diagnose",
           "policy_id.$": "$.workflow.diagnosis.policy_id",
+          "published_versions.$": "$.workflow.published_versions",
           "facts.$": "$.context"
         }
       },
@@ -347,6 +348,7 @@
           "ask.$": "$.workflow.facility_request.ask",
           "policy_id.$": "$.workflow.facility_request.policy_id",
           "contact_id.$": "$.workflow.facility_request.contact_id",
+          "published_versions.$": "$.workflow.published_versions",
           "facts.$": "$.workflow.facility_request.facts"
         }
       },
