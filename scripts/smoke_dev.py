@@ -6,7 +6,7 @@ prints ``skipped`` and exits 0 when ``AWS_PROFILE`` is unset, so CI can import
 the module without a deploy. With a profile set it reads stack status only.
 It does not print parameters, phone numbers, or tokens.
 
-    AWS_PROFILE=Fission-OERF python -m scripts.smoke_dev
+    AWS_PROFILE=<aws-profile> python -m scripts.smoke_dev
 """
 
 from __future__ import annotations

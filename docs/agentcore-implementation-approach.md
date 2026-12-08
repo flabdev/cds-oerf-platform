@@ -1,8 +1,7 @@
 # Approach: AgentCore in OERF (WhatsApp understanding scenarios)
 
 > **Adopted as a planning reference (OERF-215), not a current implementation contract.**
-> Source: `/Users/fl_lpt-544/Downloads/agentcore-implementation-approach.md`;
-> source SHA-256
+> Source document SHA-256:
 > `fe291177a47336296b39de4ce398593064b3c56e7802ceb00af769dabfc0d59e`.
 > The source text below is retained, with trailing whitespace normalized for
 > Markdown hygiene. Where it conflicts with accepted decisions or shipped behavior, follow [ADR-042](adr/ADR-042-driver-reply-classification.md),
@@ -244,7 +243,7 @@ Do not widen AgentCore IAM to S3 or Converse unless a separate ADR amends ADR-00
 
 1. Should classification happen **inside** AgentCore or in **interpret** with a small Bedrock call on the Lambda role? (Minimal change: extend runtime; smallest blast radius: interpret-only Converse with same guardrails.)
 2. Should desk/incident timeline show **full advisory** or keep status-only strip?
-3. For B, is **one-shot** interpret enough for hackathon, or is **wait-for-vision** required in SFN?
+3. For B, is **one-shot** interpret enough for the initial release, or is **wait-for-vision** required in SFN?
 4. Exact **phrase list** vs **semantic** classification for driver diagnosis (demo scripts vs production)?
 
 ## 11. Suggested commit themes

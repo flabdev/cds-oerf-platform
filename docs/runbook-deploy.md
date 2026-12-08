@@ -72,8 +72,8 @@ Simulator readings must be published with `aws events put-events` (a new EventBr
 The command stops that tenant's `RUNNING` executions of `oerf-engage-party` and then `oerf-cold-chain`. An execution is selected by `tenant_id` in its input. It deletes that tenant's incident items, shipment locks (including `ESCALATED`), debounce rows, the routing rows tied to its engagements, and one-way dedupe rows `TENANT#{tid}#OUTBOX#`. Evidence under `tenants/{tid}/` is deleted. `reports/{tid}/` is the audit record and is kept. The tenant-table counter `TENANT#{tid}` / `COUNTER#INCIDENT` is kept, so the next incident id continues. Tenant config, live websocket rows, `INGEST#` dedupe rows, and the platform table are kept.
 
 ```text
-make reset-test TENANT=t1 PROFILE=Fission-OERF STAGE=main ALLOW_MAIN=1
-make reset-demo TENANT=t1 PROFILE=Fission-OERF STAGE=main ALLOW_MAIN=1
+make reset-test TENANT=t1 PROFILE=<aws-profile> STAGE=main ALLOW_MAIN=1
+make reset-demo TENANT=t1 PROFILE=<aws-profile> STAGE=main ALLOW_MAIN=1
 ```
 
 `reset-test` is the dry run. `reset-demo` applies and reseeds. A second apply reports zero for every kind.
@@ -138,7 +138,7 @@ Do not run this workflow from `main`. Main still uses the older GitHub deploy ro
 
 ### Laptop
 
-Use profile `Fission-OERF`, Python 3.14 with `aws_cdk` importable, and the oerfdev bootstrap (`CDKToolkit-dev`, qualifier `oerfdev`). First deploy also needs `web/dist` (`cd web && npm ci && npm run build`) when `desk:publish=true`. Pass `whatsapp:phoneNumberId` (End User Messaging phone-number id, never an E.164) and `whatsapp:sharedInboundTopicArn` (main inbound topic). Seed devices only on the first deploy (`demo:seedDevices=true`); later deploys omit that flag.
+Use your operator AWS profile (`<aws-profile>`), Python 3.14 with `aws_cdk` importable, and the oerfdev bootstrap (`CDKToolkit-dev`, qualifier `oerfdev`). First deploy also needs `web/dist` (`cd web && npm ci && npm run build`) when `desk:publish=true`. Pass `whatsapp:phoneNumberId` (End User Messaging phone-number id, never an E.164) and `whatsapp:sharedInboundTopicArn` (main inbound topic). Seed devices only on the first deploy (`demo:seedDevices=true`); later deploys omit that flag.
 
 After deploy, `OerfApiStack-dev` output `DashboardUrl` is the desk. Open `<DashboardUrl>/config.json` and confirm `apiUrl` and `userPoolClientId` are set. Do not paste that file into a ticket. Dev does not use a hand-built `VITE_*` upload.
 
