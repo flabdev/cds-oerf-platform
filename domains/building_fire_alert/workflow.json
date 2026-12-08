@@ -286,5 +286,236 @@
         "handler": "oerf.platform.cadence.engagement_lifecycle.handler"
       }
     ]
+  },
+  "runtime": {
+    "transitions": {
+      "OPEN": [
+        "ALERTING",
+        "CANCELLED"
+      ],
+      "ALERTING": [
+        "CANCELLED",
+        "ROLL_CALL"
+      ],
+      "ROLL_CALL": [
+        "ASSESSING",
+        "CANCELLED",
+        "ESCALATED"
+      ],
+      "ASSESSING": [
+        "CANCELLED",
+        "DISPATCHING",
+        "ESCALATED"
+      ],
+      "DISPATCHING": [
+        "CANCELLED",
+        "ESCALATED",
+        "RESPONDING"
+      ],
+      "RESPONDING": [
+        "CANCELLED",
+        "ESCALATED",
+        "VERIFYING"
+      ],
+      "VERIFYING": [
+        "ACCOUNTED",
+        "CANCELLED",
+        "ESCALATED"
+      ],
+      "ACCOUNTED": [
+        "AWAITING_DISPOSITION",
+        "CANCELLED"
+      ],
+      "AWAITING_DISPOSITION": [
+        "AWAITING_DISPOSITION",
+        "CANCELLED",
+        "CLOSED"
+      ],
+      "ESCALATED": [
+        "CANCELLED"
+      ],
+      "CLOSED": [],
+      "CANCELLED": []
+    },
+    "positions": {
+      "FireOpen": {
+        "stage": "OPEN",
+        "accepts": [
+          "OPEN"
+        ],
+        "target": "OPEN"
+      },
+      "FireContext": {
+        "stage": "ALERTING",
+        "accepts": [
+          "ALERTING",
+          "OPEN"
+        ],
+        "target": "ALERTING",
+        "downstream": [
+          "ALERTING"
+        ]
+      },
+      "FireBroadcast": {
+        "stage": "ALERTING",
+        "accepts": [
+          "ALERTING"
+        ],
+        "target": "ROLL_CALL",
+        "downstream": [
+          "ROLL_CALL"
+        ]
+      },
+      "FireAssess": {
+        "stage": "ASSESSING",
+        "accepts": [
+          "ASSESSING",
+          "ROLL_CALL"
+        ],
+        "target": "ASSESSING",
+        "downstream": [
+          "ASSESSING",
+          "DISPATCHING"
+        ]
+      },
+      "FireCoordinate": {
+        "stage": "DISPATCHING",
+        "accepts": [
+          "ASSESSING",
+          "DISPATCHING"
+        ],
+        "target": "DISPATCHING",
+        "downstream": [
+          "DISPATCHING",
+          "RESPONDING"
+        ]
+      },
+      "FireAct": {
+        "stage": "RESPONDING",
+        "accepts": [
+          "DISPATCHING",
+          "RESPONDING"
+        ],
+        "target": "RESPONDING",
+        "downstream": [
+          "RESPONDING",
+          "VERIFYING"
+        ]
+      },
+      "FireVerify": {
+        "stage": "VERIFYING",
+        "accepts": [
+          "RESPONDING",
+          "VERIFYING"
+        ],
+        "target": "VERIFYING",
+        "downstream": [
+          "ACCOUNTED",
+          "VERIFYING"
+        ]
+      },
+      "FireRecordAccounted": {
+        "stage": "ACCOUNTED",
+        "accepts": [
+          "ACCOUNTED",
+          "VERIFYING"
+        ],
+        "target": "ACCOUNTED",
+        "downstream": [
+          "ACCOUNTED",
+          "AWAITING_DISPOSITION"
+        ]
+      },
+      "FireBeginDisposition": {
+        "stage": "AWAITING_DISPOSITION",
+        "accepts": [
+          "ACCOUNTED",
+          "AWAITING_DISPOSITION"
+        ],
+        "target": "AWAITING_DISPOSITION",
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED"
+        ]
+      },
+      "FireGenerateReport": {
+        "stage": "AWAITING_DISPOSITION",
+        "accepts": [
+          "ACCOUNTED",
+          "AWAITING_DISPOSITION"
+        ],
+        "target": "AWAITING_DISPOSITION",
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED"
+        ]
+      },
+      "FireClose": {
+        "stage": "CLOSED",
+        "accepts": [
+          "AWAITING_DISPOSITION"
+        ],
+        "target": "CLOSED",
+        "downstream": [
+          "CLOSED"
+        ]
+      },
+      "FireNoResponse": {
+        "stage": "ESCALATED",
+        "accepts": [
+          "AWAITING_DISPOSITION",
+          "ROLL_CALL",
+          "VERIFYING"
+        ],
+        "target": null
+      },
+      "FireRecordFailure": {
+        "stage": "ESCALATED",
+        "accepts": [
+          "ACCOUNTED",
+          "ALERTING",
+          "ASSESSING",
+          "AWAITING_DISPOSITION",
+          "DISPATCHING",
+          "OPEN",
+          "RESPONDING",
+          "ROLL_CALL",
+          "VERIFYING"
+        ],
+        "target": null
+      },
+      "FireEscalate": {
+        "stage": "ESCALATED",
+        "accepts": [
+          "ALERTING",
+          "ASSESSING",
+          "DISPATCHING",
+          "ESCALATED",
+          "OPEN",
+          "RESPONDING",
+          "ROLL_CALL",
+          "VERIFYING"
+        ],
+        "target": "ESCALATED"
+      },
+      "FireCancel": {
+        "stage": "CANCELLED",
+        "accepts": [
+          "ACCOUNTED",
+          "ALERTING",
+          "ASSESSING",
+          "AWAITING_DISPOSITION",
+          "DISPATCHING",
+          "ESCALATED",
+          "OPEN",
+          "RESPONDING",
+          "ROLL_CALL",
+          "VERIFYING"
+        ],
+        "target": "CANCELLED"
+      }
+    },
+    "handlers": "domains.building_fire_alert.runtime.handlers",
+    "config_adapter": "domains.building_fire_alert.runtime.config:as_fire"
   }
 }

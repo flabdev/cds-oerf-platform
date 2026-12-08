@@ -74,7 +74,7 @@ def test_desk_metadata_uses_a_file_repository_for_local_config() -> None:
     status, metadata = dispatch(
         "GET",
         "/desk/metadata",
-        Principal("t1", "ops_user", "user-1", True),
+        Principal("t1", "tenant_admin", "user-1", True),
         None,
         services,
     )
@@ -82,6 +82,77 @@ def test_desk_metadata_uses_a_file_repository_for_local_config() -> None:
     assert status == 200
     assert metadata["domain"] == "cold_chain_excursion"
     assert metadata["schema"]["type"] == "object"
+
+
+def test_desk_metadata_hides_settings_from_non_admin_roles() -> None:
+    """B3 #118: an ops_user gets labels and states, not the effective settings."""
+
+    services = _services()
+    admin = Principal("t2", "tenant_admin", "admin-1", True)
+    ops = Principal("t2", "ops_user", "ops-1", True)
+
+    admin_status, admin_body = dispatch("GET", "/desk/metadata", admin, None, services)
+    ops_status, ops_body = dispatch("GET", "/desk/metadata", ops, None, services)
+
+    assert admin_status == 200
+    assert "settings" in admin_body
+    assert ops_status == 200
+    assert "settings" not in ops_body
+    # The ops_user still sees the labels and states the desk needs.
+    assert ops_body["desk"]["units"]["temperature"] == "°C"
+    assert ops_body["desk"]["states"]["CANCELLED"]["tone"] == "grey"
+
+
+def test_desk_metadata_serves_the_fire_pack_domain_schema() -> None:
+    """B4: a fire tenant resolves its pack's ``domain_schema``, not a legacy
+    ``schema.json`` the fire pack does not ship (which returned HTTP 503)."""
+
+    services = DashboardServices(queries=MemoryIncidentQuery([]))
+    principal = Principal("t3", "tenant_admin", "admin-3", True)
+
+    status, metadata = dispatch("GET", "/desk/metadata", principal, None, services)
+
+    assert status == 200
+    assert metadata["domain"] == "building_fire_alert"
+    assert metadata["domains"] == ["building_fire_alert"]
+    # The fire pack ships only domain_schema.json; the desk must use it.
+    assert metadata["schema"]["type"] == "object"
+    assert "properties" in metadata["schema"]
+    assert metadata["desk"]["labels"]["product"] == "Building"
+    # B3 #120: fire labels are not temperature/°C.
+    assert metadata["desk"]["labels"]["temperature"] == "Alarm signal"
+    assert metadata["desk"]["units"]["temperature"] == ""
+
+
+def test_desk_metadata_lists_every_subscribed_domain_and_honours_a_selector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B4: a two-domain tenant sees both domains and can pick one."""
+
+    from oerf.platform.tenancy.config_resolver import FileConfigRepository
+
+    real_domains = FileConfigRepository.domains
+
+    def two_domains(self: FileConfigRepository, tenant_id: str) -> tuple[str, ...]:
+        if tenant_id == "t1":
+            return ("cold_chain_excursion", "building_fire_alert")
+        return real_domains(self, tenant_id)
+
+    monkeypatch.setattr(FileConfigRepository, "domains", two_domains)
+    services = DashboardServices(queries=MemoryIncidentQuery([]))
+    principal = Principal("t1", "tenant_admin", "admin-1", True)
+
+    default = dispatch("GET", "/desk/metadata", principal, None, services)
+    selected = dispatch(
+        "GET", "/desk/metadata", principal, None, services, domain="building_fire_alert"
+    )
+
+    assert default[0] == 200
+    assert default[1]["domains"] == ["cold_chain_excursion", "building_fire_alert"]
+    assert default[1]["domain"] == "cold_chain_excursion"
+    assert selected[0] == 200
+    assert selected[1]["domain"] == "building_fire_alert"
+    assert selected[1]["desk"]["labels"]["product"] == "Building"
 
 
 def test_unauthenticated_request_is_rejected() -> None:
@@ -345,10 +416,13 @@ def test_platform_admin_provisions_and_deletes_a_tenant() -> None:
         {"tenant_id": "t8", "domains": ["missing_pack"], "phone": "no"},
         services,
     )
-    removed = dispatch("DELETE", "/admin/tenants/t9", admin, {}, services)
+    removed = dispatch(
+        "DELETE", "/admin/tenants/t9/config", admin, {}, services
+    )
+    ambiguous_delete = dispatch("DELETE", "/admin/tenants/t9", admin, {}, services)
     forbidden = dispatch(
         "DELETE",
-        "/admin/tenants/t9",
+        "/admin/tenants/t9/config",
         Principal("t9", "tenant_admin", "tenant-admin", True),
         {},
         services,
@@ -358,9 +432,11 @@ def test_platform_admin_provisions_and_deletes_a_tenant() -> None:
     assert created[1]["domains"] == ["cold_chain_excursion"]
     assert rejected[0] == 400
     assert removed[0] == 200
-    assert removed[1]["deleted"] >= 1
+    assert removed[1]["deleted_config_rows"] >= 1
+    assert ambiguous_delete[0] == 404
+    assert removed[1].get("deleted") is None
     assert forbidden[0] == 403
-    assert services.audits.events[-1]["operation"] == "delete_tenant"
+    assert services.audits.events[-1]["operation"] == "delete_tenant_config"
 
 
 def _services() -> DashboardServices:

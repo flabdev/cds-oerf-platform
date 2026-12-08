@@ -217,3 +217,71 @@ def test_fire_incident_escalates_when_not_everyone_replies() -> None:
     )
     assert escalated.incident_state == "ESCALATED"
     assert escalated.workflow["escalation"]["notify"] == "fire_brigade"
+
+
+def test_fire_context_derives_the_building_name_from_the_entity() -> None:
+    """B2: the fire context names the building from its row, not a literal."""
+
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING, "building": "Meridian Tower"},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    result = HANDLERS["FireContext"](
+        result.model_copy(update={"step": "FireContext"}), dependencies
+    )
+
+    assert result.workflow["context"]["building_name"] == "Meridian Tower"
+
+
+def test_fire_context_falls_back_to_the_building_id() -> None:
+    """B2: a building row with no name falls back to its id, never a literal."""
+
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    result = HANDLERS["FireContext"](
+        result.model_copy(update={"step": "FireContext"}), dependencies
+    )
+
+    assert result.workflow["context"]["building_name"] == BUILDING
+
+
+def test_a_later_help_reply_escalates_the_roll_call() -> None:
+    """B1: a resident who first said safe then asks for help ends as help."""
+
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1, "latitude": 17.46, "longitude": 78.41},
+        "shipment": {"building_id": BUILDING},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    for step in (
+        "FireContext",
+        "FireBroadcast",
+        "FireAssess",
+        "FireCoordinate",
+        "FireAct",
+    ):
+        result = HANDLERS[step](result.model_copy(update={"step": step}), dependencies)
+
+    # C-1 first replies safe, then help; C-2 is safe. The later help wins.
+    roll_call = dict(result.workflow["roll_call"])
+    roll_call["responses"] = {
+        "C-1": {"intent": "need_help"},
+        "C-2": {"intent": "im_safe"},
+    }
+    result = result.model_copy(update={"workflow": {**result.workflow, "roll_call": roll_call}})
+    result = HANDLERS["FireVerify"](result.model_copy(update={"step": "FireVerify"}), dependencies)
+
+    verification = result.workflow["verification"]
+    assert verification["accounted_for"] is True
+    assert verification["needs_help"] is True
+    assert verification["help_count"] == 1

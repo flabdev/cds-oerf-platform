@@ -1336,7 +1336,54 @@ def _record_roll_call_reply(
         correlation["recipient_id"],
         {"intent": intent},
     )
+    if intent == "need_help" and recorded:
+        _alert_security_on_help(correlation, message, dependencies)
+    if intent == "unclear":
+        # Not a response: the resident stays pending and is reminded (B1).
+        return "roll_call_unclear"
     return "roll_call" if recorded else "roll_call_duplicate"
+
+
+def _alert_security_on_help(
+    correlation: dict[str, Any], message: Any, dependencies: InboundDependencies
+) -> None:
+    """Send a one-way ``security_escalation`` as soon as a resident asks for help.
+
+    Best-effort: a missing router or a send error never fails the inbound
+    record. No task token is created; this is a one-way notice to security.
+    """
+
+    if dependencies.channel_router is None:
+        return
+    function_name = os.environ.get("CHANNEL_ROUTER_FUNCTION_NAME", "").strip()
+    if not function_name:
+        return
+    try:
+        dependencies.channel_router.invoke(
+            FunctionName=function_name,
+            InvocationType="Event",
+            Payload=json.dumps(
+                {
+                    "step_name": "EngagementSendOneWay",
+                    "tenant_id": correlation["tenant_id"],
+                    "incident_id": correlation["incident_id"],
+                    "role": "security",
+                    "message": "security_help",
+                    "channel": "whatsapp",
+                    "facts": {
+                        "answer": "need_help",
+                        "building_name": correlation.get("building_name", ""),
+                    },
+                    "dedupe_key": (
+                        f"{correlation['incident_id']}:help:"
+                        f"{correlation['recipient_id']}"
+                    ),
+                },
+                separators=(",", ":"),
+            ).encode(),
+        )
+    except Exception:  # noqa: BLE001 - the alert is best-effort, never blocks the record
+        log(logger, logging.WARNING, "security help alert failed", outcome="error")
 
 
 def _nonblank(value: Any) -> str | None:

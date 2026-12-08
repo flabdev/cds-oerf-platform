@@ -59,7 +59,6 @@ from oerf.platform.storage.dynamo import is_conditional_failure, iso_z, key, n, 
 from oerf.platform.tenancy.config_resolver import (
     FileConfigRepository,
     ResolvedConfig,
-    as_cold_chain,
     get_config,
 )
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
@@ -662,26 +661,37 @@ def _configured_debounce(client: Any, table_name: str) -> DebounceStore:
 class _DynamoConfigReader:
     def __init__(self, repository: DynamoConfigRepository) -> None:
         self._repository = repository
-
     def get(self, tenant_id: str, domain: str) -> Any:
         """Resolve the domain's configuration into its typed view.
 
-        Cold chain keeps its ``ResolvedConfig``; the building fire alert pack
-        gets its own ``FireConfig``. Any other domain returns the generic
-        ``ResolvedDocument`` so a new pack needs no ingest change.
+        The pack names its own config adapter in its ``workflow.json``
+        ``runtime`` block (B3): cold chain keeps ``ResolvedConfig``, the
+        building fire alert pack gets its ``FireConfig``. A pack that names no
+        adapter returns the generic ``ResolvedDocument`` so a new pack needs no
+        ingest change.
         """
 
         document = get_config(tenant_id, domain, repository=self._repository)
-        if domain == "cold_chain_excursion":
-            return as_cold_chain(document)
-        if domain == "building_fire_alert":
-            from oerf.platform.fire.config import as_fire
-
-            return as_fire(document)
-        return document
+        adapter = _config_adapter(domain)
+        return adapter(document) if adapter is not None else document
 
     def domains(self, tenant_id: str) -> tuple[str, ...]:
         return self._repository.domains(tenant_id)
+
+
+def _config_adapter(domain: str) -> Any:
+    """The pack's config adapter callable (``module:function``), or ``None`` (B3)."""
+
+    from importlib import import_module
+
+    from oerf.platform.workflow import config_adapter_for
+
+    path = config_adapter_for(domain)
+    if not path:
+        return None
+    module_name, _, function_name = path.partition(":")
+    module = import_module(module_name)
+    return getattr(module, function_name)
 
 
 def _device_binding(

@@ -97,9 +97,9 @@ class PublishedRows(Protocol):
         """Return the active or pinned cadence policy."""
 
     def comms(
-        self, tenant_id: str, profile: str, *, version: int | None = None
+        self, tenant_id: str, profile: str, *, version: int | None = None, domain: str | None = None
     ) -> Mapping[str, Any] | None:
-        """Return the active or pinned message catalog."""
+        """Return the active or pinned message catalog for a domain and profile."""
 
     def questions(
         self, tenant_id: str, policy_id: str, *, version: int | None = None
@@ -172,9 +172,11 @@ class MemoryRows:
         return self._lookup(self._cadence, self._cadence_versions, tenant_id, policy_id, version)
 
     def comms(
-        self, tenant_id: str, profile: str, *, version: int | None = None
+        self, tenant_id: str, profile: str, *, version: int | None = None, domain: str | None = None
     ) -> Mapping[str, Any] | None:
-        return self._lookup(self._comms, self._comms_versions, tenant_id, profile, version)
+        return self._lookup(
+            self._comms, self._comms_versions, tenant_id, _comms_name(domain, profile), version
+        )
 
     def questions(
         self, tenant_id: str, policy_id: str, *, version: int | None = None
@@ -207,9 +209,9 @@ class DynamoRows:
         return _resolve_versioned(self, tenant_id, f"CADENCE#{policy_id}", version)
 
     def comms(
-        self, tenant_id: str, profile: str, *, version: int | None = None
+        self, tenant_id: str, profile: str, *, version: int | None = None, domain: str | None = None
     ) -> Mapping[str, Any] | None:
-        return _resolve_versioned(self, tenant_id, f"COMMS#{profile}", version)
+        return _resolve_versioned(self, tenant_id, f"COMMS#{_comms_name(domain, profile)}", version)
 
     def questions(
         self, tenant_id: str, policy_id: str, *, version: int | None = None
@@ -344,9 +346,9 @@ def load_message_catalog(
     if version is not None and version <= 0:
         return document
     row = (
-        store.comms(tenant_id, COMMS_PROFILE)
+        store.comms(tenant_id, COMMS_PROFILE, domain=domain)
         if version is None
-        else store.comms(tenant_id, COMMS_PROFILE, version=version)
+        else store.comms(tenant_id, COMMS_PROFILE, version=version, domain=domain)
     )
     if not isinstance(row, Mapping):
         return document
@@ -494,6 +496,7 @@ def catalog_for(
     fallback: dict[str, Any],
     *,
     version: int | None = None,
+    domain: str | None = None,
 ) -> dict[str, Any]:
     """The published catalog when a row exists. Otherwise the catalog already loaded."""
 
@@ -506,7 +509,7 @@ def catalog_for(
     if store is None or not tenant_id:
         return fallback
     try:
-        loaded = load_message_catalog(tenant_id, store=store, version=version)
+        loaded = load_message_catalog(tenant_id, store=store, version=version, domain=domain)
     except Exception:
         return fallback
     if loaded.get("source") != "dynamo":
@@ -604,6 +607,18 @@ def write_versioned(
             "version": n(version),
         },
     )
+
+
+def _comms_name(domain: str | None, profile: str) -> str:
+    """The COMMS row suffix for a domain and profile (B3 #113).
+
+    Two domains of one tenant must not share a message catalog, so the row is
+    keyed by domain: ``COMMS#{domain}#{profile}``. A blank domain keeps the
+    legacy ``{profile}`` suffix so an older row still resolves.
+    """
+
+    cleaned = (domain or "").strip()
+    return f"{cleaned}#{profile}" if cleaned else profile
 
 
 def _resolve_versioned(

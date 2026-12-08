@@ -28,8 +28,9 @@ from oerf.platform.api.claims import (
 from oerf.platform.tenancy.config_errors import DomainNotFound
 from oerf.platform.tenancy.config_resolver import ConfigInvalid, FileConfigRepository
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
-from oerf.platform.tenancy.lifecycle import delete_tenant_rows, provision, reject_secrets
+from oerf.platform.tenancy.lifecycle import delete_tenant_config, provision, reject_secrets
 from oerf.platform.tenancy.publisher import ConfigPublisher
+from oerf.platform.tenancy.schema_registry import require_domain_id
 from oerf.platform.workflow import load_workflow
 
 _ACTIONS = frozenset({"confirm_transfer", "pick_option", "cancel", "review_qa"})
@@ -190,6 +191,7 @@ def dispatch(
     idempotency_key: str | None = None,
     limit: int = 50,
     cursor: str | None = None,
+    domain: str | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Route one authorized dashboard call. Returns the status and JSON body."""
 
@@ -202,7 +204,7 @@ def dispatch(
     incident_id = _match(r"^/incidents/([^/]+)$", path)
     action_id = _match(r"^/incidents/([^/]+)/actions$", path)
     if method == "GET" and path == "/desk/metadata":
-        return _desk_metadata(principal, services)
+        return _desk_metadata(principal, services, requested_domain=domain)
     if method == "GET" and path == "/incidents":
         return _list(principal, services, limit=limit, cursor=cursor)
     if method == "GET" and incident_id and "/actions" not in path:
@@ -234,6 +236,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         idempotency_key=headers.get("idempotency-key"),
         limit=_limit(query.get("limit")),
         cursor=query.get("cursor"),
+        domain=query.get("domain"),
     )
     return {
         "statusCode": status,
@@ -293,48 +296,63 @@ def services_from_env() -> DashboardServices:
 
 
 def _desk_metadata(
-    principal: Principal, services: DashboardServices
+    principal: Principal,
+    services: DashboardServices,
+    *,
+    requested_domain: str | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """Resolve the authenticated tenant's subscribed pack and effective settings."""
+    """Resolve a subscribed pack and its effective settings (B4).
+
+    A tenant may subscribe to more than one domain, so the response names every
+    subscribed domain in ``domains`` and resolves one of them into ``domain``,
+    ``pack``, ``desk``, ``schema`` and ``settings``. ``requested_domain`` (the
+    desk's ``?domain=``) selects which; without it the first subscribed domain
+    is used. The schema is the pack's ``domain_schema`` (``read_domain_schema``),
+    not the legacy combined ``schema.json`` the fire pack does not ship.
+    """
 
     denied = _need_tenant(principal)
     if denied:
         return denied
+    tenant_id = principal.tenant_id or ""
     repository = services.repository
-    config_files = services.config_files or FileConfigRepository()
+    store: Any = (
+        repository
+        if repository is not None
+        else (services.config_files or FileConfigRepository())
+    )
     try:
-        if repository is None:
-            domains = config_files.domains(principal.tenant_id or "")
-            if not domains:
+        domains = store.domains(tenant_id)
+        if not domains:
+            return 404, {"error": "domain_not_subscribed"}
+        if requested_domain:
+            domain = require_domain_id(requested_domain)
+            if domain not in domains:
                 return 404, {"error": "domain_not_subscribed"}
-            domain = domains[0]
-            pack = config_files.read_pack(domain)
-            schema = config_files.read_schema(domain)
-            settings = _deep_merge(
-                config_files.read_defaults(domain),
-                config_files.read_tenant_config(principal.tenant_id or "", domain),
-            )
         else:
-            domains = repository.domains(principal.tenant_id or "")
-            if not domains:
-                return 404, {"error": "domain_not_subscribed"}
             domain = domains[0]
-            pack = repository.read_pack(domain)
-            schema = repository.read_schema(domain)
-            settings = _deep_merge(
-                repository.read_defaults(domain),
-                repository.read_tenant_config(principal.tenant_id or "", domain),
-            )
+        pack = store.read_pack(domain)
+        schema = store.read_domain_schema(domain)
+        settings = _deep_merge(
+            store.read_defaults(domain),
+            store.read_tenant_config(tenant_id, domain),
+        )
         desk = _desk_contract(pack, domain)
     except (ConfigInvalid, DomainNotFound, ValueError) as exc:
         return 503, {"error": "configuration_invalid", "message": str(exc)}
-    return 200, {
+    body: dict[str, Any] = {
         "domain": domain,
+        "domains": list(domains),
         "pack": pack,
         "desk": desk,
         "schema": schema,
-        "settings": settings,
     }
+    # B3 #118: the effective settings may carry secrets-adjacent values, so only
+    # a tenant admin (or platform admin) sees them. Another role gets labels and
+    # states only.
+    if principal.role in _ADMIN_ROLES:
+        body["settings"] = settings
+    return 200, body
 
 
 def _desk_contract(pack: dict[str, Any], domain: str) -> dict[str, Any]:
@@ -481,16 +499,16 @@ def _admin(
     scoped = _admin_tenant(principal, tenant_id)
     if scoped is None:
         return 403, {"error": "forbidden"}
-    if method == "DELETE" and path == f"/admin/tenants/{tenant_id}":
+    if method == "DELETE" and path == f"/admin/tenants/{tenant_id}/config":
         if principal.role != PLATFORM_ADMIN_GROUP or services.repository is None:
             return 403, {"error": "forbidden"}
-        deleted = delete_tenant_rows(
+        deleted = delete_tenant_config(
             services.repository._client,
             services.repository._table,
             tenant_id,
         )
-        _audit(services, principal, tenant_id, "delete_tenant")
-        return 200, {"deleted": deleted}
+        _audit(services, principal, tenant_id, "delete_tenant_config")
+        return 200, {"deleted_config_rows": deleted}
 
     catalog = _match(r"^/admin/tenants/[^/]+/(contacts|facilities|faultcodes)$", path)
     if catalog:

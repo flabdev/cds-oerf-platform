@@ -59,7 +59,7 @@
             ]
           },
           "debounce_readings": { "type": "integer", "minimum": 1 },
-          "reason_code": { "enum": ["HC-013", "HC-014", "HC-022", "HC-023"] },
+          "reason_code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]+$" },
           "window_seconds": { "type": "integer", "minimum": 1 }
         }
       }

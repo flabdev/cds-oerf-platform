@@ -61,10 +61,10 @@ MIRRORS = ("approval", "facility", "containment", "qa")
 
 #: Every step the definition can dispatch. The six handlers OERF-202 delivers
 #: cover a subset of these; the rest arrive with OERF-203, OERF-206 and OERF-207.
-#: The ``Fire*`` names are the building fire alert pack (K20). They are prefixed
-#: so they never collide with a cold-chain step name, which lets one process
-#: hold both domains' steps in the shared maps.
-STEPS = frozenset(
+#: Cold-chain names are the platform default. Each pack's own steps (K20, B3)
+#: are merged in from the packs' workflow manifests, so the core names no
+#: domain's step: ``merged_step_runtime`` is the single source.
+_COLD_CHAIN_STEPS = frozenset(
     {
         OPEN,
         GATHER_CONTEXT,
@@ -86,23 +86,19 @@ STEPS = frozenset(
         RECORD_FAILURE,
         ESCALATE,
         CANCEL,
-        "FireOpen",
-        "FireContext",
-        "FireBroadcast",
-        "FireAssess",
-        "FireCoordinate",
-        "FireAct",
-        "FireVerify",
-        "FireRecordAccounted",
-        "FireBeginDisposition",
-        "FireGenerateReport",
-        "FireClose",
-        "FireNoResponse",
-        "FireRecordFailure",
-        "FireEscalate",
-        "FireCancel",
     }
 )
+
+
+def _pack_steps() -> frozenset[str]:
+    """The pack-declared step names, merged across every installed pack (B3)."""
+
+    from oerf.platform.workflow import merged_step_runtime
+
+    return frozenset(merged_step_runtime())
+
+
+STEPS = _COLD_CHAIN_STEPS | _pack_steps()
 
 #: Keys a task event may carry into ``parse_envelope``. Catch results such as
 #: ``failure`` and stub flags such as ``no_response`` are dropped so

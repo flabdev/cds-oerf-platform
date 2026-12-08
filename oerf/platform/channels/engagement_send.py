@@ -38,6 +38,7 @@ def send_engagement(event: dict[str, Any], *, ports: Any | None = None) -> dict[
             tenant if isinstance(tenant, str) else None,
             built.messages,
             version=pinned_comms_version(workflow),
+            domain=_domain(workflow),
         )
     token_text = token.strip() if isinstance(token, str) else ""
     if not token_text:

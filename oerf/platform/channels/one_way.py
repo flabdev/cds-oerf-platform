@@ -191,6 +191,7 @@ def send_one_way(
                 tenant,
                 built.messages,
                 version=pinned_comms_version(event),
+                domain=event.get("domain") if isinstance(event.get("domain"), str) else None,
             )
     try:
         return _send(event, built, now or datetime.now(UTC))

@@ -354,12 +354,23 @@ def _resource_candidate(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _resource_origin(workflow: Mapping[str, Any], context: Mapping[str, Any]) -> GeoPoint | None:
-    """The incident's location from the trigger reading, when it has one."""
+    """The incident's location from the trigger reading, when it has one.
+
+    The reading may carry the coordinates at the top level or nested under
+    ``location`` (B3 #119); both are read.
+    """
 
     trigger = mapping(workflow, "trigger") or mapping(context, "trigger") or {}
+    location = mapping(trigger, "location") or {}
     lat = _finite_float(field(trigger, "latitude"))
     lon = _finite_float(field(trigger, "longitude"))
+    if lat is None:
+        lat = _finite_float(field(location, "latitude"))
+    if lon is None:
+        lon = _finite_float(field(location, "longitude"))
     if lat is None or lon is None:
+        return None
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
         return None
     return GeoPoint(lat=lat, lon=lon)
 
@@ -394,9 +405,9 @@ def _diagnose_candidates(
         declared = load_resources(domain)
         if declared.types:
             primary = declared.types[0].id
-            typed = [row for row in rows if (row.get("type") or "") == primary]
-            if typed:
-                rows = typed
+            # B3 #119: when the pack names a primary type, rank only that type.
+            # A tenant with none of it gets no candidates, not every type.
+            rows = [row for row in rows if (row.get("type") or "") == primary]
         candidates = [_resource_candidate(row) for row in rows]
         if declared.ranking == RANKING_DISTANCE:
             origin = _resource_origin(workflow, context)
@@ -2151,8 +2162,13 @@ def cancel(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnvelo
     return _apply_hop(envelope, dependencies, "CANCELLED")
 
 
-# The building fire alert pack registers its own step handlers here (K20).
-# Importing the module is the registration: each handler decorates itself with
-# ``@handles("Fire...")`` into the same map. It is imported last so the shared
-# names above exist first and there is no import cycle.
-from oerf.platform.fire import handlers as _fire_handlers  # noqa: E402,F401
+# Every pack registers its own step handlers by importing its handler module
+# (K20, B3). The handler modules are named by the packs' ``workflow.json``
+# ``runtime`` blocks, so the core holds no pack's module path. They are imported
+# last so the shared names above exist first and there is no import cycle.
+from oerf.platform.workflow import pack_handler_modules as _pack_handler_modules  # noqa: E402
+
+for _handler_module in _pack_handler_modules():  # noqa: E402
+    import importlib as _importlib  # noqa: E402
+
+    _importlib.import_module(_handler_module)

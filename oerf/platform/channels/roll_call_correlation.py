@@ -36,20 +36,21 @@ class DynamoRollCallCorrelation:
         broadcast_id: str,
         recipient_id: str,
         provider_msg_id: str,
+        building_name: str = "",
     ) -> None:
         now = epoch_seconds(self._clock())
-        self._client.put_item(
-            TableName=self._table,
-            Item={
-                **key(f"ROLLCALLMSG#{provider_msg_id}", "META"),
-                "tenant_id": s(tenant_id),
-                "incident_id": s(incident_id),
-                "broadcast_id": s(broadcast_id),
-                "recipient_id": s(recipient_id),
-                "created_at": s(iso_z(self._clock())),
-                "expires_at": n(now + RETENTION_SECONDS),
-            },
-        )
+        item: dict[str, Any] = {
+            **key(f"ROLLCALLMSG#{provider_msg_id}", "META"),
+            "tenant_id": s(tenant_id),
+            "incident_id": s(incident_id),
+            "broadcast_id": s(broadcast_id),
+            "recipient_id": s(recipient_id),
+            "created_at": s(iso_z(self._clock())),
+            "expires_at": n(now + RETENTION_SECONDS),
+        }
+        if building_name:
+            item["building_name"] = s(building_name)
+        self._client.put_item(TableName=self._table, Item=item)
 
     def lookup(self, provider_msg_id: str) -> dict[str, Any] | None:
         loaded = self._client.get_item(
@@ -64,11 +65,13 @@ class DynamoRollCallCorrelation:
             "incident_id": text(item["incident_id"]),
             "broadcast_id": text(item["broadcast_id"]),
             "recipient_id": text(item["recipient_id"]),
+            "building_name": text(item["building_name"]) if item.get("building_name") else "",
         }
 
 
-#: The closed vocabulary a resident reply maps onto.
-SAFE_WORDS = frozenset({"im safe", "i'm safe", "i am safe", "safe", "ok", "okay"})
+#: The closed vocabulary a resident reply maps onto. B1: ``ok``/``okay`` are
+#: acknowledgements, not a safety answer, so they are not "safe".
+SAFE_WORDS = frozenset({"im safe", "i'm safe", "i am safe", "safe"})
 HELP_WORDS = frozenset({"help", "i need help", "need help", "sos", "trapped"})
 
 

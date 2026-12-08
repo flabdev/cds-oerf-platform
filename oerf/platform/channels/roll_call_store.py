@@ -39,7 +39,7 @@ class DynamoRollCallStore:
         self, tenant_id: str, incident_id: str, broadcast_id: str, recipient_id: str,
         response: dict[str, Any],
     ) -> bool:
-        """Record the first reply from a listed recipient; others are rejected."""
+        """Record a reply from a listed recipient; ``unclear`` is not a response."""
 
         roll_call = self.get(tenant_id, incident_id, broadcast_id)
         if roll_call is None:
@@ -77,6 +77,7 @@ def _encode(roll_call: RollCall) -> dict[str, Any]:
         "deadline": roll_call.deadline.astimezone(UTC).isoformat(),
         "escalation_list": list(roll_call.escalation_list),
         "responses": dict(roll_call.responses),
+        "history": list(roll_call.history),
         "reminders_sent": roll_call.reminders_sent,
         "escalated": roll_call.escalated,
     }
@@ -96,6 +97,7 @@ def _decode(item: dict[str, Any]) -> RollCall:
         deadline=parsed,
         escalation_list=tuple(str(item) for item in document.get("escalation_list", [])),
         responses=dict(document.get("responses", {})),
+        history=list(document.get("history", [])),
         reminders_sent=int(document.get("reminders_sent", 0)),
         escalated=bool(document.get("escalated", False)),
     )

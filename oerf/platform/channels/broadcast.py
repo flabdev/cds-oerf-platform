@@ -25,6 +25,7 @@ class RollCall:
     deadline: datetime
     escalation_list: tuple[str, ...] = ()
     responses: dict[str, dict[str, Any]] = field(default_factory=dict)
+    history: list[dict[str, Any]] = field(default_factory=list)
     reminders_sent: int = 0
     escalated: bool = False
 
@@ -56,6 +57,15 @@ class RollCall:
         return len(self.responses) == len(self.recipients)
 
     @property
+    def needs_help(self) -> bool:
+        """Whether any recorded response is a help request (B1)."""
+
+        return any(
+            isinstance(response, dict) and response.get("intent") == "need_help"
+            for response in self.responses.values()
+        )
+
+    @property
     def status(self) -> str:
         if self.accounted_for:
             return "COMPLETE"
@@ -68,10 +78,25 @@ class RollCall:
         return tuple(recipient for recipient in self.recipients if recipient not in self.responses)
 
     def record_response(self, recipient_id: str, response: dict[str, Any]) -> bool:
-        """Record the first response from a listed recipient; others are rejected."""
-        if recipient_id not in self.recipients or recipient_id in self.responses:
+        """Record a reply from a listed recipient (B1).
+
+        An ``unclear`` reply is not a response: the recipient stays pending so
+        they are re-asked and reminded. Any other reply is recorded and
+        replaces an earlier one (a later ``need_help`` overrides an earlier
+        safe reply, and vice versa); every reply is kept in ``history``. A
+        recipient not on the list is rejected.
+        """
+
+        if recipient_id not in self.recipients:
             return False
-        self.responses[recipient_id] = dict(response)
+        entry = dict(response)
+        intent = entry.get("intent")
+        if intent == "unclear":
+            # Not a response: the recipient stays pending so they are re-asked
+            # and reminded. Nothing is recorded (B1).
+            return False
+        self.responses[recipient_id] = entry
+        self.history.append({"recipient_id": recipient_id, **entry})
         return True
 
     def reminder_batch(
@@ -150,7 +175,14 @@ def broadcast(
         if contact_id:
             facts["contact_id"] = contact_id
         per_recipient["facts"] = facts
-        outcome = send(per_recipient)
+        # B3 #116: one recipient's failure must not lose the ones already sent.
+        # Each send is caught and reported as that recipient's outcome, so the
+        # caller sees a partial result rather than an all-or-nothing error.
+        try:
+            outcome = send(per_recipient)
+        except Exception:  # noqa: BLE001 - a per-recipient failure is data, not a crash
+            results.append({"recipient_id": recipient_id, "status": "failed"})
+            continue
         results.append({"recipient_id": recipient_id, **outcome})
     return results
 

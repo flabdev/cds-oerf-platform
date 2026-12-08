@@ -8,6 +8,7 @@ incident, and it does not call AWS.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from importlib.resources import files
 from math import isfinite
@@ -56,6 +57,10 @@ class TriggerConfig(BaseModel):
     debounce_readings: int
 
 
+#: A pack-style reason code (``SMOKE_DETECTED``, ``HC-014``). B7.
+_REASON_CODE = re.compile(r"^[A-Z][A-Z0-9_]+$")
+
+
 class GenericTriggerConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -69,11 +74,11 @@ class GenericTriggerConfig(BaseModel):
     @field_validator("reason_code")
     @classmethod
     def supported_reason_code(cls, value: str) -> str:
-        # The reason code is opaque routing data the pack supplies; the
-        # platform does not enumerate a domain's codes. Cold chain's codes
-        # (HC-013/014/022/023) still pass; a second pack supplies its own.
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError("reason_code must be a non-empty string")
+        # The reason code is opaque routing data the pack supplies; the platform
+        # does not enumerate a domain's codes. B7: require a pack-style code
+        # (``SMOKE_DETECTED``, ``HC-014``) rather than free text or an audit row id.
+        if not isinstance(value, str) or not _REASON_CODE.fullmatch(value.strip()):
+            raise ValueError("reason_code must match ^[A-Z][A-Z0-9_]+$")
         return value.strip()
 
     @field_validator("threshold")

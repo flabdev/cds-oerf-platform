@@ -312,5 +312,298 @@
         "handler": "oerf.platform.cadence.engagement_lifecycle.handler"
       }
     ]
+  },
+  "runtime": {
+    "transitions": {
+      "OPEN": [
+        "CANCELLED",
+        "DIAGNOSING"
+      ],
+      "DIAGNOSING": [
+        "ASSESSING",
+        "CANCELLED",
+        "ESCALATED"
+      ],
+      "ASSESSING": [
+        "AWAITING_APPROVAL",
+        "CANCELLED",
+        "ESCALATED",
+        "SECURING_FACILITY"
+      ],
+      "AWAITING_APPROVAL": [
+        "CANCELLED",
+        "ESCALATED",
+        "SECURING_FACILITY"
+      ],
+      "SECURING_FACILITY": [
+        "CANCELLED",
+        "ESCALATED",
+        "IN_TRANSIT"
+      ],
+      "ESCALATED": [
+        "CANCELLED",
+        "SECURING_FACILITY",
+        "VERIFYING"
+      ],
+      "IN_TRANSIT": [
+        "CANCELLED",
+        "ESCALATED",
+        "VERIFYING"
+      ],
+      "VERIFYING": [
+        "CANCELLED",
+        "CONTAINED",
+        "ESCALATED",
+        "REOPENED"
+      ],
+      "CONTAINED": [
+        "AWAITING_DISPOSITION",
+        "CANCELLED",
+        "REOPENED"
+      ],
+      "REOPENED": [
+        "CANCELLED",
+        "VERIFYING"
+      ],
+      "AWAITING_DISPOSITION": [
+        "AWAITING_DISPOSITION",
+        "CANCELLED",
+        "CLOSED",
+        "REOPENED"
+      ],
+      "CLOSED": [],
+      "CANCELLED": []
+    },
+    "positions": {
+      "OPEN": {
+        "stage": "OPEN",
+        "accepts": [
+          "OPEN"
+        ],
+        "target": "OPEN"
+      },
+      "GatherContext": {
+        "stage": "DIAGNOSING",
+        "accepts": [
+          "OPEN"
+        ],
+        "target": "DIAGNOSING",
+        "downstream": [
+          "ASSESSING",
+          "DIAGNOSING"
+        ]
+      },
+      "Diagnose": {
+        "stage": "DIAGNOSING",
+        "accepts": [
+          "DIAGNOSING"
+        ],
+        "target": null,
+        "downstream": [
+          "ASSESSING",
+          "DIAGNOSING"
+        ]
+      },
+      "Assess": {
+        "stage": "ASSESSING",
+        "accepts": [
+          "DIAGNOSING"
+        ],
+        "target": "ASSESSING",
+        "downstream": [
+          "ASSESSING",
+          "AWAITING_APPROVAL",
+          "ESCALATED",
+          "SECURING_FACILITY"
+        ]
+      },
+      "Approval": {
+        "stage": "AWAITING_APPROVAL",
+        "accepts": [
+          "ASSESSING",
+          "AWAITING_APPROVAL"
+        ],
+        "target": "AWAITING_APPROVAL"
+      },
+      "SecureFacility": {
+        "stage": "SECURING_FACILITY",
+        "accepts": [
+          "ASSESSING",
+          "AWAITING_APPROVAL"
+        ],
+        "target": "SECURING_FACILITY",
+        "downstream": [
+          "IN_TRANSIT",
+          "SECURING_FACILITY"
+        ]
+      },
+      "SecureFacilityFallback": {
+        "stage": "SECURING_FACILITY",
+        "accepts": [
+          "SECURING_FACILITY"
+        ],
+        "target": "SECURING_FACILITY",
+        "downstream": [
+          "IN_TRANSIT",
+          "SECURING_FACILITY"
+        ]
+      },
+      "Act": {
+        "stage": "IN_TRANSIT",
+        "accepts": [
+          "ASSESSING",
+          "AWAITING_APPROVAL",
+          "SECURING_FACILITY"
+        ],
+        "target": "IN_TRANSIT",
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED",
+          "CONTAINED",
+          "IN_TRANSIT",
+          "REOPENED",
+          "VERIFYING"
+        ]
+      },
+      "Verify": {
+        "stage": "VERIFYING",
+        "accepts": [
+          "AWAITING_DISPOSITION",
+          "IN_TRANSIT",
+          "REOPENED",
+          "VERIFYING"
+        ],
+        "target": "VERIFYING",
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED",
+          "CONTAINED",
+          "REOPENED"
+        ]
+      },
+      "RecordContainment": {
+        "stage": "CONTAINED",
+        "accepts": [
+          "VERIFYING"
+        ],
+        "target": "CONTAINED",
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED",
+          "CONTAINED"
+        ]
+      },
+      "BeginDisposition": {
+        "stage": "AWAITING_DISPOSITION",
+        "accepts": [
+          "CONTAINED"
+        ],
+        "target": "AWAITING_DISPOSITION",
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED"
+        ]
+      },
+      "HandleReopen": {
+        "stage": "REOPENED",
+        "accepts": [
+          "AWAITING_DISPOSITION",
+          "CONTAINED",
+          "REOPENED",
+          "VERIFYING"
+        ],
+        "target": "REOPENED",
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED",
+          "REOPENED",
+          "VERIFYING"
+        ]
+      },
+      "GenerateReport": {
+        "stage": "AWAITING_DISPOSITION",
+        "accepts": [
+          "AWAITING_DISPOSITION",
+          "CONTAINED"
+        ],
+        "target": "AWAITING_DISPOSITION",
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED"
+        ]
+      },
+      "NoResponse": {
+        "stage": "AWAITING_APPROVAL",
+        "accepts": [
+          "AWAITING_APPROVAL"
+        ],
+        "target": null,
+        "downstream": [
+          "AWAITING_APPROVAL"
+        ]
+      },
+      "QA": {
+        "stage": "AWAITING_DISPOSITION",
+        "accepts": [
+          "AWAITING_DISPOSITION",
+          "CONTAINED"
+        ],
+        "target": null,
+        "downstream": [
+          "AWAITING_DISPOSITION",
+          "CLOSED"
+        ]
+      },
+      "Close": {
+        "stage": "CLOSED",
+        "accepts": [
+          "AWAITING_DISPOSITION"
+        ],
+        "target": "CLOSED",
+        "downstream": [
+          "CLOSED"
+        ]
+      },
+      "RecordFailure": {
+        "stage": "ESCALATED",
+        "accepts": [
+          "ASSESSING",
+          "AWAITING_APPROVAL",
+          "AWAITING_DISPOSITION",
+          "CANCELLED",
+          "CLOSED",
+          "CONTAINED",
+          "DIAGNOSING",
+          "ESCALATED",
+          "IN_TRANSIT",
+          "OPEN",
+          "REOPENED",
+          "SECURING_FACILITY",
+          "VERIFYING"
+        ],
+        "target": null
+      },
+      "Escalate": {
+        "stage": "ESCALATED",
+        "accepts": [
+          "ASSESSING",
+          "AWAITING_APPROVAL",
+          "AWAITING_DISPOSITION",
+          "CANCELLED",
+          "CLOSED",
+          "CONTAINED",
+          "DIAGNOSING",
+          "ESCALATED",
+          "IN_TRANSIT",
+          "OPEN",
+          "REOPENED",
+          "SECURING_FACILITY",
+          "VERIFYING"
+        ],
+        "target": null
+      }
+    },
+    "handlers": "oerf.platform.agent.handlers",
+    "config_adapter": "oerf.platform.tenancy.config_resolver:as_cold_chain"
   }
 }

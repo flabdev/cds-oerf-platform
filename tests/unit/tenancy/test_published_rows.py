@@ -10,7 +10,7 @@ from oerf.platform.tenancy.config_errors import ConfigInvalid, DomainNotFound
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.lifecycle import (
     check_domains,
-    delete_tenant_rows,
+    delete_tenant_config,
     provision,
     reject_secrets,
 )
@@ -119,6 +119,33 @@ def test_published_comms_row_replaces_the_catalog() -> None:
     assert loaded["source"] == "dynamo"
     assert loaded["version"] == 3
     assert loaded["messages"]["driver_checkin"]["sms"] == "from-the-row"
+
+
+def test_comms_is_keyed_by_domain() -> None:
+    """B3 #113: two domains of one tenant must not share a message catalog."""
+
+    store = MemoryRows(
+        comms={
+            ("t1", "cold_chain_excursion#default"): {
+                "version": 2,
+                "messages": {"driver_checkin": {"sms": "cold"}},
+            },
+            ("t1", "building_fire_alert#default"): {
+                "version": 5,
+                "messages": {"resident_alert": {"whatsapp": "fire"}},
+            },
+        }
+    )
+
+    cold = load_message_catalog("t1", store=store, domain="cold_chain_excursion")
+    fire = load_message_catalog("t1", store=store, domain="building_fire_alert")
+
+    assert cold["source"] == "dynamo"
+    assert cold["version"] == 2
+    assert cold["messages"]["driver_checkin"]["sms"] == "cold"
+    assert fire["source"] == "dynamo"
+    assert fire["version"] == 5
+    assert fire["messages"]["resident_alert"]["whatsapp"] == "fire"
 
 
 def test_missing_platform_settings_keep_the_current_constants() -> None:
@@ -237,7 +264,7 @@ def test_delete_removes_only_that_tenant() -> None:
     repository.register_tenant("t9", ["cold_chain_excursion"])
     repository.register_tenant("t2", ["cold_chain_excursion"])
 
-    deleted = delete_tenant_rows(client, "tenant", "t9")
+    deleted = delete_tenant_config(client, "tenant", "t9")
 
     assert deleted == 1
     assert repository.domains("t9") == ()
@@ -247,7 +274,7 @@ def test_delete_removes_only_that_tenant() -> None:
 def test_delete_follows_every_query_page() -> None:
     client = _PagingTenantClient()
 
-    deleted = delete_tenant_rows(client, "tenant", "t9")
+    deleted = delete_tenant_config(client, "tenant", "t9")
 
     assert deleted == 2
     assert len(client.queries) == 2

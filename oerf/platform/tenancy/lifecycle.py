@@ -80,8 +80,14 @@ def provision(
     }
 
 
-def delete_tenant_rows(client: Any, table: str, tenant_id: str) -> int:
-    """Delete every item stored under ``TENANT#{id}`` on one table.
+def delete_tenant_config(client: Any, table: str, tenant_id: str) -> int:
+    """Delete the tenant's **config** rows under ``TENANT#{id}`` on one table.
+
+    This is deliberately narrow (B3 #113): it clears the tenant's configuration
+    rows (``META``, ``CONFIG#``, ``CADENCE#``, ``COMMS#``, ``PROFILE`` and the
+    rest of the ``TENANT#{id}`` partition). It does **not** touch incidents,
+    routing rows, S3 objects, or Cognito users, which live under other keys and
+    stores. Call it "delete tenant config", not "delete tenant".
 
     The partition key is the tenant, so this is a query rather than a table
     scan. Query pages are followed until ``LastEvaluatedKey`` is absent.

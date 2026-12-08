@@ -125,7 +125,8 @@
           "dedupe_key.$": "States.Format('{}:rollcall', $.incident_id)",
           "recipients.$": "$.workflow.roll_call.recipients",
           "facts": {
-            "building_id.$": "$.shipment_id"
+            "building_id.$": "$.shipment_id",
+            "building_name.$": "$.workflow.context.building_name"
           }
         }
       },

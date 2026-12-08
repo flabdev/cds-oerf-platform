@@ -328,7 +328,7 @@ def test_generic_registered_measurement_opens_incident_using_configured_reason()
                 metric=GENERIC_SCALAR_SIGNAL.metric,
                 operator="above",
                 threshold=10,
-                reason_code="HC-014",
+                reason_code="GENERIC_HIGH",
                 debounce_readings=1,
             )]})
 
@@ -347,12 +347,12 @@ def test_generic_registered_measurement_opens_incident_using_configured_reason()
 
     assert result["status"] == "triggered"
     incident = deps.incidents.get("t1", result["incident_id"])
-    assert incident.reason == "HC-014"
+    assert incident.reason == "GENERIC_HIGH"
     assert incident.domain == "cold_chain_excursion"
     workflow = deps.executions.calls[0]["input"]["workflow"]
     assert workflow["trigger"]["metric"] == "generic_metric"
     assert workflow["trigger"]["value"] == 12.5
-    assert workflow["trigger"]["reason"] == "HC-014"
+    assert workflow["trigger"]["reason"] == "GENERIC_HIGH"
     readings = deps.incidents.readings("t1", incident.incident_id)
     assert readings[-1]["metric"] == "generic_metric"
     assert readings[-1]["value"] == 12.5

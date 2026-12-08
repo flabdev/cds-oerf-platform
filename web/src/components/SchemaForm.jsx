@@ -2,6 +2,7 @@ import { useState } from "react";
 
 export function SchemaForm({ schema, value, onChange }) {
   const properties = schema?.properties && typeof schema.properties === "object" ? schema.properties : {};
+  const required = Array.isArray(schema?.required) ? schema.required : [];
   return (
     <div className="schema-form">
       {Object.entries(properties).map(([key, field]) => {
@@ -16,6 +17,7 @@ export function SchemaForm({ schema, value, onChange }) {
             schema={field}
             value={current}
             structured={structured}
+            required={required.includes(key)}
             onValue={(next) => onChange({ ...value, [key]: next })}
           />
         );
@@ -24,7 +26,7 @@ export function SchemaForm({ schema, value, onChange }) {
   );
 }
 
-function SchemaField({ name, title, schema, value, structured, onValue }) {
+function SchemaField({ name, title, schema, value, structured, required, onValue }) {
   const [jsonText, setJsonText] = useState(() => JSON.stringify(value ?? emptyFor(schema), null, 2));
   const [error, setError] = useState("");
   if (structured) {
@@ -70,7 +72,7 @@ function SchemaField({ name, title, schema, value, structured, onValue }) {
         min={schema.minimum}
         max={schema.maximum}
         step={schema.type === "integer" ? 1 : "any"}
-        required={schema.required === true}
+        required={required}
         value={value ?? ""}
         onChange={(event) => {
           const raw = event.target.value;

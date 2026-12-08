@@ -58,7 +58,7 @@ class _Shipments:
 
 class _Configs:
     def get(self, tenant_id: str, domain: str):
-        from oerf.platform.fire.config import as_fire
+        from domains.building_fire_alert.runtime.config import as_fire
         from oerf.platform.tenancy.config_resolver import get_config
 
         return as_fire(get_config(tenant_id, domain))

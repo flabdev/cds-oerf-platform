@@ -91,3 +91,20 @@ def test_ties_break_on_the_resource_id() -> None:
     ranked = rank_by_distance(origin, resources)
 
     assert [item.resource_id for item in ranked] == ["A", "B"]
+
+
+def test_nan_and_out_of_range_coordinates_are_dropped() -> None:
+    """B3 #119: a non-finite or out-of-globe coordinate cannot be ranked."""
+
+    origin = GeoPoint(lat=17.45, lon=78.41)
+    resources = [
+        _point("GOOD", 17.46, 78.41),
+        _point("NAN", float("nan"), 78.41),
+        _point("INF", float("inf"), 78.41),
+        _point("LAT_HIGH", 120.0, 78.41),
+        _point("LON_HIGH", 17.46, 200.0),
+    ]
+
+    ranked = rank_by_distance(origin, resources)
+
+    assert [item.resource_id for item in ranked] == ["GOOD"]

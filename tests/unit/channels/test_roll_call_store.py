@@ -36,19 +36,45 @@ def test_round_trip_preserves_recipients_and_deadline() -> None:
     assert loaded.accounted_for is False
 
 
-def test_record_response_is_first_write_only() -> None:
+def test_a_later_reply_replaces_an_earlier_one_and_keeps_history() -> None:
+    """B1: "I'm safe" then "I'm trapped" ends as help, and history is kept."""
+
     store = DynamoRollCallStore(FakeDynamoClient(), TABLE)
     store.create(_roll_call())
 
     assert store.record_response("t3", "INC-1", "roll-call", "C-1", {"intent": "im_safe"})
-    # A second reply from the same recipient is rejected.
-    assert not store.record_response("t3", "INC-1", "roll-call", "C-1", {"intent": "need_help"})
+    # A later help reply overrides the earlier safe reply (B1).
+    assert store.record_response("t3", "INC-1", "roll-call", "C-1", {"intent": "need_help"})
     # A recipient not on the list is rejected.
     assert not store.record_response("t3", "INC-1", "roll-call", "C-9", {"intent": "im_safe"})
 
     loaded = store.get("t3", "INC-1", "roll-call")
     assert loaded is not None
+    assert loaded.responses["C-1"] == {"intent": "need_help"}
+    assert loaded.needs_help is True
+    assert [entry["intent"] for entry in loaded.history if entry["recipient_id"] == "C-1"] == [
+        "im_safe",
+        "need_help",
+    ]
     assert loaded.response_count == 1
+
+
+def test_unclear_is_not_a_response_and_keeps_the_recipient_pending() -> None:
+    """B1: an unclear reply is not recorded, so the resident is still reminded."""
+
+    store = DynamoRollCallStore(FakeDynamoClient(), TABLE)
+    store.create(_roll_call())
+
+    assert not store.record_response("t3", "INC-1", "roll-call", "C-1", {"intent": "unclear"})
+    assert store.record_response("t3", "INC-1", "roll-call", "C-1", {"intent": "im_safe"})
+
+    loaded = store.get("t3", "INC-1", "roll-call")
+    assert loaded is not None
+    assert loaded.responses["C-1"] == {"intent": "im_safe"}
+    assert [entry["intent"] for entry in loaded.history if entry["recipient_id"] == "C-1"] == [
+        "im_safe",
+    ]
+    assert loaded.accounted_for is False  # the second resident has not replied
 
 
 def test_another_tenant_cannot_satisfy_the_roll_call() -> None:

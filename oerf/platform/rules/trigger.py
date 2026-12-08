@@ -133,6 +133,7 @@ def _breach_reason(
             return "TEMPERATURE_ABOVE_MAX"
         if temperature_c < lower:
             return "TEMPERATURE_BELOW_MIN"
+        return None
     raise ValueError(f"unsupported trigger condition {condition!r}")
 
 
