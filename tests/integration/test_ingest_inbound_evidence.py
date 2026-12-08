@@ -53,7 +53,7 @@ class _Executions:
     def __init__(self):
         self.calls: list[dict] = []
 
-    def start(self, *, name: str, input: dict) -> str:
+    def start(self, *, name: str, input: dict, domain: str | None = None) -> str:
         self.calls.append({"name": name, "input": input})
         return f"arn:aws:states:us-east-1:123456789012:execution:test:{name}"
 

@@ -232,8 +232,13 @@ def test_fallback_report_uses_each_facility_decision(monkeypatch) -> None:
     assert "FAC-B (accepted)" in facility
 
 
-@pytest.mark.parametrize("reason", ["declined", "no_answer"])
-def test_fallback_decline_or_timeout_reports_the_escalation(monkeypatch, reason: str) -> None:
+@pytest.mark.parametrize(
+    ("reason", "wording"),
+    [("declined", "declined"), ("no_answer", "no answer")],
+)
+def test_fallback_decline_or_timeout_reports_the_escalation(
+    monkeypatch, reason: str, wording: str
+) -> None:
     incident = _stored_incident()
     incident["state"] = "ESCALATED"
     incident["timeline_rows"] = [
@@ -261,8 +266,10 @@ def test_fallback_decline_or_timeout_reports_the_escalation(monkeypatch, reason:
     facility = _section(html, "facility", "actions")
 
     assert "FAC-A (declined)" in facility
-    assert "FAC-B (declined)" in facility
+    assert f"FAC-B ({wording})" in facility
     assert "FAC-B (accepted)" not in facility
+    if reason == "no_answer":
+        assert "FAC-B (declined)" not in facility
     assert "ESCALATED" in _section(html, "incident", "shipment")
     assert "ESCALATED" in _section(html, "state_timeline", "diagnosis")
 

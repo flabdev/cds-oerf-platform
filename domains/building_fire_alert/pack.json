@@ -1,0 +1,40 @@
+{
+  "id": "building_fire_alert",
+  "version": 1,
+  "domain_schema": "domain_schema.json",
+  "desk": {
+    "labels": {
+      "product": "Building",
+      "product_plural": "Buildings",
+      "resource_plural": "Assembly points",
+      "temperature": "Temperature",
+      "range": "Safe range",
+      "allowance": "Response window",
+      "desk": "Fire alert desk"
+    },
+    "units": {
+      "temperature": "°C",
+      "time": "min"
+    }
+  },
+  "resources": {
+    "ranking": "distance",
+    "types": [
+      {"id": "assembly_point", "label": "Assembly point", "roles": ["security"]},
+      {"id": "fire_station", "label": "Fire station", "roles": ["fire_brigade"]}
+    ]
+  },
+  "report": {
+    "sections": [
+      {"id": "incident", "title": "Incident"},
+      {"id": "building", "title": "Building"},
+      {"id": "state_timeline", "title": "State timeline"},
+      {"id": "signal_chart", "title": "Signal chart"},
+      {"id": "roll_call", "title": "Roll call"},
+      {"id": "resources", "title": "Resources"},
+      {"id": "actions", "title": "Actions"},
+      {"id": "disposition", "title": "Disposition"},
+      {"id": "decision_trace", "title": "Decision trace"}
+    ]
+  }
+}

@@ -1,0 +1,290 @@
+{
+  "domain": "building_fire_alert",
+  "version": 1,
+  "state_machine_slug": "building-fire",
+  "asl_file": "statemachine.asl.json",
+  "engage_asl_file": "engage_party.asl.json",
+  "stages": [
+    {
+      "id": "detect",
+      "label": "Detect"
+    },
+    {
+      "id": "understand",
+      "label": "Understand"
+    },
+    {
+      "id": "assess",
+      "label": "Assess"
+    },
+    {
+      "id": "coordinate",
+      "label": "Coordinate"
+    },
+    {
+      "id": "act",
+      "label": "Act"
+    },
+    {
+      "id": "verify",
+      "label": "Verify"
+    },
+    {
+      "id": "close",
+      "label": "Close"
+    }
+  ],
+  "statuses": [
+    {
+      "state": "OPEN",
+      "label": "Open",
+      "tone": "neutral",
+      "stage": "detect"
+    },
+    {
+      "state": "ALERTING",
+      "label": "Alerting",
+      "tone": "info",
+      "stage": "understand"
+    },
+    {
+      "state": "ROLL_CALL",
+      "label": "Roll call",
+      "tone": "amber",
+      "stage": "understand"
+    },
+    {
+      "state": "ASSESSING",
+      "label": "Assessing",
+      "tone": "info",
+      "stage": "assess"
+    },
+    {
+      "state": "DISPATCHING",
+      "label": "Dispatching",
+      "tone": "amber",
+      "stage": "coordinate"
+    },
+    {
+      "state": "RESPONDING",
+      "label": "Responding",
+      "tone": "amber",
+      "stage": "act"
+    },
+    {
+      "state": "VERIFYING",
+      "label": "Verifying",
+      "tone": "amber",
+      "stage": "verify"
+    },
+    {
+      "state": "ACCOUNTED",
+      "label": "Accounted for",
+      "tone": "green",
+      "stage": "verify"
+    },
+    {
+      "state": "AWAITING_DISPOSITION",
+      "label": "Awaiting disposition",
+      "tone": "amber",
+      "stage": "close"
+    },
+    {
+      "state": "CLOSED",
+      "label": "Closed",
+      "tone": "green",
+      "stage": "close"
+    },
+    {
+      "state": "ESCALATED",
+      "label": "Escalated",
+      "tone": "red",
+      "stage": null
+    },
+    {
+      "state": "CANCELLED",
+      "label": "Cancelled",
+      "tone": "grey",
+      "stage": null
+    }
+  ],
+  "actions": [
+    {
+      "id": "cancel",
+      "label": "Cancel",
+      "roles": [
+        "platform_admin",
+        "tenant_admin",
+        "ops_user"
+      ],
+      "needs_engagement": false
+    },
+    {
+      "id": "pick_option",
+      "label": "Pick resource",
+      "roles": [
+        "platform_admin",
+        "tenant_admin",
+        "ops_user"
+      ],
+      "needs_engagement": true
+    },
+    {
+      "id": "review_qa",
+      "label": "Review",
+      "roles": [
+        "platform_admin",
+        "tenant_admin"
+      ],
+      "needs_engagement": false
+    }
+  ],
+  "timeouts": {
+    "step_seconds": 30,
+    "task_seconds": 60,
+    "state_machine_seconds": 691200
+  },
+  "steps": [
+    {
+      "phase": "open",
+      "function": "oerf-fire-step-open",
+      "handler": "domains.building_fire_alert.steps.fire_open.handler",
+      "timeout_seconds": 30,
+      "step": "FireOpen",
+      "runtime_phase": "fire_open"
+    },
+    {
+      "phase": "context",
+      "function": "oerf-fire-step-context",
+      "handler": "domains.building_fire_alert.steps.fire_context.handler",
+      "timeout_seconds": 30,
+      "step": "FireContext",
+      "runtime_phase": "fire_context"
+    },
+    {
+      "phase": "broadcast",
+      "function": "oerf-fire-step-broadcast",
+      "handler": "domains.building_fire_alert.steps.fire_broadcast.handler",
+      "timeout_seconds": 30,
+      "step": "FireBroadcast",
+      "runtime_phase": "fire_broadcast"
+    },
+    {
+      "phase": "assess",
+      "function": "oerf-fire-step-assess",
+      "handler": "domains.building_fire_alert.steps.fire_assess.handler",
+      "timeout_seconds": 30,
+      "step": "FireAssess",
+      "runtime_phase": "fire_assess"
+    },
+    {
+      "phase": "coordinate",
+      "function": "oerf-fire-step-coordinate",
+      "handler": "domains.building_fire_alert.steps.fire_coordinate.handler",
+      "timeout_seconds": 30,
+      "step": "FireCoordinate",
+      "runtime_phase": "fire_coordinate"
+    },
+    {
+      "phase": "act",
+      "function": "oerf-fire-step-act",
+      "handler": "domains.building_fire_alert.steps.fire_act.handler",
+      "timeout_seconds": 30,
+      "step": "FireAct",
+      "runtime_phase": "fire_act"
+    },
+    {
+      "phase": "verify",
+      "function": "oerf-fire-step-verify",
+      "handler": "domains.building_fire_alert.steps.fire_verify.handler",
+      "timeout_seconds": 30,
+      "step": "FireVerify",
+      "runtime_phase": "fire_verify"
+    },
+    {
+      "phase": "record_accounted",
+      "function": "oerf-fire-step-record-accounted",
+      "handler": "domains.building_fire_alert.steps.fire_record_accounted.handler",
+      "timeout_seconds": 30,
+      "step": "FireRecordAccounted",
+      "runtime_phase": "fire_record_accounted"
+    },
+    {
+      "phase": "begin_disposition",
+      "function": "oerf-fire-step-begin-disposition",
+      "handler": "domains.building_fire_alert.steps.fire_begin_disposition.handler",
+      "timeout_seconds": 30,
+      "step": "FireBeginDisposition",
+      "runtime_phase": "fire_begin_disposition"
+    },
+    {
+      "phase": "generate_report",
+      "function": "oerf-fire-step-generate-report",
+      "handler": "domains.building_fire_alert.steps.fire_generate_report.handler",
+      "timeout_seconds": 30,
+      "step": "FireGenerateReport",
+      "runtime_phase": "fire_generate_report"
+    },
+    {
+      "phase": "close",
+      "function": "oerf-fire-step-close",
+      "handler": "domains.building_fire_alert.steps.fire_close.handler",
+      "timeout_seconds": 30,
+      "step": "FireClose",
+      "runtime_phase": "fire_close"
+    },
+    {
+      "phase": "no_response",
+      "function": "oerf-fire-step-no-response",
+      "handler": "domains.building_fire_alert.steps.fire_no_response.handler",
+      "timeout_seconds": 30,
+      "step": "FireNoResponse",
+      "runtime_phase": "fire_no_response"
+    },
+    {
+      "phase": "record_failure",
+      "function": "oerf-fire-step-record-failure",
+      "handler": "domains.building_fire_alert.steps.fire_record_failure.handler",
+      "timeout_seconds": 30,
+      "step": "FireRecordFailure",
+      "runtime_phase": "fire_record_failure"
+    },
+    {
+      "phase": "escalate",
+      "function": "oerf-fire-step-escalate",
+      "handler": "domains.building_fire_alert.steps.fire_escalate.handler",
+      "timeout_seconds": 30,
+      "step": "FireEscalate",
+      "runtime_phase": "fire_escalate"
+    },
+    {
+      "phase": "cancel",
+      "function": "oerf-fire-step-cancel",
+      "handler": "domains.building_fire_alert.steps.fire_cancel.handler",
+      "timeout_seconds": 30,
+      "step": "FireCancel",
+      "runtime_phase": "fire_cancel"
+    }
+  ],
+  "engagement": {
+    "state_machine_slug": "engage-party",
+    "channel_router": "oerf-channel-router",
+    "tasks": [
+      {
+        "task": "cadence",
+        "function": "oerf-engage-cadence",
+        "handler": "oerf.platform.cadence.engage.handler"
+      },
+      {
+        "task": "interpret",
+        "function": "oerf-engage-interpret",
+        "handler": "oerf.platform.cadence.interpret.handler"
+      },
+      {
+        "task": "lifecycle",
+        "function": "oerf-engage-lifecycle",
+        "handler": "oerf.platform.cadence.engagement_lifecycle.handler"
+      }
+    ]
+  }
+}

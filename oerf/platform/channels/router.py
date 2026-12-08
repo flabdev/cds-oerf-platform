@@ -97,6 +97,44 @@ def _required_text(value: Any) -> str | None:
     return None
 
 
+def _remember_roll_call_correlations(
+    event: dict[str, Any], results: list[dict[str, Any]]
+) -> None:
+    """Record a correlation row per sent recipient so a quoted reply can match.
+
+    Only ids are stored: never a phone number, message body, or task token. A
+    missing routing table or a store error never fails the send.
+    """
+
+    if not ROUTING_TABLE_NAME:
+        return
+    tenant_id = _required_text(event.get("tenant_id"))
+    incident_id = _required_text(event.get("incident_id"))
+    broadcast_id = _required_text(event.get("broadcast_id"))
+    if not tenant_id or not incident_id or not broadcast_id:
+        return
+    try:
+        from oerf.platform.channels.roll_call_correlation import DynamoRollCallCorrelation
+
+        store = DynamoRollCallCorrelation(boto3.client("dynamodb"), ROUTING_TABLE_NAME)
+        for result in results:
+            provider_msg_id = result.get("provider_msg_id")
+            recipient_id = result.get("recipient_id")
+            if not isinstance(provider_msg_id, str) or not provider_msg_id.strip():
+                continue
+            if not isinstance(recipient_id, str) or not recipient_id.strip():
+                continue
+            store.remember(
+                tenant_id=tenant_id,
+                incident_id=incident_id,
+                broadcast_id=broadcast_id,
+                recipient_id=recipient_id,
+                provider_msg_id=provider_msg_id,
+            )
+    except Exception:  # noqa: BLE001 - correlation is best-effort, never fails the send
+        log(logger, logging.WARNING, "roll-call correlation write failed", outcome="error")
+
+
 def record_outbound_message(
     tenant_id: str,
     incident_id: str,
@@ -486,6 +524,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             results = broadcast(event, recipients)
         except (TypeError, ValueError):
             return {"status": "failed", "error": "invalid_broadcast", "results": []}
+        _remember_roll_call_correlations(event, results)
         statuses = [result.get("status") for result in results]
         complete = all(status in {"sent", "simulated", "skipped"} for status in statuses)
         return {

@@ -13,12 +13,24 @@ it, so a second pack needs no change here. ``_apply`` applies a ``Stage``.
 
 from __future__ import annotations
 
-from infra.naming import Stage
-from oerf.platform.workflow import DomainWorkflow, cold_chain_workflow, load_workflow
+from importlib.resources import files
+from pathlib import Path
 
-#: The platform's first pack. Named once so the cold-chain projections have a
-#: single source.
+from infra.naming import Stage
+from oerf.platform.workflow import (
+    DomainWorkflow,
+    WorkflowRegistry,
+    cold_chain_workflow,
+    load_workflow,
+)
+
+#: The pack the platform ships first. Named here once so the cold-chain
+#: projections have a single source.
 COLD_CHAIN_DOMAIN = cold_chain_workflow().domain
+
+#: The installed ``domains`` package root. The pack registry and the workflow
+#: stub asset roots are read from here, so no stack hardcodes a pack path.
+DOMAINS_DIR = Path(str(files("domains")))
 
 #: Phase name to the deployed function name, from the cold-chain pack.
 STEP_FUNCTION_NAMES = cold_chain_workflow().step_function_names()
@@ -34,6 +46,43 @@ def workflow_for(domain: str) -> DomainWorkflow:
     """The workflow manifest for one pack, read from ``domains/``."""
 
     return load_workflow(domain)
+
+
+def registered_domains() -> tuple[str, ...]:
+    """Every registered pack with a workflow manifest, cold chain first.
+
+    Cold chain leads so its stub, role, and machine keep their creation order
+    relative to each other; the rest follow sorted. A pack with only
+    ``pack.json`` is not listed.
+    """
+
+    domains = WorkflowRegistry(DOMAINS_DIR).registered_domains()
+    if COLD_CHAIN_DOMAIN in domains:
+        return (COLD_CHAIN_DOMAIN, *(domain for domain in domains if domain != COLD_CHAIN_DOMAIN))
+    return domains
+
+
+def camel(text: str) -> str:
+    """``cold-chain`` / ``record_failure`` become ``ColdChain`` / ``RecordFailure``.
+
+    Used for a pack's state-machine construct ids (from ``state_machine_slug``)
+    and, via :func:`handler_construct_id`, its step-handler ids (from the phase).
+    """
+
+    return "".join(part.capitalize() for chunk in text.split("-") for part in chunk.split("_"))
+
+
+def handler_construct_id(function_name: str) -> str:
+    """The Lambda construct id for a pack step's deployed function name.
+
+    ``oerf-step-context`` becomes ``ContextFunction`` (the cold-chain id the
+    deployed template already uses); ``oerf-fire-step-context`` becomes
+    ``FireContextFunction``. The ``step`` segment is structural, not part of
+    the id.
+    """
+
+    parts = [part for part in function_name.split("-")[1:] if part != "step"]
+    return "".join(part.capitalize() for part in parts) + "Function"
 
 
 def _apply(stage: Stage, main_name: str) -> str:

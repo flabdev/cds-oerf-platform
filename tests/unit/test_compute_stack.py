@@ -90,6 +90,7 @@ EXPECTED_FUNCTIONS = {
             "PLATFORM_TABLE_NAME",
             "EVIDENCE_BUCKET_NAME",
             "STATE_MACHINE_ARN",
+            "CHANNEL_ROUTER_FUNCTION_NAME",
             "WA_PHONE_NUMBER_ID_PARAM",
             "WHATSAPP_PHONE_NUMBER_ID",
             "INBOUND_MEDIA_MAX_BYTES",
@@ -106,6 +107,7 @@ EXPECTED_FUNCTIONS = {
             "ROUTING_TABLE_NAME",
             "EVENT_BUS_NAME",
             "STATE_MACHINE_ARN",
+            "STATE_MACHINE_ARNS",
             "METRIC_NAMESPACE",
             "LOG_LEVEL",
         },
@@ -205,6 +207,71 @@ EXPECTED_FUNCTIONS = {
     "oerf-engage-lifecycle": {
         "handler": "oerf.platform.cadence.engagement_lifecycle.handler",
         "env": {"LOG_LEVEL"},
+    },
+    "oerf-fire-step-open": {
+        "handler": "domains.building_fire_alert.steps.fire_open.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-context": {
+        "handler": "domains.building_fire_alert.steps.fire_context.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-broadcast": {
+        "handler": "domains.building_fire_alert.steps.fire_broadcast.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-assess": {
+        "handler": "domains.building_fire_alert.steps.fire_assess.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-coordinate": {
+        "handler": "domains.building_fire_alert.steps.fire_coordinate.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-act": {
+        "handler": "domains.building_fire_alert.steps.fire_act.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-verify": {
+        "handler": "domains.building_fire_alert.steps.fire_verify.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-record-accounted": {
+        "handler": "domains.building_fire_alert.steps.fire_record_accounted.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-begin-disposition": {
+        "handler": "domains.building_fire_alert.steps.fire_begin_disposition.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-generate-report": {
+        "handler": "domains.building_fire_alert.steps.fire_generate_report.handler",
+        "env": {
+            "INCIDENT_TABLE_NAME",
+            "TENANT_TABLE_NAME",
+            "REPORT_BUCKET_NAME",
+            "LOG_LEVEL",
+        },
+    },
+    "oerf-fire-step-close": {
+        "handler": "domains.building_fire_alert.steps.fire_close.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-no-response": {
+        "handler": "domains.building_fire_alert.steps.fire_no_response.handler",
+        "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-record-failure": {
+        "handler": "domains.building_fire_alert.steps.fire_record_failure.handler",
+        "env": {"INCIDENT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-escalate": {
+        "handler": "domains.building_fire_alert.steps.fire_escalate.handler",
+        "env": {"INCIDENT_TABLE_NAME", "LOG_LEVEL"},
+    },
+    "oerf-fire-step-cancel": {
+        "handler": "domains.building_fire_alert.steps.fire_cancel.handler",
+        "env": {"INCIDENT_TABLE_NAME", "LOG_LEVEL"},
     },
 }
 
@@ -737,6 +804,23 @@ def test_send_task_success_is_only_on_the_inbound_role(template: Template) -> No
     assert all(not key.endswith("trigger") for key in routes)
     http_methods = {"GET", "POST", "PUT", "DELETE", "PATCH"}
     assert not any(key.split(" ", 1)[0] in http_methods for key in routes)
+
+
+@pytest.mark.security
+def test_reroute_ack_inbound_invokes_only_the_channel_router(template: Template) -> None:
+    inbound = functions_by_name(template)["oerf-inbound"]
+    invocations = [
+        statement
+        for statement in statements_for_role(template, role_logical_id(inbound))
+        if "lambda:InvokeFunction" in _action_list(statement)
+    ]
+
+    assert len(invocations) == 1
+    resources = invocations[0]["Resource"]
+    rendered = json.dumps(resources)
+    assert "ChannelRouterFunction" in rendered
+    assert rendered != "*"
+    assert resources != "*"
 
 
 @pytest.mark.security
@@ -1733,6 +1817,7 @@ def test_jev_flag_adds_jev_and_scopes_the_key_read() -> None:
     assert variables["JEV_API_KEY_PARAM"] == "/oerf/jev/api-key"
     assert variables["JEV_MODEL"] == "jev-1.14.0"
     assert variables["JEV_TIMEOUT_SECONDS"] == "3"
+    assert variables["METRIC_NAMESPACE"] == "OERF/Channels"
     assert variables["AGENTCORE_ENABLED"] == "false"
     assert "AGENT_RUNTIME_ARN" not in variables
 
@@ -1757,6 +1842,7 @@ def test_jev_and_agentcore_together_cascade() -> None:
     interpret = functions_by_name(both)["oerf-engage-interpret"]
     variables = interpret["Environment"]["Variables"]
     assert variables["JEV_API_KEY_PARAM"] == "/oerf/jev/api-key"
+    assert variables["METRIC_NAMESPACE"] == "OERF/Channels"
     assert variables["AGENTCORE_ENABLED"] == "true"
     assert "AGENT_RUNTIME_ARN" in variables
     actions = role_actions(both, "oerf-engage-interpret")

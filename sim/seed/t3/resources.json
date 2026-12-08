@@ -1,0 +1,52 @@
+[
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "RESOURCE#assembly_point#AP-01",
+    "resource_id": "AP-01",
+    "type": "assembly_point",
+    "name": "North forecourt assembly point",
+    "roles": ["security"],
+    "lat": 17.4721,
+    "lon": 78.4234,
+    "capacity_available": true
+  },
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "RESOURCE#assembly_point#AP-02",
+    "resource_id": "AP-02",
+    "type": "assembly_point",
+    "name": "South lawn assembly point",
+    "roles": ["security"],
+    "lat": 17.4688,
+    "lon": 78.4211,
+    "capacity_available": true
+  },
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "RESOURCE#fire_station#FS-01",
+    "resource_id": "FS-01",
+    "type": "fire_station",
+    "name": "Central fire station",
+    "roles": ["fire_brigade"],
+    "lat": 17.4552,
+    "lon": 78.4188,
+    "capacity_available": true,
+    "contact_id": "C-T3-FB"
+  },
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "RESOURCE#fire_station#FS-02",
+    "resource_id": "FS-02",
+    "type": "fire_station",
+    "name": "Riverside fire station",
+    "roles": ["fire_brigade"],
+    "lat": 17.4803,
+    "lon": 78.4312,
+    "capacity_available": true,
+    "contact_id": "C-T3-FB"
+  }
+]

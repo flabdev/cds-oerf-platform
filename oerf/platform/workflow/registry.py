@@ -72,18 +72,34 @@ class WorkflowTimeouts:
 
 @dataclass(frozen=True)
 class WorkflowStep:
-    """One step phase and its deployed function and handler."""
+    """One step phase and its deployed function, handler, and ASL step name.
+
+    ``phase`` is the runtime phase key (the step module's name, e.g. ``open``
+    or ``fire_open``). ``step`` is the state-machine ``step_name`` the ASL
+    sends (e.g. ``OPEN`` or ``FireOpen``). ``aliases`` names extra ASL states a
+    phase serves, as ``(phase_key, step_name)`` pairs (cold-chain
+    ``secure_facility`` serves ``SecureFacilityFallback`` and ``FacilityDecision``).
+    """
 
     phase: str
     function: str
     handler: str
     timeout_seconds: int
+    step: str = ""
+    runtime_phase: str = ""
+    aliases: tuple[tuple[str, str], ...] = ()
 
     @property
     def placeholder(self) -> str:
         """The ASL placeholder the pack substitutes for this function's ARN."""
 
         return f"__STEP_{self.phase.upper()}_ARN__"
+
+    @property
+    def key(self) -> str:
+        """The runtime phase key. Defaults to ``phase`` when not overridden."""
+
+        return self.runtime_phase or self.phase
 
 
 @dataclass(frozen=True)
@@ -153,6 +169,20 @@ class DomainWorkflow:
         """Phase to the frozen handler path (``docs/interfaces.md`` section 8)."""
 
         return {step.phase: step.handler for step in self.steps}
+
+    def step_names(self) -> dict[str, str]:
+        """Runtime phase key to the ASL ``step_name`` it serves.
+
+        Includes a phase's aliases, keyed by their own phase key.
+        """
+
+        mapping: dict[str, str] = {}
+        for step in self.steps:
+            if step.step:
+                mapping[step.key] = step.step
+            for phase_key, state in step.aliases:
+                mapping[phase_key] = state
+        return mapping
 
     def step_function_names(self) -> dict[str, str]:
         """Phase to the deployed function name."""
@@ -300,11 +330,22 @@ def _timeouts(document: dict[str, Any]) -> WorkflowTimeouts:
 
 
 def _step(item: Any) -> WorkflowStep:
+    raw_aliases = item.get("aliases") if isinstance(item, dict) else None
+    aliases: tuple[tuple[str, str], ...] = ()
+    if isinstance(raw_aliases, dict) and raw_aliases:
+        aliases = tuple(
+            (str(phase), str(state))
+            for phase, state in raw_aliases.items()
+            if isinstance(phase, str) and isinstance(state, str)
+        )
     return WorkflowStep(
         phase=_required_text(item, "phase", "step"),
         function=_required_text(item, "function", "step"),
         handler=_required_text(item, "handler", "step"),
         timeout_seconds=_required_int(item, "timeout_seconds"),
+        step=_optional_text(item.get("step")) or "",
+        runtime_phase=_optional_text(item.get("runtime_phase")) or "",
+        aliases=aliases,
     )
 
 

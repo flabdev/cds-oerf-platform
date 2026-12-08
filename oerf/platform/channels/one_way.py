@@ -181,7 +181,7 @@ def send_one_way(
 ) -> dict[str, Any]:
     """Send one message, or return failed. This function does not raise for a send error."""
 
-    built = ports if ports is not None else _ports()
+    built = ports if ports is not None else _ports(event.get("domain"))
     if ports is None:
         from oerf.platform.tenancy.published import catalog_for
 
@@ -219,6 +219,21 @@ def _send(event: dict[str, Any], ports: Any, now: datetime) -> dict[str, Any]:
     existing = ports.outbox.seen(tenant_id, dedupe_key)
     if existing is not None:
         stored = existing.get("provider_msg_id")
+        if message == "driver_reroute" and isinstance(stored, str) and stored:
+            shipment_id = _shipment_id(facts)
+            contact_id = _contact_id(facts, role)
+            if shipment_id and contact_id:
+                try:
+                    _remember_reroute_correlation(
+                        ports,
+                        tenant_id=tenant_id,
+                        incident_id=incident_id,
+                        contact_id=contact_id,
+                        shipment_id=shipment_id,
+                        provider_msg_id=stored,
+                    )
+                except Exception as exc:
+                    _log_failure(event, exc)
         return _outcome("skipped", stored if isinstance(stored, str) else None)
     contact_id = _contact_id(facts, role)
     if contact_id is None:
@@ -288,7 +303,44 @@ def _send(event: dict[str, Any], ports: Any, now: datetime) -> dict[str, Any]:
         )
     except Exception as exc:
         _log_failure(event, exc)
+    if message == "driver_reroute" and result.provider_msg_id:
+        shipment_id = _shipment_id(facts)
+        if shipment_id:
+            try:
+                _remember_reroute_correlation(
+                    ports,
+                    tenant_id=tenant_id,
+                    incident_id=incident_id,
+                    contact_id=contact_id,
+                    shipment_id=shipment_id,
+                    provider_msg_id=result.provider_msg_id,
+                )
+            except Exception as exc:
+                _log_failure(event, exc)
     return _outcome(status, result.provider_msg_id)
+
+
+def _remember_reroute_correlation(
+    ports: Any,
+    *,
+    tenant_id: str,
+    incident_id: str,
+    contact_id: str,
+    shipment_id: str,
+    provider_msg_id: str,
+) -> None:
+    """Remember the reroute's reply address when the ports support it."""
+
+    correlation = getattr(ports, "reroute_correlation", None)
+    if correlation is None:
+        return
+    correlation.remember(
+        tenant_id=tenant_id,
+        incident_id=incident_id,
+        contact_id=contact_id,
+        shipment_id=shipment_id,
+        provider_msg_id=provider_msg_id,
+    )
 
 
 def _template_facts(
@@ -493,15 +545,18 @@ def _attr_number(item: dict[str, Any], name: str) -> float | None:
     return float(attribute["N"])
 
 
-def _ports() -> Any:
+def _ports(domain: str | None = None) -> Any:
     import boto3
 
     from oerf.platform.channels.engagement_send import _ports as engagement_ports
 
-    built = engagement_ports()
+    built = engagement_ports(domain)
     client = boto3.client("dynamodb")
     routing = os.environ["ROUTING_TABLE_NAME"]
     tenant = os.environ.get("TENANT_TABLE_NAME", "").strip()
+    from oerf.platform.channels.reroute_correlation import DynamoRerouteCorrelation
+
     built.outbox = DynamoOutbox(client, routing)
     built.facilities = DynamoFacilityReader(client, tenant) if tenant else None
+    built.reroute_correlation = DynamoRerouteCorrelation(client, routing)
     return built

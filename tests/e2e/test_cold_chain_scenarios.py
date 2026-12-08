@@ -98,7 +98,7 @@ class _Executions:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
 
-    def start(self, *, name: str, input: dict[str, Any]) -> str:
+    def start(self, *, name: str, input: dict[str, Any], domain: str | None = None) -> str:
         self.calls.append({"name": name, "input": input})
         return f"arn:aws:states:us-east-1:123456789012:execution:offline:{name}"
 

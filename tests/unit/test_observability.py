@@ -16,6 +16,7 @@ from infra.stacks.data_stack import OerfDataStack
 from infra.stacks.observability import (
     OerfObservabilityStack,
     error_alarm_id,
+    jev_enabled,
     keeps_transition_export,
     lambda_functions,
 )
@@ -395,3 +396,56 @@ def test_channel_delivery_filter_counts_failure_outcomes(built) -> None:
     assert unresolvable[0]["Period"] == 300
     assert "Dimensions" not in unresolvable[0]
     assert unresolvable[0]["AlarmActions"] == [{"Ref": topic}]
+
+
+def _jev_alarms(template: Template) -> list[dict]:
+    return [
+        alarm["Properties"]
+        for alarm in template.find_resources("AWS::CloudWatch::Alarm").values()
+        if alarm["Properties"].get("MetricName") == "JevError"
+    ]
+
+
+def test_the_jev_alarm_is_absent_when_jev_is_off(built) -> None:
+    """No Jev EMF line is written with Jev off, so the alarm would only be silent."""
+
+    template, _functions, _queues, _machines, _names = built
+    assert _jev_alarms(template) == []
+    body = json.dumps(template.find_resources("AWS::CloudWatch::Dashboard"))
+    assert "JevError" not in body
+
+
+def test_the_jev_alarm_is_created_only_with_the_flag_on() -> None:
+    template, _functions, _queues, _machines, _names = _build(context={"jev:enabled": "true"})
+
+    alarms = _jev_alarms(template)
+    assert len(alarms) == 1
+    alarm = alarms[0]
+    assert alarm["Namespace"] == "OERF/Channels"
+    assert alarm["Statistic"] == "Sum"
+    assert alarm["Threshold"] == 0
+    assert alarm["ComparisonOperator"] == "GreaterThanThreshold"
+    assert alarm["TreatMissingData"] == "notBreaching"
+    assert alarm["Period"] == 300
+    # The alarm watches the no-dimension copy, so any outcome counts.
+    assert "Dimensions" not in alarm
+    topic = next(iter(template.find_resources("AWS::SNS::Topic")))
+    assert alarm["AlarmActions"] == [{"Ref": topic}]
+
+    body = json.dumps(template.find_resources("AWS::CloudWatch::Dashboard"))
+    assert "JevError" in body
+
+
+def test_jev_enabled_reads_the_context_like_compute() -> None:
+    for value, expected in (
+        (None, False),
+        (False, False),
+        ("false", False),
+        ("0", False),
+        ("no", False),
+        (True, True),
+        ("true", True),
+        ("yes", True),
+    ):
+        context = {} if value is None else {"jev:enabled": value}
+        assert jev_enabled(cdk.App(context=context)) is expected, value

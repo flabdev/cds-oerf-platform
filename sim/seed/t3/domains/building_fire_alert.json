@@ -1,0 +1,8 @@
+{
+  "tenant_id": "t3",
+  "PK": "TENANT#t3",
+  "SK": "CONFIG#building_fire_alert#v1",
+  "assessment": {
+    "search_radius_km": 2.5
+  }
+}

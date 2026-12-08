@@ -59,8 +59,10 @@ from oerf.platform.agent.envelope import parse_envelope
 from oerf.platform.agent.handlers import HANDLERS
 from oerf.platform.agent.qa_review import DynamoQAReviewStore
 from oerf.platform.agent.reports import GeneratorReportPublisher
+from oerf.platform.channels.roll_call_store import DynamoRollCallStore
 from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from oerf.platform.observability.logging import get_logger, log
+from oerf.platform.tenancy.contacts import DynamoContactCatalog
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.facilities import DynamoFacilityCatalog
 from oerf.platform.tenancy.resources import DynamoResourceCatalog
@@ -83,35 +85,50 @@ __all__ = [
     "run_step",
 ]
 
-PHASES: dict[str, str] = {
-    "open": "OPEN",
-    "context": "GatherContext",
-    "diagnose": "Diagnose",
-    "assess": "Assess",
-    "approval": "Approval",
-    "secure_facility": "SecureFacility",
-    "secure_facility_fallback": "SecureFacilityFallback",
-    "facility_decision": "FacilityDecision",
-    "act": "Act",
-    "verify": "Verify",
-    "record_containment": "RecordContainment",
-    "begin_disposition": "BeginDisposition",
-    "handle_reopen": "HandleReopen",
-    "generate_report": "GenerateReport",
-    "qa": "QA",
-    "close": "Close",
-    "no_response": "NoResponse",
-    "record_failure": "RecordFailure",
-    "escalate": "Escalate",
-    "cancel": "Cancel",
-}
+#: Runtime phase key -> the ASL ``step_name`` it serves, derived from every
+#: registered pack's ``workflow.json`` (K28). A pack names its own phases and
+#: the state each one serves, so adding a pack adds its phases here with no
+#: change to this module.
+def _pack_phases() -> dict[str, str]:
+    from importlib.resources import files
+    from pathlib import Path
 
-#: Phase name to the module path ``docs/interfaces.md`` freezes for it.
-MODULES: dict[str, str] = {
-    **{phase: f"domains.cold_chain_excursion.steps.{phase}" for phase in PHASES},
-    "secure_facility_fallback": "domains.cold_chain_excursion.steps.secure_facility",
-    "facility_decision": "domains.cold_chain_excursion.steps.secure_facility",
-}
+    from oerf.platform.workflow import load_workflow
+    from oerf.platform.workflow.registry import WorkflowRegistry
+
+    phases: dict[str, str] = {}
+    registry = WorkflowRegistry(Path(str(files("domains"))))
+    for domain in registry.registered_domains():
+        workflow = load_workflow(domain)
+        for phase, step in workflow.step_names().items():
+            phases[phase] = step
+    return phases
+
+
+PHASES: dict[str, str] = _pack_phases()
+
+#: Runtime phase key -> the frozen module path that serves it, derived from the
+#: packs' ``workflow.json`` step handlers (K28). A pack names its own handler
+#: modules, so a new pack needs no edit here.
+def _pack_modules() -> dict[str, str]:
+    from importlib.resources import files
+    from pathlib import Path
+
+    from oerf.platform.workflow import load_workflow
+    from oerf.platform.workflow.registry import WorkflowRegistry
+
+    modules: dict[str, str] = {}
+    registry = WorkflowRegistry(Path(str(files("domains"))))
+    for domain in registry.registered_domains():
+        workflow = load_workflow(domain)
+        for step in workflow.steps:
+            modules[step.key] = step.handler.rsplit(".handler", 1)[0]
+            for phase_key, _state in step.aliases:
+                modules[phase_key] = step.handler.rsplit(".handler", 1)[0]
+    return modules
+
+
+MODULES: dict[str, str] = _pack_modules()
 
 
 class WiringError(Exception):
@@ -186,10 +203,14 @@ def build_dependencies(
     config: ConfigReader | None = None
     facilities = None
     resources = None
+    contacts = None
+    roll_calls = None
     if resolved.tenant_table:
         config = DynamoConfigRepository(dynamo, resolved.tenant_table)
         facilities = DynamoFacilityCatalog(dynamo, resolved.tenant_table)
         resources = DynamoResourceCatalog(dynamo, resolved.tenant_table)
+        contacts = DynamoContactCatalog(dynamo, resolved.tenant_table)
+        roll_calls = DynamoRollCallStore(dynamo, resolved.incident_table)
     return StepDependencies(
         incidents=DynamoIncidentStore(
             dynamo,
@@ -201,6 +222,8 @@ def build_dependencies(
         config=config,
         facilities=facilities,
         resources=resources,
+        contacts=contacts,
+        roll_calls=roll_calls,
         reports=GeneratorReportPublisher(),
         qa_reviews=DynamoQAReviewStore(dynamo, resolved.incident_table, clock=moment),
         clock=moment,

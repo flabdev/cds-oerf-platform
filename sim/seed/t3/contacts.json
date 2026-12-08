@@ -1,0 +1,72 @@
+[
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "CONTACT#C-T3-RES",
+    "contact_id": "C-T3-RES",
+    "party_role": "resident",
+    "label": "Resident (T3)",
+    "whatsapp": "${PHONE_T3_RESIDENT}",
+    "sms": "${PHONE_T3_RESIDENT}",
+    "email": null,
+    "opt_in": true,
+    "scripted": true,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "CONTACT#C-T3-RES2",
+    "contact_id": "C-T3-RES2",
+    "party_role": "resident",
+    "label": "Resident 2 (T3)",
+    "whatsapp": "${PHONE_T3_RESIDENT2}",
+    "sms": "${PHONE_T3_RESIDENT2}",
+    "email": null,
+    "opt_in": true,
+    "scripted": true,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "CONTACT#C-T3-SEC",
+    "contact_id": "C-T3-SEC",
+    "party_role": "security",
+    "label": "Security desk (T3)",
+    "whatsapp": "${PHONE_T3_SECURITY}",
+    "sms": "${PHONE_T3_SECURITY}",
+    "email": null,
+    "opt_in": true,
+    "scripted": true,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "CONTACT#C-T3-FM",
+    "contact_id": "C-T3-FM",
+    "party_role": "facility_manager",
+    "label": "Facility manager (T3)",
+    "whatsapp": "${PHONE_T3_FACILITY_MANAGER}",
+    "sms": "${PHONE_T3_FACILITY_MANAGER}",
+    "email": null,
+    "opt_in": true,
+    "scripted": true,
+    "timezone": "Asia/Kolkata"
+  },
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "CONTACT#C-T3-FB",
+    "contact_id": "C-T3-FB",
+    "party_role": "fire_brigade",
+    "label": "Fire brigade (T3)",
+    "whatsapp": "${PHONE_T3_FIRE_BRIGADE}",
+    "sms": "${PHONE_T3_FIRE_BRIGADE}",
+    "email": null,
+    "opt_in": true,
+    "scripted": true,
+    "timezone": "Asia/Kolkata"
+  }
+]

@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oerf.local/domains/building_fire_alert/domain_schema.json",
+  "title": "Building fire alert domain section",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "trigger",
+    "assessment",
+    "closure",
+    "cadence",
+    "callback_roles",
+    "callback",
+    "channels",
+    "messaging"
+  ],
+  "properties": {
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["metric", "condition", "debounce_readings"],
+      "properties": {
+        "metric": { "type": "string", "minLength": 1 },
+        "condition": { "enum": ["equals", "above", "at_or_above"] },
+        "debounce_readings": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "generic_triggers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["metric", "operator", "threshold", "debounce_readings", "reason_code"],
+        "properties": {
+          "metric": { "type": "string", "minLength": 1 },
+          "operator": { "enum": ["equals", "not_equals", "above", "below", "at_or_above", "at_or_below", "outside_range"] },
+          "threshold": {
+            "oneOf": [
+              { "type": "number" },
+              { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } }
+            ]
+          },
+          "debounce_readings": { "type": "integer", "minimum": 1 },
+          "reason_code": { "type": "string", "minLength": 1 },
+          "window_seconds": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["search_radius_km", "max_candidates"],
+      "properties": {
+        "search_radius_km": { "type": "number", "exclusiveMinimum": 0 },
+        "max_candidates": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "questions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["safety"],
+      "properties": {
+        "safety": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["prompt", "answers"],
+          "properties": {
+            "prompt": { "type": "string", "minLength": 1 },
+            "answers": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "intent", "label"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "intent": { "type": "string", "minLength": 1 },
+                  "label": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "closure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accounted_for_role", "dispositions"],
+      "properties": {
+        "accounted_for_role": { "type": "string", "minLength": 1 },
+        "roll_call_roles": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "dispositions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["safe", "false_alarm", "escalated_to_services"] }
+        }
+      }
+    },
+    "cadence": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "callback_roles": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
+    "callback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wait"],
+      "properties": { "wait": { "type": "string", "minLength": 1 } }
+    },
+    "channels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["priority", "rcs_for_roles"],
+      "properties": {
+        "priority": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["whatsapp", "sms", "voice", "email", "rcs"] }
+        },
+        "rcs_for_roles": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "messaging": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["brand_name", "default_language"],
+      "properties": {
+        "brand_name": { "type": "string", "minLength": 1 },
+        "default_language": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

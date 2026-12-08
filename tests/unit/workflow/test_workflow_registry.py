@@ -127,22 +127,38 @@ def test_the_manifest_covers_every_asl_placeholder() -> None:
 def test_the_default_loader_matches_the_installed_package() -> None:
     assert load_workflow(COLD_CHAIN_DOMAIN) == cold_chain_workflow()
     assert WorkflowRegistry(REPO_ROOT / "domains").registered_domains() == (
+        "building_fire_alert",
         "cold_chain_excursion",
     )
+
+
+def test_the_real_fire_pack_loads_through_the_registry() -> None:
+    """K20's pack is a real directory, not only a tmp fixture."""
+
+    workflow = WorkflowRegistry(REPO_ROOT / "domains").load("building_fire_alert")
+
+    assert workflow.domain == "building_fire_alert"
+    assert workflow.state_machine_slug == "building-fire"
+    assert workflow.asl_path().is_file()
+    assert workflow.engage_asl_path().is_file()
+    assert workflow.step_handlers()["open"] == (
+        "domains.building_fire_alert.steps.fire_open.handler"
+    )
+    assert workflow.step_function_names()["broadcast"] == "oerf-fire-step-broadcast"
 
 
 # --------------------------------------------------------------------------
 # A second pack routes through the same loader with no change to core code
 # --------------------------------------------------------------------------
 
-_SECOND_PACK = "building_fire_alert"
+_SECOND_PACK = "sample_fire"
 
 
 def test_a_second_pack_resolves_its_own_handlers_and_asl(tmp_path: Path) -> None:
     _write_pack(tmp_path, _SECOND_PACK)
     registry = WorkflowRegistry(tmp_path)
 
-    assert registry.registered_domains() == (_SECOND_PACK, COLD_CHAIN_DOMAIN)
+    assert registry.registered_domains() == (COLD_CHAIN_DOMAIN, _SECOND_PACK)
 
     workflow = registry.load(_SECOND_PACK)
 
@@ -152,7 +168,7 @@ def test_a_second_pack_resolves_its_own_handlers_and_asl(tmp_path: Path) -> None
         "broadcast": "oerf-fire-broadcast",
     }
     assert workflow.step_handlers()["broadcast"] == (
-        "domains.building_fire_alert.steps.broadcast.handler"
+        "domains.sample_fire.steps.broadcast.handler"
     )
     assert workflow.asl_step_placeholders() == {
         "__STEP_DETECT_ARN__": "detect",
@@ -238,7 +254,10 @@ def test_only_packs_with_a_workflow_manifest_are_listed(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert WorkflowRegistry(tmp_path).registered_domains() == (_SECOND_PACK, COLD_CHAIN_DOMAIN)
+    assert WorkflowRegistry(tmp_path).registered_domains() == (
+        COLD_CHAIN_DOMAIN,
+        _SECOND_PACK,
+    )
 
 
 
@@ -286,7 +305,7 @@ def _write_pack(root: Path, domain_id: str, *, status_stage: str = "alert") -> P
             {
                 "phase": "broadcast",
                 "function": "oerf-fire-broadcast",
-                "handler": "domains.building_fire_alert.steps.broadcast.handler",
+                "handler": "domains.sample_fire.steps.broadcast.handler",
                 "timeout_seconds": 30,
             },
         ],

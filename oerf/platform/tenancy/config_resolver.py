@@ -69,9 +69,12 @@ class GenericTriggerConfig(BaseModel):
     @field_validator("reason_code")
     @classmethod
     def supported_reason_code(cls, value: str) -> str:
-        if value not in {"HC-013", "HC-014", "HC-022", "HC-023"}:
-            raise ValueError("unsupported generic trigger reason code")
-        return value
+        # The reason code is opaque routing data the pack supplies; the
+        # platform does not enumerate a domain's codes. Cold chain's codes
+        # (HC-013/014/022/023) still pass; a second pack supplies its own.
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("reason_code must be a non-empty string")
+        return value.strip()
 
     @field_validator("threshold")
     @classmethod

@@ -6,10 +6,8 @@ on ``ENG#`` before ``route_outbound``.
 
 from __future__ import annotations
 
-import json
 import os
 from datetime import UTC, datetime
-from importlib.resources import files
 from typing import Any
 
 from oerf.platform.channels.address import resolve_party_address
@@ -31,7 +29,7 @@ def send_engagement(event: dict[str, Any], *, ports: Any | None = None) -> dict[
     token = event.get("task_token")
     if not isinstance(workflow, dict):
         raise ValueError("engagement send needs a workflow")
-    built = ports if ports is not None else _ports()
+    built = ports if ports is not None else _ports(_domain(workflow))
     if ports is None:
         from oerf.platform.tenancy.published import catalog_for
 
@@ -206,15 +204,20 @@ def _timestamp(value: Any) -> datetime | None:
 
 
 def _render_facts(facts: dict[str, Any]) -> dict[str, Any]:
-    """Lift the template fields without dropping the gathered context."""
+    """Lift the template fields without dropping the gathered context.
+
+    A scalar on the shipment or the trigger is copied up so a template can name
+    it directly. This is not cold-chain specific: any scalar field works.
+    """
 
     rendered = dict(facts)
-    shipment = facts.get("shipment") if isinstance(facts.get("shipment"), dict) else {}
-    trigger = facts.get("trigger") if isinstance(facts.get("trigger"), dict) else {}
-    if "shipment_id" in shipment:
-        rendered["shipment_id"] = shipment["shipment_id"]
-    if "temperature_c" in trigger:
-        rendered["temperature_c"] = trigger["temperature_c"]
+    for source_name in ("shipment", "trigger"):
+        source = facts.get(source_name)
+        if not isinstance(source, dict):
+            continue
+        for key, value in source.items():
+            if key not in rendered and not isinstance(value, (dict, list)):
+                rendered[key] = value
     return rendered
 
 
@@ -225,7 +228,14 @@ def _text(workflow: dict[str, Any], name: str) -> str:
     return value.strip()
 
 
-def _ports() -> Any:
+def _domain(workflow: dict[str, Any]) -> str | None:
+    """The workflow's domain, for the pack whose messages/cadence to use."""
+
+    value = workflow.get("domain")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _ports(domain: str | None = None) -> Any:
     import boto3
 
     from oerf.platform.channels import router as router_module
@@ -237,6 +247,7 @@ def _ports() -> Any:
         WhatsAppProvider,
     )
     from oerf.platform.channels.registry import DynamoPhoneRegistry
+    from oerf.platform.tenancy.published import load_message_catalog
 
     incident = os.environ["INCIDENT_TABLE_NAME"]
     tenant = os.environ["TENANT_TABLE_NAME"]
@@ -260,11 +271,7 @@ def _ports() -> Any:
             "email": EmailProvider(),
             "voice": VoiceProvider(),
         }
-        messages = json.loads(
-            (files("domains") / "cold_chain_excursion" / "messages.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        messages = load_message_catalog(domain=domain)
         parameters = _Parameters()
         mock_whatsapp = router_module.USE_MOCK_WHATSAPP
 

@@ -1,0 +1,16 @@
+[
+  {
+    "tenant_id": "t3",
+    "PK": "TENANT#t3",
+    "SK": "SHIPMENT#BLD-01",
+    "shipment_id": "BLD-01",
+    "subject_type": "building",
+    "subject_id": "BLD-01",
+    "building": "Meridian Tower",
+    "device": "SD-3001",
+    "floor": "L2",
+    "destination": "Meridian Tower",
+    "value_usd": 0,
+    "storage_phase": false
+  }
+]

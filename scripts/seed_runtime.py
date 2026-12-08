@@ -42,6 +42,7 @@ from oerf.platform.channels.address import (
     driver_demo_number_name,
 )
 from oerf.platform.storage.dynamo import canonical_e164, contact_sk, key, phone_pk, s, text
+from oerf.platform.tenancy.config_errors import ConfigInvalid
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.publisher import ConfigPublisher
 from scripts._stage import add_stage_argument, remember_stage, require_stack, resolve_stage
@@ -49,7 +50,7 @@ from sim.seed.load import load_seed
 
 REGION = "us-east-1"
 STACK = "OerfDataStack"
-DEMO_TENANTS = ("t1", "t2", "sbx")
+DEMO_TENANTS = ("t1", "t2", "sbx", "t3")
 PROFILE_ID = "PP-2-8-45"
 #: Fictional NANP numbers. 555-0100 through 555-0199 are reserved for fiction.
 #: Live numbers stay in SSM under the stage prefix. The values are never logged.
@@ -62,11 +63,18 @@ SYNTHETIC_E164 = {
     "fleet_supervisor": "+15550100005",
     "ops_director": "+15550100006",
     "qa_lead": "+15550100007",
+    # Building fire alert (t3) roles.
+    "resident": "+15550100021",
+    "security": "+15550100022",
+    "facility_manager": "+15550100023",
+    "fire_brigade": "+15550100024",
 }
 #: Extra t1 drivers. Live numbers stay in SSM, never in this map.
 SYNTHETIC_E164_BY_CONTACT = {
     "C-T1-DRV-ANANDA": "+15550100011",
     "C-T1-DRV-VIVEK": "+15550100012",
+    # Second t3 resident so the roll call has two distinct numbers.
+    "C-T3-RES2": "+15550100025",
 }
 _KINDS = ("meta", "shipments", "facilities", "contacts", "phones", "faultcodes", "config")
 _SKIP = frozenset({"PK", "SK", "pk", "sk"})
@@ -123,7 +131,7 @@ def seed_runtime(
         ),
         "facilities": sum(
             _put(client, table_name, _record_item(row), apply=apply)
-            for row in seed["facilities"]
+            for row in _facility_rows(seed)
         ),
         "contacts": sum(
             _put(client, table_name, _contact_item(row), apply=apply) for row in contacts
@@ -468,6 +476,23 @@ def _record_item(row: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
+def _facility_rows(seed: dict[str, Any]) -> list[dict[str, Any]]:
+    """Legacy ``FACILITY#`` rows plus generic ``RESOURCE#`` rows for a tenant.
+
+    Cold-chain tenants store ``facilities.json``. A domain pack that ranks
+    assembly points and fire stations stores ``resources.json``. Both write to
+    the same table under the ``facilities`` count so the record kinds a seed
+    run reports do not change.
+    """
+
+    rows: list[dict[str, Any]] = []
+    for name in ("facilities", "resources"):
+        for row in seed.get(name) or []:
+            if isinstance(row, dict):
+                rows.append(row)
+    return rows
+
+
 def _attribute(value: Any) -> dict[str, Any]:
     """Encode one seed value the way the low-level readers decode it.
 
@@ -542,19 +567,53 @@ def _publish_config(
     *,
     apply: bool,
 ) -> int:
-    document = seed.get("domains/cold_chain_excursion")
-    if not isinstance(document, dict):
-        return 0
+    """Publish each ``domains/*.json`` override this tenant ships.
+
+    Cold-chain tenants publish ``cold_chain_excursion``. A second pack is
+    published the same way when its pack carries the legacy ``schema.json``
+    the publisher validates against; a pack without one is left to the file
+    repository, which ingest reads. The return value counts the domains that
+    changed.
+    """
+
     repository = DynamoConfigRepository(client, table_name)
-    stored = repository.read_tenant_config(tenant_id, "cold_chain_excursion")
-    if _config_matches(stored, document):
-        return 0
-    if apply:
-        draft = {name: value for name, value in document.items() if name not in _DRAFT_SKIP}
-        publisher = ConfigPublisher(repository)
-        publisher.save_draft(tenant_id, "cold_chain_excursion", draft)
-        publisher.publish(tenant_id, "cold_chain_excursion", published_by="seed_runtime")
-    return 1
+    changed = 0
+    for domain, document in _domain_documents(seed):
+        if not _publisher_has_schema(repository, domain):
+            continue
+        stored = repository.read_tenant_config(tenant_id, domain)
+        if _config_matches(stored, document):
+            continue
+        if apply:
+            draft = {
+                name: value for name, value in document.items() if name not in _DRAFT_SKIP
+            }
+            publisher = ConfigPublisher(repository)
+            publisher.save_draft(tenant_id, domain, draft)
+            publisher.publish(tenant_id, domain, published_by="seed_runtime")
+        changed += 1
+    return changed
+
+
+def _domain_documents(seed: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """``(domain, document)`` for each ``domains/<domain>.json`` seed file."""
+
+    found: list[tuple[str, dict[str, Any]]] = []
+    for name, document in sorted(seed.items()):
+        if not name.startswith("domains/") or not isinstance(document, dict):
+            continue
+        found.append((name.split("/", 1)[1], document))
+    return found
+
+
+def _publisher_has_schema(repository: DynamoConfigRepository, domain: str) -> bool:
+    """True when the legacy publisher can validate this pack."""
+
+    try:
+        repository.read_schema(domain)
+    except ConfigInvalid:
+        return False
+    return True
 
 
 def _config_matches(stored: Any, document: dict[str, Any]) -> bool:

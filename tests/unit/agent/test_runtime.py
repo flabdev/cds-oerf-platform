@@ -78,6 +78,21 @@ def test_phase_map_covers_the_frozen_modules() -> None:
         "record_failure": "RecordFailure",
         "escalate": "Escalate",
         "cancel": "Cancel",
+        "fire_open": "FireOpen",
+        "fire_context": "FireContext",
+        "fire_broadcast": "FireBroadcast",
+        "fire_assess": "FireAssess",
+        "fire_coordinate": "FireCoordinate",
+        "fire_act": "FireAct",
+        "fire_verify": "FireVerify",
+        "fire_record_accounted": "FireRecordAccounted",
+        "fire_begin_disposition": "FireBeginDisposition",
+        "fire_generate_report": "FireGenerateReport",
+        "fire_close": "FireClose",
+        "fire_no_response": "FireNoResponse",
+        "fire_record_failure": "FireRecordFailure",
+        "fire_escalate": "FireEscalate",
+        "fire_cancel": "FireCancel",
     }
     assert runtime.MODULES["secure_facility_fallback"] == runtime.MODULES["secure_facility"]
     assert runtime.MODULES["facility_decision"] == runtime.MODULES["secure_facility"]
