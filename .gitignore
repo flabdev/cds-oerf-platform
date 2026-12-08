@@ -47,3 +47,11 @@ web/public/config.json
 
 # Local carry-forward handoff; do not commit personal paths or tracker links.
 HANDOFF_OERF_MULTI_TENANT.md
+
+# Internal tracker exports are local working documents.
+task_exports/
+
+# Historical operator audit artifacts; do not re-add to the working tree.
+DELETE-ME/
+boundary-check.txt
+handler-check.txt
