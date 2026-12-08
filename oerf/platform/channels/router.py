@@ -459,7 +459,13 @@ def send_email(recipient: str, subject: str, body: str) -> dict[str, Any]:
         return {"success": False, "error": str(exc), "channel": "EMAIL"}
 
 
-def _eligible(tenant_id: str, requested: Any, account: Any) -> list[str]:
+def _eligible(
+    tenant_id: str,
+    requested: Any,
+    account: Any,
+    *,
+    version: int | None = None,
+) -> list[str]:
     """Drop a channel the country row does not list. No row keeps the request."""
 
     from oerf.platform.tenancy.published import (
@@ -480,7 +486,7 @@ def _eligible(tenant_id: str, requested: Any, account: Any) -> list[str]:
             store = None
         if store is not None:
             try:
-                parsed = resolve_channels(tenant_id, store)
+                parsed = resolve_channels(tenant_id, store, version=version)
             except Exception:
                 parsed = None
     if parsed is None:
@@ -547,8 +553,15 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     recipient_email = event.get("recipient_email")
     message = event.get("message", "")
     subject = event.get("subject", "OERF Alert")
+    from oerf.platform.tenancy.published import pinned_channels_version
+
     channel_priority = event.get("channel_priority", ["WHATSAPP", "SMS", "EMAIL"])
-    channel_priority = _eligible(tenant_id, channel_priority, event.get("channel_account"))
+    channel_priority = _eligible(
+        tenant_id,
+        channel_priority,
+        event.get("channel_account"),
+        version=pinned_channels_version(event),
+    )
 
     result = {"success": False, "attempts": []}
 

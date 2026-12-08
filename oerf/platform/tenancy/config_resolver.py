@@ -16,7 +16,7 @@ from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from oerf.platform.tenancy.config_errors import (
     ConfigError,
@@ -364,6 +364,29 @@ class ResolvedConfig(BaseModel):
     evidence: EvidenceConfig
     messaging: MessagingConfig
 
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_legacy_communication_profile(cls, data: Any) -> Any:
+        """Accept legacy string profiles (e.g. ``cp_default_v1``) on in-flight snapshots (B10)."""
+
+        if not isinstance(data, Mapping):
+            return data
+        raw = data.get("communication_profile")
+        if isinstance(raw, str) and raw.strip():
+            messaging = data.get("messaging") if isinstance(data.get("messaging"), Mapping) else {}
+            locale = messaging.get("default_language")
+            branding = messaging.get("brand_name")
+            updated = dict(data)
+            updated["communication_profile"] = {
+                "tone": "direct",
+                "locale": locale.strip() if isinstance(locale, str) and locale.strip() else "en",
+                "branding": (
+                    branding.strip() if isinstance(branding, str) and branding.strip() else "OERF"
+                ),
+            }
+            return updated
+        return data
+
     def product_profile(self, profile_id: str) -> ProductProfile:
         for profile in self.product_profiles:
             if profile.id == profile_id:
@@ -505,10 +528,17 @@ def get_config(
             f"tenant {context.tenant_id!r} is not subscribed to domain {domain_name!r}"
         )
 
-    merged = deep_merge(
-        store.read_defaults(domain_name),
-        store.read_tenant_config(context.tenant_id, domain_name),
-    )
+    defaults = store.read_defaults(domain_name)
+    override = dict(store.read_tenant_config(context.tenant_id, domain_name))
+    # B10: legacy CONFIG# rows stored before config v2 may still hold a string
+    # communication_profile (e.g. "cp_default_v1"); fall back to pack defaults.
+    if (
+        isinstance(override.get("communication_profile"), str)
+        and override["communication_profile"].strip()
+        and isinstance(defaults.get("communication_profile"), dict)
+    ):
+        override.pop("communication_profile", None)
+    merged = deep_merge(defaults, override)
     platform_data, section = split_config(merged)
     pack = _read_pack(store, domain_name)
     validate_config_sections(

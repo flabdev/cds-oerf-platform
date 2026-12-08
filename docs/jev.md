@@ -25,7 +25,7 @@ Providers only propose. Interpret still decides with `validate_proposal`, the co
 
 1. A reply on `critical_field` that matches no button or keyword reaches Interpret.
 2. Interpret loads the incident-pinned `QUESTION#critical_field` version from `published_versions.questions` (`0` keeps packaged defaults) for keywords, fault-code pattern, and optional custom question prompt.
-3. Interpret reads the tenant's published `CONFIG#` `decision_model` (if any) and resolves the enabled providers through `ProviderRegistry` (`oerf/platform/cadence/providers.py`). A tenant without `decision_model` keeps the deployment flags. If the tenant table is configured and `decision_model` cannot be read, all proposers close fail-safe.
+3. Interpret reads the tenant's published `CONFIG#` `decision_model` (if any) and resolves the enabled providers through `ProviderRegistry` (`oerf/platform/cadence/providers.py`). A tenant without a published `decision_model` keeps Jev off (no recorded egress consent), while Bedrock AgentCore may follow `AGENTCORE_ENABLED`. If the tenant table is configured and `decision_model` cannot be read, all proposers close fail-safe.
 4. When Jev runs, `JevReplyClassifier` sends one `choice` question to `POST https://api.typesafe.ai/v1/systemone` (or `JEV_ENDPOINT`). The state carries only `asked` (the published `QUESTION#` prompt or packaged question) and `reply` (the driver's free text).
 5. The chosen Jev option maps to an ADR-042 proposal:
 

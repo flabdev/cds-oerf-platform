@@ -31,10 +31,14 @@ def send_engagement(event: dict[str, Any], *, ports: Any | None = None) -> dict[
         raise ValueError("engagement send needs a workflow")
     built = ports if ports is not None else _ports(_domain(workflow))
     if ports is None:
-        from oerf.platform.tenancy.published import catalog_for
+        from oerf.platform.tenancy.published import catalog_for, pinned_comms_version
 
         tenant = workflow.get("tenant_id")
-        built.messages = catalog_for(tenant if isinstance(tenant, str) else None, built.messages)
+        built.messages = catalog_for(
+            tenant if isinstance(tenant, str) else None,
+            built.messages,
+            version=pinned_comms_version(workflow),
+        )
     token_text = token.strip() if isinstance(token, str) else ""
     if not token_text:
         result = send_rung(

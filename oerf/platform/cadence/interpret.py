@@ -190,7 +190,9 @@ def _proposers(
     agentcore_on = active.get("bedrock").is_configured()
     supported = policy_id in FREE_TEXT_POLICIES
     if model is None:
-        return jev_on, agentcore_on, ["jev", "agentcore"], supported
+        # ADR-044 §8 / B5: no published decision_model means Jev stays off;
+        # AgentCore (inside AWS) may follow the deployment flag.
+        return False, agentcore_on, ["agentcore"], supported
     if not supported:
         return False, False, [], False
     return (

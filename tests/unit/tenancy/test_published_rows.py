@@ -1,6 +1,7 @@
 """Published PROFILE, CHANNELS, CADENCE, COMMS, and PLATFORM#SETTINGS rows."""
 
-from datetime import UTC, datetime
+import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -288,3 +289,180 @@ class _PagingTenantClient:
     def delete_item(self, *, TableName: str, Key: dict, **_: object) -> dict:
         self.items.pop((TableName, Key["pk"]["S"], Key["sk"]["S"]), None)
         return {}
+
+
+def test_version_pins_are_honoured_for_cadence_comms_and_channels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B8: publishing a newer ACTIVE version does not alter an open pinned incident."""
+
+    from oerf.platform.cadence.engage import compute_rung
+    from oerf.platform.channels import router
+    from oerf.platform.tenancy.published import (
+        catalog_for,
+        pinned_channels_version,
+        pinned_comms_version,
+    )
+
+    client = FakeDynamoClient()
+    base = load_policies()["critical_field"].model_dump()
+    v1_cadence = {**base, "exhaust_after": "PT11M"}
+    v2_cadence = {**base, "exhaust_after": "PT25M"}
+    write_versioned(
+        client, "tenant", "t1", "CADENCE#critical_field", {"policy": v1_cadence}, version=1
+    )
+    write_versioned(
+        client, "tenant", "t1", "CADENCE#critical_field", {"policy": v2_cadence}, version=2
+    )
+
+    write_versioned(
+        client,
+        "tenant",
+        "t1",
+        "COMMS#default",
+        {"messages": {"driver_checkin": {"text": "v1 prompt"}}},
+        version=1,
+    )
+    write_versioned(
+        client,
+        "tenant",
+        "t1",
+        "COMMS#default",
+        {"messages": {"driver_checkin": {"text": "v2 prompt"}}},
+        version=2,
+    )
+
+    write_versioned(
+        client,
+        "tenant",
+        "t1",
+        "CHANNELS#IN",
+        {"priority": ["whatsapp"], "locale": "en-IN"},
+        version=1,
+    )
+    write_versioned(
+        client,
+        "tenant",
+        "t1",
+        "CHANNELS#IN",
+        {"priority": ["sms", "email"], "locale": "en-IN"},
+        version=2,
+    )
+
+    store = DynamoRows(client, "tenant")
+
+    # 1. Cadence pins: v1 pin gets PT11M, v0 pin keeps packaged, unpinned gets ACTIVE v2.
+    assert policies_for("t1", store=store)["critical_field"].exhaust_after == "PT25M"
+    assert (
+        policies_for("t1", store=store, versions={"critical_field": 1})[
+            "critical_field"
+        ].exhaust_after
+        == "PT11M"
+    )
+    assert (
+        policies_for("t1", store=store, versions={"critical_field": 0})[
+            "critical_field"
+        ].exhaust_after
+        == base["exhaust_after"]
+    )
+
+    # Engagement cadence step honours workflow["published_versions"]["cadence"].
+    now = CLOCK
+    v1_rung = compute_rung(
+        {
+            "tenant_id": "t1",
+            "policy_id": "critical_field",
+            "role": "driver",
+            "published_versions": {"cadence": {"critical_field": 1}},
+            "history": [],
+        },
+        now,
+        store=store,
+    )
+    v2_rung = compute_rung(
+        {
+            "tenant_id": "t1",
+            "policy_id": "critical_field",
+            "role": "driver",
+            "published_versions": {"cadence": {"critical_field": 2}},
+            "history": [],
+        },
+        now,
+        store=store,
+    )
+    # Rung 1 succeeds on both; at +12m v1 (PT11M) is exhausted while v2 (PT25M) is not.
+    exhausted_v1 = compute_rung(
+        {
+            **v1_rung,
+            "history": [{"rung": 1, "sent_at": now.isoformat()}],
+        },
+        now + timedelta(minutes=12),
+        store=store,
+    )
+    active_v2 = compute_rung(
+        {
+            **v2_rung,
+            "history": [{"rung": 1, "sent_at": now.isoformat()}],
+        },
+        now + timedelta(minutes=12),
+        store=store,
+    )
+    assert exhausted_v1["cadence"]["exhausted"] is True
+    assert active_v2["cadence"]["exhausted"] is False
+
+    # 2. Comms pins: v1 gets v1 catalog, v0 keeps packaged fallback, unpinned gets ACTIVE v2.
+    assert (
+        load_message_catalog("t1", store=store)["messages"]["driver_checkin"]["text"]
+        == "v2 prompt"
+    )
+    assert (
+        load_message_catalog("t1", store=store, version=1)["messages"]["driver_checkin"]["text"]
+        == "v1 prompt"
+    )
+    assert load_message_catalog("t1", store=store, version=0)["source"] == "packaged"
+
+    monkeypatch.setattr("oerf.platform.tenancy.published.published_store_from_env", lambda: store)
+    fallback_catalog = {"source": "packaged", "messages": {"driver_checkin": {"text": "pack"}}}
+    assert (
+        catalog_for(
+            "t1",
+            fallback_catalog,
+            version=pinned_comms_version({"published_versions": {"comms": 1}}),
+        )["messages"]["driver_checkin"]["text"]
+        == "v1 prompt"
+    )
+    assert (
+        catalog_for(
+            "t1",
+            fallback_catalog,
+            version=pinned_comms_version({"published_versions": {"comms": 0}}),
+        )
+        is fallback_catalog
+    )
+
+    # 3. Channels pins: v1 pin allows only whatsapp, v0 keeps packaged, unpinned gets ACTIVE v2.
+    assert resolve_channels("t1", store, country="IN").priority == ["sms", "email"]
+    assert resolve_channels("t1", store, country="IN", version=1).priority == ["whatsapp"]
+    assert resolve_channels("t1", store, country="IN", version=0).source == "packaged"
+
+    # Channel router _eligible honours pinned channels version from the event.
+    client.put_item(
+        TableName="tenant",
+        Item={
+            "pk": {"S": "TENANT#t1"},
+            "sk": {"S": "PROFILE"},
+            "document": {"S": json.dumps({"country": "IN", "locale": "en-IN", "time_zone": "UTC"})},
+        },
+    )
+    assert router._eligible(
+        "t1",
+        ["WHATSAPP", "SMS", "EMAIL"],
+        None,
+        version=pinned_channels_version({"published_versions": {"channels": 1}}),
+    ) == ["WHATSAPP"]
+    assert router._eligible(
+        "t1",
+        ["WHATSAPP", "SMS", "EMAIL"],
+        None,
+        version=pinned_channels_version({"published_versions": {"channels": 2}}),
+    ) == ["SMS", "EMAIL"]

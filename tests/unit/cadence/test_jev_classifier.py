@@ -311,11 +311,28 @@ def _tenant_policy(tenant_id: str) -> EvidencePolicy:
 
 @pytest.fixture
 def jev_backend(monkeypatch: pytest.MonkeyPatch) -> _Jev:
+    from oerf.platform.tenancy.decision_model import (
+        DecisionModel,
+        ProviderFlags,
+        QuestionDecision,
+    )
+
     jev = _Jev("unit_running", 0.91)
     monkeypatch.delenv("AGENTCORE_ENABLED", raising=False)
     monkeypatch.setenv("JEV_API_KEY_PARAM", "/oerf/main/jev/api-key")
     monkeypatch.setattr(interpret, "_tenant_policy", _tenant_policy)
     monkeypatch.setattr(interpret, "_jev_api_key", lambda: "k")
+    consented = DecisionModel(
+        min_confidence=0.8,
+        data_egress_consent=True,
+        questions={
+            "critical_field": QuestionDecision(
+                providers=ProviderFlags(jev=True, agentcore=True),
+                proposer_order=["jev", "agentcore"],
+            )
+        },
+    )
+    monkeypatch.setattr(interpret, "_published_model", lambda _t, _d: consented)
 
     def refuse_agentcore(*_args: object) -> object:
         raise AssertionError("AgentCore is off, so it must not be called")
@@ -360,6 +377,33 @@ def test_jev_is_off_without_a_key_parameter(
 
     assert interpret.handler(_event(), None)["response"]["intent"] == "clarify"
     assert jev_backend.sent == []
+
+
+def test_tenant_without_decision_model_never_calls_jev(
+    jev_backend: _Jev, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B5: no published decision_model means Jev stays off even when JEV is enabled."""
+
+    monkeypatch.setattr(interpret, "_published_model", lambda _t, _d: None)
+    event = _event("the compressor is cooling")
+    event["workflow"]["tenant_id"] = "t2"
+
+    # With AgentCore off, reply clarifies without calling Jev.
+    refused = interpret.handler(event, None)["response"]
+    assert refused["intent"] == "clarify"
+    assert "source" not in refused
+    assert jev_backend.sent == []
+
+    # With AgentCore on, Bedrock runs while Jev still stays off.
+    agentcore = _AgentCore()
+    monkeypatch.setenv("AGENTCORE_ENABLED", "true")
+    monkeypatch.setattr(interpret, "_runtime_classifier", agentcore)
+    fallback = interpret.handler(event, None)["response"]
+    assert fallback["intent"] == "unit_stopped"
+    assert fallback["valid"] is True
+    assert fallback["source"] == "llm"
+    assert jev_backend.sent == []
+    assert agentcore.attempts == [2]
 
 
 def test_free_text_clarifies_with_neither_proposer(monkeypatch: pytest.MonkeyPatch) -> None:

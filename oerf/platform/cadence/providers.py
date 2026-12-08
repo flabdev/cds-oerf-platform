@@ -261,8 +261,11 @@ def select_proposers(
     bedrock_provider = active.get("bedrock")
 
     if model is None:
-        order = ["jev", "agentcore"]
-        jev_allowed = jev_provider.is_configured()
+        # ADR-044 §8 / B5: Jev sends reply text outside AWS and is strictly opt-in
+        # per tenant with recorded consent. Without a published decision_model,
+        # Jev stays off while Bedrock AgentCore may follow the deployment flag.
+        order = ["agentcore"]
+        jev_allowed = False
         bedrock_allowed = bedrock_provider.is_configured()
         free_text = True
     else:

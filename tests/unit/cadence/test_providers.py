@@ -228,3 +228,10 @@ def test_interpret_handler_respects_decision_model_provider_override(
     assert jev_resp["source"] == "jev"
     assert jev_resp["intent"] == "unit_running"
     assert len(jev_calls) == 1
+
+    # B5: with no published decision_model, Jev never runs even when provider=jev.
+    monkeypatch.setattr(interpret, "_published_model", lambda _t, _d: None)
+    unconsented = interpret.handler(event, None)["response"]
+    assert unconsented["source"] == "llm"
+    assert len(jev_calls) == 1
+    assert len(bedrock_calls) == 2
