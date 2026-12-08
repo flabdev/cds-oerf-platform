@@ -1847,3 +1847,57 @@ def test_jev_and_agentcore_together_cascade() -> None:
     assert "AGENT_RUNTIME_ARN" in variables
     actions = role_actions(both, "oerf-engage-interpret")
     assert {"ssm:GetParameter", "bedrock-agentcore:InvokeAgentRuntime"} <= set(actions)
+
+
+def test_decision_model_provider_and_jev_endpoint_context_settings() -> None:
+    saved = _without_synth_env()
+    try:
+        _stack, none_tpl = synthesize(
+            context={
+                "decision_model:provider": "none",
+                "jev:enabled": "true",
+                "agentcore:enabled": "true",
+            }
+        )
+        _stack, bedrock_tpl = synthesize(
+            context={
+                "decision_model:provider": "bedrock",
+                "jev:enabled": "true",
+                "agentcore:enabled": "true",
+            }
+        )
+        _stack, jev_tpl = synthesize(
+            context={
+                "decision_model:provider": "jev",
+                "jev:endpoint": "https://gateway.example.test/v1/systemone",
+            }
+        )
+    finally:
+        _restore_env(saved)
+
+    none_vars = functions_by_name(none_tpl)["oerf-engage-interpret"]["Environment"]["Variables"]
+    assert none_vars["DECISION_MODEL_PROVIDER"] == "none"
+    assert none_vars["AGENTCORE_ENABLED"] == "false"
+    assert "JEV_API_KEY_PARAM" not in none_vars
+    assert "ssm:GetParameter" not in role_actions(none_tpl, "oerf-engage-interpret")
+    assert "bedrock-agentcore:InvokeAgentRuntime" not in role_actions(
+        none_tpl, "oerf-engage-interpret"
+    )
+
+    bedrock_vars = functions_by_name(bedrock_tpl)["oerf-engage-interpret"]["Environment"][
+        "Variables"
+    ]
+    assert bedrock_vars["DECISION_MODEL_PROVIDER"] == "bedrock"
+    assert bedrock_vars["AGENTCORE_ENABLED"] == "true"
+    assert "JEV_API_KEY_PARAM" not in bedrock_vars
+    assert "ssm:GetParameter" not in role_actions(bedrock_tpl, "oerf-engage-interpret")
+
+    jev_vars = functions_by_name(jev_tpl)["oerf-engage-interpret"]["Environment"]["Variables"]
+    assert jev_vars["DECISION_MODEL_PROVIDER"] == "jev"
+    assert jev_vars["JEV_API_KEY_PARAM"] == "/oerf/jev/api-key"
+    assert jev_vars["JEV_ENDPOINT"] == "https://gateway.example.test/v1/systemone"
+
+    with pytest.raises(ValueError, match="decision_model:provider"):
+        synthesize(context={"decision_model:provider": "invalid"})
+    with pytest.raises(ValueError, match="https://"):
+        synthesize(context={"jev:enabled": "true", "jev:endpoint": "http://insecure.example"})

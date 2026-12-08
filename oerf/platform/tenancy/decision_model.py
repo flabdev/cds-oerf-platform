@@ -41,7 +41,11 @@ class QuestionDecision(BaseModel):
 
 
 class DecisionModel(BaseModel):
-    """Tenant settings for free-text proposers. Absent means the deployment flags."""
+    """Tenant settings for free-text proposers.
+
+    When absent, Jev stays off (egress consent is opt-in per tenant) while
+    Bedrock AgentCore may follow the deployment flag.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -99,8 +103,9 @@ class DecisionModel(BaseModel):
 def published_decision_model(tenant_id: str, domain: str) -> DecisionModel | None:
     """The tenant's published model, or ``None`` when it has not set one.
 
-    ``None`` keeps the deployment flags. A table that cannot be read closes
-    every proposer, so a missed consent check cannot send a reply to Jev.
+    ``None`` keeps Jev off (no recorded egress consent) while allowing
+    AgentCore to follow the deployment flag. A table that cannot be read closes
+    every proposer.
     """
 
     table = os.environ.get("TENANT_TABLE_NAME", "").strip()

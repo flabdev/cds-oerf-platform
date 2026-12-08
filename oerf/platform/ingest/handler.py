@@ -580,6 +580,7 @@ def _handle_generic_event(
                        "shipment": _shipment_for_execution(shipment),
                        "config_version": config.version,
                        "config_snapshot": config.model_dump(mode="json"),
+                       "published_versions": _published_versions(tenant_id, config.version),
                    }},
         )
         return {"status": "triggered", "event_id": event_id, "tenant_id": tenant_id,

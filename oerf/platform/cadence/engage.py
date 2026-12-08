@@ -13,7 +13,11 @@ from oerf.platform.cadence.calendar import SendingCalendar
 from oerf.platform.cadence.engine import SentRung
 from oerf.platform.cadence.policy import load_policies
 from oerf.platform.cadence.workflow import plan_next_rung
-from oerf.platform.tenancy.published import policies_for, published_store_from_env
+from oerf.platform.tenancy.published import (
+    pinned_cadence_versions,
+    policies_for,
+    published_store_from_env,
+)
 
 _KEEP = (
     "exhausted",
@@ -75,6 +79,8 @@ def compute_rung(
         policies = policies_for(
             tenant_id if isinstance(tenant_id, str) else None,
             store=store,
+            domain=domain if isinstance(domain, str) else None,
+            versions=pinned_cadence_versions(workflow),
         )
     policy = policies.get(policy_id.strip())
     if policy is None:

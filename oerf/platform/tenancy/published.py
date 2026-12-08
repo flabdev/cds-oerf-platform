@@ -86,14 +86,20 @@ class PublishedRows(Protocol):
     def profile(self, tenant_id: str) -> Mapping[str, Any] | None:
         """Return the PROFILE document, or None when the row is absent."""
 
-    def channels(self, tenant_id: str, country: str) -> Mapping[str, Any] | None:
-        """Return the active CHANNELS document for a country."""
+    def channels(
+        self, tenant_id: str, country: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        """Return the active or pinned CHANNELS document for a country."""
 
-    def cadence(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
-        """Return one published cadence policy."""
+    def cadence(
+        self, tenant_id: str, policy_id: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        """Return the active or pinned cadence policy."""
 
-    def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
-        """Return the published message catalog."""
+    def comms(
+        self, tenant_id: str, profile: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        """Return the active or pinned message catalog."""
 
     def questions(
         self, tenant_id: str, policy_id: str, *, version: int | None = None
@@ -112,46 +118,68 @@ class MemoryRows:
         *,
         profiles: dict[str, Mapping[str, Any]] | None = None,
         channels: dict[tuple[str, str], Mapping[str, Any]] | None = None,
+        channel_versions: dict[tuple[str, str, int], Mapping[str, Any]] | None = None,
         cadence: dict[tuple[str, str], Mapping[str, Any]] | None = None,
+        cadence_versions: dict[tuple[str, str, int], Mapping[str, Any]] | None = None,
         comms: dict[tuple[str, str], Mapping[str, Any]] | None = None,
+        comms_versions: dict[tuple[str, str, int], Mapping[str, Any]] | None = None,
         questions: dict[tuple[str, str], Mapping[str, Any]] | None = None,
         question_versions: dict[tuple[str, str, int], Mapping[str, Any]] | None = None,
         settings: Mapping[str, Any] | None = None,
     ) -> None:
         self._profiles = profiles or {}
         self._channels = channels or {}
+        self._channel_versions = channel_versions or {}
         self._cadence = cadence or {}
+        self._cadence_versions = cadence_versions or {}
         self._comms = comms or {}
+        self._comms_versions = comms_versions or {}
         self._questions = questions or {}
         self._question_versions = question_versions or {}
         self._settings = settings
 
-    def profile(self, tenant_id: str) -> Mapping[str, Any] | None:
-        return self._profiles.get(tenant_id)
-
-    def channels(self, tenant_id: str, country: str) -> Mapping[str, Any] | None:
-        return self._channels.get((tenant_id, country))
-
-    def cadence(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
-        return self._cadence.get((tenant_id, policy_id))
-
-    def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
-        return self._comms.get((tenant_id, profile))
-
-    def questions(
-        self, tenant_id: str, policy_id: str, *, version: int | None = None
+    @staticmethod
+    def _lookup(
+        active: dict[tuple[str, str], Mapping[str, Any]],
+        versions: dict[tuple[str, str, int], Mapping[str, Any]],
+        tenant_id: str,
+        name: str,
+        version: int | None,
     ) -> Mapping[str, Any] | None:
         if version is not None:
             if version <= 0:
                 return None
-            pinned = self._question_versions.get((tenant_id, policy_id, version))
+            pinned = versions.get((tenant_id, name, version))
             if pinned is not None:
                 return pinned
-            row = self._questions.get((tenant_id, policy_id))
+            row = active.get((tenant_id, name))
             if isinstance(row, Mapping) and row.get("version") == version:
                 return row
             return None
-        return self._questions.get((tenant_id, policy_id))
+        return active.get((tenant_id, name))
+
+    def profile(self, tenant_id: str) -> Mapping[str, Any] | None:
+        return self._profiles.get(tenant_id)
+
+    def channels(
+        self, tenant_id: str, country: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        return self._lookup(self._channels, self._channel_versions, tenant_id, country, version)
+
+    def cadence(
+        self, tenant_id: str, policy_id: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        return self._lookup(self._cadence, self._cadence_versions, tenant_id, policy_id, version)
+
+    def comms(
+        self, tenant_id: str, profile: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        return self._lookup(self._comms, self._comms_versions, tenant_id, profile, version)
+
+    def questions(
+        self, tenant_id: str, policy_id: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        return self._lookup(self._questions, self._question_versions, tenant_id, policy_id, version)
 
     def platform_settings(self) -> Mapping[str, Any] | None:
         return self._settings
@@ -168,23 +196,25 @@ class DynamoRows:
     def profile(self, tenant_id: str) -> Mapping[str, Any] | None:
         return _document(self._load(self._tenant, f"TENANT#{tenant_id}", "PROFILE"))
 
-    def channels(self, tenant_id: str, country: str) -> Mapping[str, Any] | None:
-        return _versioned(self, tenant_id, f"CHANNELS#{country}")
+    def channels(
+        self, tenant_id: str, country: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        return _resolve_versioned(self, tenant_id, f"CHANNELS#{country}", version)
 
-    def cadence(self, tenant_id: str, policy_id: str) -> Mapping[str, Any] | None:
-        return _versioned(self, tenant_id, f"CADENCE#{policy_id}")
+    def cadence(
+        self, tenant_id: str, policy_id: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        return _resolve_versioned(self, tenant_id, f"CADENCE#{policy_id}", version)
 
-    def comms(self, tenant_id: str, profile: str) -> Mapping[str, Any] | None:
-        return _versioned(self, tenant_id, f"COMMS#{profile}")
+    def comms(
+        self, tenant_id: str, profile: str, *, version: int | None = None
+    ) -> Mapping[str, Any] | None:
+        return _resolve_versioned(self, tenant_id, f"COMMS#{profile}", version)
 
     def questions(
         self, tenant_id: str, policy_id: str, *, version: int | None = None
     ) -> Mapping[str, Any] | None:
-        if version is not None:
-            if version <= 0:
-                return None
-            return _versioned_at(self, tenant_id, f"QUESTION#{policy_id}", version)
-        return _versioned(self, tenant_id, f"QUESTION#{policy_id}")
+        return _resolve_versioned(self, tenant_id, f"QUESTION#{policy_id}", version)
 
     def platform_settings(self) -> Mapping[str, Any] | None:
         if self._platform is None:
@@ -253,24 +283,32 @@ def resolve_channels(
     store: PublishedRows | None = None,
     *,
     country: str | None = None,
+    version: int | None = None,
 ) -> ChannelAccount:
     fallback = packaged_channels(tenant_id)
+    if version is not None and version <= 0:
+        return fallback
     if country is not None:
         selected = country
     elif store is not None:
         selected = resolve_profile(tenant_id, store).country
     else:
         selected = fallback.country
-    row = store.channels(tenant_id, selected) if store is not None else None
+    if store is None:
+        row = None
+    elif version is None:
+        row = store.channels(tenant_id, selected)
+    else:
+        row = store.channels(tenant_id, selected, version=version)
     if not isinstance(row, Mapping):
         return fallback
     priority = row.get("priority")
     if not isinstance(priority, list) or not priority:
         priority = fallback.priority
-    version = row.get("version", 1)
+    resolved_version = row.get("version", version if version is not None else 1)
     return ChannelAccount(
         country=selected,
-        version=version if isinstance(version, int) else 1,
+        version=resolved_version if isinstance(resolved_version, int) else 1,
         priority=[str(item) for item in priority],
         locale=_text(row.get("locale"), fallback.locale),
         whatsapp_phone_id_param=_text(row.get("whatsapp_phone_id_param"), WHATSAPP_PHONE_PARAM),
@@ -290,17 +328,26 @@ def load_message_catalog(
     *,
     store: PublishedRows | None = None,
     domain: str | None = None,
+    version: int | None = None,
 ) -> dict[str, Any]:
     """Return the message catalog. A published COMMS row replaces the file.
 
     ``domain`` names the pack whose ``messages.json`` is the packaged fallback;
-    a missing or blank value keeps the cold-chain pack (K28).
+    a missing or blank value keeps the cold-chain pack (K28). A ``version`` pin
+    of ``0`` keeps the packaged file; a positive pin reads that immutable
+    version instead of ``ACTIVE``.
     """
 
     document = _packaged_messages(domain)
     if store is None or not tenant_id:
         return document
-    row = store.comms(tenant_id, COMMS_PROFILE)
+    if version is not None and version <= 0:
+        return document
+    row = (
+        store.comms(tenant_id, COMMS_PROFILE)
+        if version is None
+        else store.comms(tenant_id, COMMS_PROFILE, version=version)
+    )
     if not isinstance(row, Mapping):
         return document
     messages = row.get("messages")
@@ -311,9 +358,9 @@ def load_message_catalog(
     templates = row.get("templates")
     if isinstance(templates, dict):
         catalog["templates"] = {str(name): str(value) for name, value in templates.items()}
-    version = row.get("version")
-    if isinstance(version, int):
-        catalog["version"] = version
+    resolved_version = row.get("version")
+    if isinstance(resolved_version, int):
+        catalog["version"] = resolved_version
     catalog["source"] = "dynamo"
     return catalog
 
@@ -322,8 +369,10 @@ def message_catalog(
     tenant_id: str | None = None,
     *,
     store: PublishedRows | None = None,
+    domain: str | None = None,
+    version: int | None = None,
 ) -> MessageCatalog:
-    document = load_message_catalog(tenant_id, store=store)
+    document = load_message_catalog(tenant_id, store=store, domain=domain, version=version)
     templates = document.get("templates")
     return MessageCatalog(
         domain=str(document.get("domain") or "cold_chain_excursion"),
@@ -338,16 +387,29 @@ def policies_for(
     tenant_id: str | None = None,
     *,
     store: PublishedRows | None = None,
+    domain: str | None = None,
+    versions: Mapping[str, int] | None = None,
 ) -> dict[str, CadencePolicy]:
-    """Packaged cadence, with a published CADENCE row replacing that policy."""
+    """Packaged cadence, with a published CADENCE row replacing that policy.
 
-    policies = load_policies()
+    When ``versions`` maps a policy id to ``0``, the packaged policy is kept;
+    a positive integer reads that pinned version instead of ``ACTIVE``.
+    """
+
+    policies = load_policies(domain)
     if store is None or not tenant_id:
         return policies
     resolved = dict(policies)
     for policy_id in policies:
+        pinned = _valid_pin(versions.get(policy_id)) if isinstance(versions, Mapping) else None
+        if pinned is not None and pinned <= 0:
+            continue
         try:
-            row = store.cadence(tenant_id, policy_id)
+            row = (
+                store.cadence(tenant_id, policy_id)
+                if pinned is None
+                else store.cadence(tenant_id, policy_id, version=pinned)
+            )
         except Exception:
             continue
         if not isinstance(row, Mapping):
@@ -427,9 +489,16 @@ def opt_out_extra() -> tuple[str, ...]:
     return tuple(word for word in settings.opt_out_keywords if word.casefold() not in defaults)
 
 
-def catalog_for(tenant_id: str | None, fallback: dict[str, Any]) -> dict[str, Any]:
+def catalog_for(
+    tenant_id: str | None,
+    fallback: dict[str, Any],
+    *,
+    version: int | None = None,
+) -> dict[str, Any]:
     """The published catalog when a row exists. Otherwise the catalog already loaded."""
 
+    if version is not None and version <= 0:
+        return fallback
     try:
         store = published_store_from_env()
     except Exception:
@@ -437,12 +506,61 @@ def catalog_for(tenant_id: str | None, fallback: dict[str, Any]) -> dict[str, An
     if store is None or not tenant_id:
         return fallback
     try:
-        loaded = load_message_catalog(tenant_id, store=store)
+        loaded = load_message_catalog(tenant_id, store=store, version=version)
     except Exception:
         return fallback
     if loaded.get("source") != "dynamo":
         return fallback
     return loaded
+
+
+def pinned_channels_version(source: Any) -> int | None:
+    """The incident's pinned CHANNELS version, or ``None`` when unpinned."""
+
+    pins = _pins_mapping(source)
+    return _valid_pin(pins.get("channels")) if pins is not None else None
+
+
+def pinned_comms_version(source: Any) -> int | None:
+    """The incident's pinned COMMS version, or ``None`` when unpinned."""
+
+    pins = _pins_mapping(source)
+    return _valid_pin(pins.get("comms")) if pins is not None else None
+
+
+def pinned_cadence_versions(source: Any) -> dict[str, int] | None:
+    """The incident's pinned CADENCE version map, or ``None`` when unpinned."""
+
+    pins = _pins_mapping(source)
+    raw = pins.get("cadence") if pins is not None else None
+    if not isinstance(raw, Mapping):
+        return None
+    cleaned: dict[str, int] = {}
+    for policy_id, value in raw.items():
+        pinned = _valid_pin(value)
+        if isinstance(policy_id, str) and pinned is not None:
+            cleaned[policy_id] = pinned
+    return cleaned if cleaned else None
+
+
+def _pins_mapping(source: Any) -> Mapping[str, Any] | None:
+    if not isinstance(source, Mapping):
+        return None
+    direct = source.get("published_versions")
+    if isinstance(direct, Mapping):
+        return direct
+    nested = source.get("workflow")
+    if isinstance(nested, Mapping):
+        nested_pins = nested.get("published_versions")
+        if isinstance(nested_pins, Mapping):
+            return nested_pins
+    return None
+
+
+def _valid_pin(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
 
 
 def published_store_from_env() -> DynamoRows | None:
@@ -486,6 +604,16 @@ def write_versioned(
             "version": n(version),
         },
     )
+
+
+def _resolve_versioned(
+    store: DynamoRows, tenant_id: str, prefix: str, version: int | None
+) -> Mapping[str, Any] | None:
+    if version is not None:
+        if version <= 0:
+            return None
+        return _versioned_at(store, tenant_id, prefix, version)
+    return _versioned(store, tenant_id, prefix)
 
 
 def _versioned(store: DynamoRows, tenant_id: str, prefix: str) -> Mapping[str, Any] | None:

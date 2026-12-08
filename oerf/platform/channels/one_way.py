@@ -183,11 +183,15 @@ def send_one_way(
 
     built = ports if ports is not None else _ports(event.get("domain"))
     if ports is None:
-        from oerf.platform.tenancy.published import catalog_for
+        from oerf.platform.tenancy.published import catalog_for, pinned_comms_version
 
         tenant = event.get("tenant_id")
         if isinstance(tenant, str):
-            built.messages = catalog_for(tenant, built.messages)
+            built.messages = catalog_for(
+                tenant,
+                built.messages,
+                version=pinned_comms_version(event),
+            )
     try:
         return _send(event, built, now or datetime.now(UTC))
     except Exception as exc:
