@@ -10,24 +10,24 @@ authorization reference lists the key. The ``tagged-policy`` cases are
 separate: they check the tag conditions when the key is present.
 
     python -m scripts.check_dev_boundary \\
-        --profile Fission-OERF --region us-east-1 --account 906048429638 \\
-        --router-role-arn arn:aws:iam::906048429638:role/OerfComputeStack-dev-... \\
+        --profile <aws-profile> --region us-east-1 --account <account-id> \\
+        --router-role-arn arn:aws:iam::<account-id>:role/OerfComputeStack-dev-... \\
         --phone-number-id phone-number-id-... \\
-        --inbound-topic-arn arn:aws:sns:us-east-1:906048429638:OerfComputeStack-InboundTopic... \\
-        --user-pool-arn arn:aws:cognito-idp:us-east-1:906048429638:userpool/us-east-1_... \\
-        --dev-user-pool-arn arn:aws:cognito-idp:us-east-1:906048429638:userpool/us-east-1_... \\
-        --distribution-arn arn:aws:cloudfront::906048429638:distribution/E... \\
-        --dev-distribution-arn arn:aws:cloudfront::906048429638:distribution/E... \\
+        --inbound-topic-arn arn:aws:sns:us-east-1:<account-id>:OerfComputeStack-InboundTopic... \\
+        --user-pool-arn arn:aws:cognito-idp:us-east-1:<account-id>:userpool/us-east-1_... \\
+        --dev-user-pool-arn arn:aws:cognito-idp:us-east-1:<account-id>:userpool/us-east-1_... \\
+        --distribution-arn arn:aws:cloudfront::<account-id>:distribution/E... \\
+        --dev-distribution-arn arn:aws:cloudfront::<account-id>:distribution/E... \\
         --rest-api-id abc123 --dev-rest-api-id def456 \\
         --http-api-id abc123 --dev-http-api-id def456 \\
         --ws-api-id abc123 --dev-ws-api-id def456 \\
-        --caller-role-arn arn:aws:iam::906048429638:role/oerf-dev-agent-caller \\
-        --dev-runtime-arn arn:aws:bedrock-agentcore:us-east-1:906048429638:runtime/oerf_dev_agent \\
-        --main-runtime-arn arn:aws:bedrock-agentcore:us-east-1:906048429638:runtime/oerf_agent \\
-        --dev-guardrail-arn arn:aws:bedrock:us-east-1:906048429638:guardrail/b7nun5huxbii \\
-        --main-guardrail-arn arn:aws:bedrock:us-east-1:906048429638:guardrail/MAIN \\
-        --analyzer-role-arn arn:aws:iam::906048429638:role/... \\
-        --interpret-role-arn arn:aws:iam::906048429638:role/oerf-dev-agent-runtime
+        --caller-role-arn arn:aws:iam::<account-id>:role/oerf-dev-agent-caller \\
+        --dev-runtime-arn arn:aws:bedrock-agentcore:us-east-1:<account-id>:runtime/oerf_dev_agent \\
+        --main-runtime-arn arn:aws:bedrock-agentcore:us-east-1:<account-id>:runtime/oerf_agent \\
+        --dev-guardrail-arn arn:aws:bedrock:us-east-1:<account-id>:guardrail/<dev-guardrail-id> \\
+        --main-guardrail-arn arn:aws:bedrock:us-east-1:<account-id>:guardrail/<main-guardrail-id> \\
+        --analyzer-role-arn arn:aws:iam::<account-id>:role/... \\
+        --interpret-role-arn arn:aws:iam::<account-id>:role/oerf-dev-agent-runtime
 """
 
 from __future__ import annotations

@@ -4,10 +4,10 @@ Operator tool. Without ``--yes`` the command reads the tenant table and prints
 how many rows would change. ``--yes`` writes. A second run writes nothing when
 the stored numbers already match the seed files.
 
-    python -m scripts.seed_runtime --profile Fission-OERF --tenant t1
-    python -m scripts.seed_runtime --profile Fission-OERF --tenant t1 --yes
-    python -m scripts.seed_runtime --profile Fission-OERF --tenant t1 --yes --live-contacts
-    python -m scripts.seed_runtime --profile Fission-OERF --tenant t1 --yes \
+    python -m scripts.seed_runtime --profile <aws-profile> --tenant t1
+    python -m scripts.seed_runtime --profile <aws-profile> --tenant t1 --yes
+    python -m scripts.seed_runtime --profile <aws-profile> --tenant t1 --yes --live-contacts
+    python -m scripts.seed_runtime --profile <aws-profile> --tenant t1 --yes \
         --live-contacts --roles driver,qa
 
 This writes tenant META, the seed shipment, the two facilities, the contact

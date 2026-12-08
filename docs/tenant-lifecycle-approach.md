@@ -172,7 +172,7 @@ Until platform rows exist, **packaged `domains/`** in the Lambda artifact remain
 
 | Use | Approach |
 |-----|----------|
-| New **demo** tenant in hackathon | Copy `sim/seed/t1` template → new folder OR `provision_tenant --import sim/seed/t1` |
+| New **demo** tenant | Copy `sim/seed/t1` template → new folder OR `provision_tenant --import sim/seed/t1` |
 | New **production-style** tenant | No repo JSON; provision with defaults + Settings |
 | t1/t2/sbx | Keep seeds for CI; lifecycle treats them as **imports**, not special cases in code forever |
 

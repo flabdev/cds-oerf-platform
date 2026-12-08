@@ -47,10 +47,10 @@ The script synthesizes the dev application stacks (same context flags as the uni
 
 ```bash
 .venv/bin/python -m scripts.check_dev_boundary \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
-  --account 906048429638 \
-  --dev-guardrail-arn "arn:aws:bedrock:us-east-1:906048429638:guardrail/<id>" \
+  --account <account-id> \
+  --dev-guardrail-arn "arn:aws:bedrock:us-east-1:<account-id>:guardrail/<id>" \
   --handler-permissions
 ```
 
@@ -67,7 +67,7 @@ This is the deploy configuration for the laptop and the dev CI role. The desk-fa
 Run these from the repo root. Use the project Python 3.14 venv so `cdk` can import `aws_cdk`:
 
 ```bash
-export AWS_PROFILE=Fission-OERF
+export AWS_PROFILE=<aws-profile>
 export AWS_DEFAULT_REGION=us-east-1
 source .venv/bin/activate
 python3 -c "import aws_cdk; print('ok')"
@@ -77,10 +77,10 @@ Unset stale session variables if `aws sts get-caller-identity` fails with `Inval
 
 ```bash
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
-aws sts get-caller-identity --profile Fission-OERF --region us-east-1
+aws sts get-caller-identity --profile <aws-profile> --region us-east-1
 ```
 
-Every `aws` command below repeats `--profile Fission-OERF --region us-east-1` so it stays correct even when the exports are not set. `cdk` uses the exported profile and region.
+Every `aws` command below repeats `--profile <aws-profile> --region us-east-1` so it stays correct even when the exports are not set. `cdk` uses the exported profile and region.
 
 Do not pass `whatsapp:wabaId` for dev. Dev does not create the WABA event destination. Dev receives the same inbound events by subscribing its queue to main's inbound topic.
 
@@ -90,7 +90,7 @@ Find that topic ARN with a read-only call. The logical id starts with `InboundTo
 
 ```bash
 aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfComputeStack \
   --query "StackResourceSummaries[?ResourceType=='AWS::SNS::Topic' && starts_with(LogicalResourceId, 'InboundTopic')].PhysicalResourceId" \
@@ -122,14 +122,14 @@ A live rehearsal also needs: a demo-number parameter for each driver contact wit
 ### 1. Bootstrap `CDKToolkit-dev`
 
 ```bash
-cdk bootstrap aws://906048429638/us-east-1 \
-  --profile Fission-OERF \
+cdk bootstrap aws://<account-id>/us-east-1 \
+  --profile <aws-profile> \
   --toolkit-stack-name CDKToolkit-dev \
   --qualifier oerfdev \
   --template infra/bootstrap/dev-bootstrap.yaml \
   --cloudformation-execution-policies arn:aws:iam::aws:policy/AdministratorAccess \
   -c stage=dev \
-  -c account=906048429638
+  -c account=<account-id>
 ```
 
 Use laptop credentials with permission to create the toolkit stack. Do not apply this template to main’s `CDKToolkit`.
@@ -140,15 +140,15 @@ Use laptop credentials with permission to create the toolkit stack. Do not apply
 
 ```bash
 cdk synth --quiet \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   -c stage=dev \
-  -c account=906048429638 \
+  -c account=<account-id> \
   -c ci:deployRoleStack=true \
-  -c github:oidcProviderArn=arn:aws:iam::906048429638:oidc-provider/token.actions.githubusercontent.com \
-  -c dev:guardrailArn=arn:aws:bedrock:us-east-1:906048429638:guardrail/GUARDRAIL_ID
+  -c github:oidcProviderArn=arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com \
+  -c dev:guardrailArn=arn:aws:bedrock:us-east-1:<account-id>:guardrail/GUARDRAIL_ID
 
 aws cloudformation deploy \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfCiStack-dev \
   --template-file cdk.out/OerfCiStack-dev.template.json \
@@ -164,14 +164,14 @@ Read the id from the dev compute stack when it exists:
 
 ```bash
 aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfComputeStack-dev \
   --query "StackResourceSummaries[?ResourceType=='AWS::Bedrock::Guardrail'].PhysicalResourceId" \
   --output text
 ```
 
-The ARN is `arn:aws:bedrock:us-east-1:906048429638:guardrail/<that id>`. The guardrail deployed before the tag check was removed is `b7nun5huxbii`.
+The ARN is `arn:aws:bedrock:us-east-1:<account-id>:guardrail/<that id>`.
 
 This stack also creates `OerfDevCfnExecPolicy`, `OerfDevCfnExecPolicy2`, `OerfDevCfnExecDenies`, and `OerfDevWorkloadBoundary`. The allows are split across two managed policies because dev name patterns and star-resource allows do not fit in one. Deploy the stack before the re-bootstrap below. The dev application stacks do not create these policies. They only name the boundary.
 
@@ -180,15 +180,15 @@ This stack also creates `OerfDevCfnExecPolicy`, `OerfDevCfnExecPolicy2`, `OerfDe
 The policies from section 2 must exist first. This updates `CDKToolkit-dev` only. It does not change main’s `CDKToolkit`. The template already has `CloudFormationExecutionPolicies` and `InputPermissionsBoundary`; this command sets them. `--custom-permissions-boundary` is the policy name. The template attaches that boundary to the CloudFormation execution role only. The deploy, file-publishing, image-publishing, and lookup roles are unchanged and do not get it.
 
 ```bash
-cdk bootstrap aws://906048429638/us-east-1 \
-  --profile Fission-OERF \
+cdk bootstrap aws://<account-id>/us-east-1 \
+  --profile <aws-profile> \
   --toolkit-stack-name CDKToolkit-dev \
   --qualifier oerfdev \
   --template infra/bootstrap/dev-bootstrap.yaml \
-  --cloudformation-execution-policies arn:aws:iam::906048429638:policy/OerfDevCfnExecPolicy,arn:aws:iam::906048429638:policy/OerfDevCfnExecPolicy2,arn:aws:iam::906048429638:policy/OerfDevCfnExecDenies \
+  --cloudformation-execution-policies arn:aws:iam::<account-id>:policy/OerfDevCfnExecPolicy,arn:aws:iam::<account-id>:policy/OerfDevCfnExecPolicy2,arn:aws:iam::<account-id>:policy/OerfDevCfnExecDenies \
   --custom-permissions-boundary OerfDevWorkloadBoundary \
   -c stage=dev \
-  -c account=906048429638
+  -c account=<account-id>
 ```
 
 After any later change to those policies, deploy `OerfCiStack-dev` again (section 2), then re-run this bootstrap, then the check. A failed dev application deploy rolls back that stack and does not change main.
@@ -202,22 +202,22 @@ The first application deploy under the locked-down execution role needs a short 
 2. **Check the execution role boundary.** Re-bootstrap with the OERF policies may print `Removing existing permissions boundary` and still leave the old boundary on `cdk-oerfdev-cfn-exec-role-<account>-<region>`. Confirm with:
 
 ```bash
-EXEC_ROLE=cdk-oerfdev-cfn-exec-role-906048429638-us-east-1
-aws iam get-role --profile Fission-OERF --role-name "$EXEC_ROLE" \
+EXEC_ROLE=cdk-oerfdev-cfn-exec-role-<account-id>-us-east-1
+aws iam get-role --profile <aws-profile> --role-name "$EXEC_ROLE" \
   --query Role.PermissionsBoundary
 ```
 
 If a boundary ARN is still present when you expect none (or the wrong one), clear it with laptop admin credentials:
 
 ```bash
-aws iam delete-role-permissions-boundary --profile Fission-OERF --role-name "$EXEC_ROLE"
+aws iam delete-role-permissions-boundary --profile <aws-profile> --role-name "$EXEC_ROLE"
 ```
 
 3. **Re-bootstrap with the OERF policies** (section 2b: `OerfDevCfnExecPolicy`, `OerfDevCfnExecPolicy2`, `OerfDevCfnExecDenies`, plus `OerfDevWorkloadBoundary`). The bootstrap template attaches the boundary only when the role is created or updated through that stack; it does **not** always re-attach the boundary after a manual delete. Check again with `get-role`. If `PermissionsBoundary` is missing, attach it:
 
 ```bash
-aws iam put-role-permissions-boundary --profile Fission-OERF --role-name "$EXEC_ROLE" \
-  --permissions-boundary arn:aws:iam::906048429638:policy/OerfDevWorkloadBoundary
+aws iam put-role-permissions-boundary --profile <aws-profile> --role-name "$EXEC_ROLE" \
+  --permissions-boundary arn:aws:iam::<account-id>:policy/OerfDevWorkloadBoundary
 ```
 
 4. **Verify change sets.** With the same context as section 3, `cdk diff -v` against the four dev stacks must create change sets without `ssm:GetParameters` (or similar) errors on `parameter/cdk-bootstrap/oerfdev/version`. Expect in-place updates only (`PermissionsBoundary`, tags); no replacements of roles, functions, or tables from this change alone.
@@ -232,138 +232,138 @@ Lines labelled `untagged` pass no resource tag and no request tag. Lines labelle
 
 ```bash
 ROUTER_ROLE=$(aws lambda get-function-configuration \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --function-name oerf-dev-channel-router \
   --query Role \
   --output text)
 
 PHONE_ID=$(aws ssm get-parameter \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --name /oerf/dev/whatsapp/phone-number-id \
   --query Parameter.Value \
   --output text)
 
 POOL_ID=$(aws cloudformation describe-stacks \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfDataStack \
   --query "Stacks[0].Outputs[?OutputKey=='CognitoUserPoolId'].OutputValue | [0]" \
   --output text)
 
 DIST_ID=$(aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfApiStack \
   --query "StackResourceSummaries[?ResourceType=='AWS::CloudFront::Distribution'].PhysicalResourceId | [0]" \
   --output text)
 
 REST_API_ID=$(aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfApiStack \
   --query "StackResourceSummaries[?ResourceType=='AWS::ApiGateway::RestApi'].PhysicalResourceId | [0]" \
   --output text)
 
 DEV_RUNTIME_ARN=$(aws cloudformation describe-stacks \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfComputeStack-dev \
   --query "Stacks[0].Outputs[?OutputKey=='AgentRuntimeArn'].OutputValue | [0]" \
   --output text)
 
 MAIN_RUNTIME_ARN=$(aws cloudformation describe-stacks \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfComputeStack \
   --query "Stacks[0].Outputs[?OutputKey=='AgentRuntimeArn'].OutputValue | [0]" \
   --output text)
 
 DEV_POOL_ID=$(aws cloudformation describe-stacks \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfDataStack-dev \
   --query "Stacks[0].Outputs[?OutputKey=='CognitoUserPoolId'].OutputValue | [0]" \
   --output text)
 
 DEV_DIST_ID=$(aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfApiStack-dev \
   --query "StackResourceSummaries[?ResourceType=='AWS::CloudFront::Distribution'].PhysicalResourceId | [0]" \
   --output text)
 
 DEV_REST_API_ID=$(aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfApiStack-dev \
   --query "StackResourceSummaries[?ResourceType=='AWS::ApiGateway::RestApi'].PhysicalResourceId | [0]" \
   --output text)
 
 DEV_GUARDRAIL_ID=$(aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfComputeStack-dev \
   --query "StackResourceSummaries[?ResourceType=='AWS::Bedrock::Guardrail'].PhysicalResourceId | [0]" \
   --output text)
 
 MAIN_GUARDRAIL_ID=$(aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfComputeStack \
   --query "StackResourceSummaries[?ResourceType=='AWS::Bedrock::Guardrail'].PhysicalResourceId | [0]" \
   --output text)
 
 ANALYZER_ROLE=$(aws lambda get-function-configuration \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --function-name oerf-dev-evidence-analyzer \
   --query Role \
   --output text)
 
 INTERPRET_ROLE=$(aws iam get-role \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --role-name oerf-dev-agent-runtime \
   --query Role.Arn \
   --output text)
 
 # HTTP and WebSocket ids. Logical ids start with OerfHttpApi and OerfWebSocketApi.
 aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfComputeStack \
   --query "StackResourceSummaries[?ResourceType=='AWS::ApiGatewayV2::Api'].[LogicalResourceId,PhysicalResourceId]" \
   --output text
 aws cloudformation list-stack-resources \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfComputeStack-dev \
   --query "StackResourceSummaries[?ResourceType=='AWS::ApiGatewayV2::Api'].[LogicalResourceId,PhysicalResourceId]" \
   --output text
 
 .venv/bin/python -m scripts.check_dev_boundary \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
-  --account 906048429638 \
+  --account <account-id> \
   --router-role-arn "$ROUTER_ROLE" \
   --phone-number-id "$PHONE_ID" \
   --inbound-topic-arn "$SHARED_INBOUND_TOPIC_ARN" \
-  --user-pool-arn "arn:aws:cognito-idp:us-east-1:906048429638:userpool/${POOL_ID}" \
-  --dev-user-pool-arn "arn:aws:cognito-idp:us-east-1:906048429638:userpool/${DEV_POOL_ID}" \
-  --distribution-arn "arn:aws:cloudfront::906048429638:distribution/${DIST_ID}" \
-  --dev-distribution-arn "arn:aws:cloudfront::906048429638:distribution/${DEV_DIST_ID}" \
+  --user-pool-arn "arn:aws:cognito-idp:us-east-1:<account-id>:userpool/${POOL_ID}" \
+  --dev-user-pool-arn "arn:aws:cognito-idp:us-east-1:<account-id>:userpool/${DEV_POOL_ID}" \
+  --distribution-arn "arn:aws:cloudfront::<account-id>:distribution/${DIST_ID}" \
+  --dev-distribution-arn "arn:aws:cloudfront::<account-id>:distribution/${DEV_DIST_ID}" \
   --rest-api-id "$REST_API_ID" \
   --dev-rest-api-id "$DEV_REST_API_ID" \
   --http-api-id "$MAIN_HTTP_API_ID" \
   --dev-http-api-id "$DEV_HTTP_API_ID" \
   --ws-api-id "$MAIN_WS_API_ID" \
   --dev-ws-api-id "$DEV_WS_API_ID" \
-  --caller-role-arn arn:aws:iam::906048429638:role/oerf-dev-agent-caller \
+  --caller-role-arn arn:aws:iam::<account-id>:role/oerf-dev-agent-caller \
   --dev-runtime-arn "$DEV_RUNTIME_ARN" \
   --main-runtime-arn "$MAIN_RUNTIME_ARN" \
-  --dev-guardrail-arn "arn:aws:bedrock:us-east-1:906048429638:guardrail/${DEV_GUARDRAIL_ID}" \
-  --main-guardrail-arn "arn:aws:bedrock:us-east-1:906048429638:guardrail/${MAIN_GUARDRAIL_ID}" \
+  --dev-guardrail-arn "arn:aws:bedrock:us-east-1:<account-id>:guardrail/${DEV_GUARDRAIL_ID}" \
+  --main-guardrail-arn "arn:aws:bedrock:us-east-1:<account-id>:guardrail/${MAIN_GUARDRAIL_ID}" \
   --analyzer-role-arn "$ANALYZER_ROLE" \
   --interpret-role-arn "$INTERPRET_ROLE"
 ```
@@ -389,7 +389,7 @@ Put the dev WhatsApp phone-number id in SSM. This is the End User Messaging **ph
 PLACEHOLDER_PHONE_ID='phone-number-id-01234567890123456789012345678901'
 
 aws ssm put-parameter \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --name /oerf/dev/whatsapp/phone-number-id \
   --type String \
@@ -401,10 +401,10 @@ Pass the same id as CDK context so IAM resources scope correctly at synth time. 
 
 ```bash
 cdk diff \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   OerfDataStack-dev OerfComputeStack-dev OerfApiStack-dev OerfObservabilityStack-dev \
   -c stage=dev \
-  -c account=906048429638 \
+  -c account=<account-id> \
   -c auth:managedLogin=true \
   -c agentcore:enabled=true \
   -c dashboard:enabled=true \
@@ -421,10 +421,10 @@ If these four stacks already exist, the diff from this change should add `Permis
 
 ```bash
 cdk deploy \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   OerfDataStack-dev OerfComputeStack-dev OerfApiStack-dev OerfObservabilityStack-dev \
   -c stage=dev \
-  -c account=906048429638 \
+  -c account=<account-id> \
   -c auth:managedLogin=true \
   -c agentcore:enabled=true \
   -c dashboard:enabled=true \
@@ -439,7 +439,7 @@ After the deploy, open `<DashboardUrl>/config.json`. `DashboardUrl` is an output
 
 ```bash
 aws cloudformation describe-stacks \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --region us-east-1 \
   --stack-name OerfApiStack-dev \
   --query "Stacks[0].Outputs[?OutputKey=='DashboardUrl'].OutputValue | [0]" \
@@ -455,38 +455,38 @@ Each run uses `OerfGitHubDeployRole-dev`, assumes the oerfdev bootstrap roles, a
 After bootstrap, confirm the oerfdev **deploy** role cannot touch main stacks or the protected dev stacks. Replace nothing if the account and region match.
 
 ```bash
-DEPLOY_ROLE=arn:aws:iam::906048429638:role/cdk-oerfdev-deploy-role-906048429638-us-east-1
+DEPLOY_ROLE=arn:aws:iam::<account-id>:role/cdk-oerfdev-deploy-role-<account-id>-us-east-1
 
 # Main stack name (no -dev suffix): no allow → implicitDeny
 aws iam simulate-principal-policy \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --policy-source-arn "$DEPLOY_ROLE" \
   --action-names cloudformation:UpdateStack \
-  --resource-arns arn:aws:cloudformation:us-east-1:906048429638:stack/OerfComputeStack/example
+  --resource-arns arn:aws:cloudformation:us-east-1:<account-id>:stack/OerfComputeStack/example
 
 # CI role stack: explicitDeny (DenyOerfCiStack)
 aws iam simulate-principal-policy \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --policy-source-arn "$DEPLOY_ROLE" \
   --action-names cloudformation:DescribeStacks \
-  --resource-arns arn:aws:cloudformation:us-east-1:906048429638:stack/OerfCiStack-dev/example
+  --resource-arns arn:aws:cloudformation:us-east-1:<account-id>:stack/OerfCiStack-dev/example
 
 # Dev toolkit writes: explicitDeny (DenyToolkitWrites)
 aws iam simulate-principal-policy \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --policy-source-arn "$DEPLOY_ROLE" \
   --action-names cloudformation:ExecuteChangeSet \
-  --resource-arns arn:aws:cloudformation:us-east-1:906048429638:changeSet/example/CDKToolkit-dev
+  --resource-arns arn:aws:cloudformation:us-east-1:<account-id>:changeSet/example/CDKToolkit-dev
 ```
 
 Expect `EvalDecision` **`implicitDeny`** on `OerfComputeStack`, and **`explicitDeny`** on `OerfCiStack-dev` and `CDKToolkit-dev`. A sanity check that dev app stacks are allowed:
 
 ```bash
 aws iam simulate-principal-policy \
-  --profile Fission-OERF \
+  --profile <aws-profile> \
   --policy-source-arn "$DEPLOY_ROLE" \
   --action-names cloudformation:UpdateStack \
-  --resource-arns arn:aws:cloudformation:us-east-1:906048429638:stack/OerfDataStack-dev/example
+  --resource-arns arn:aws:cloudformation:us-east-1:<account-id>:stack/OerfDataStack-dev/example
 ```
 
 Expect **`allowed`**.
@@ -496,7 +496,7 @@ Expect **`allowed`**.
 Every dev `cdk synth`, `cdk diff`, and `cdk deploy` needs:
 
 ```text
--c stage=dev -c account=906048429638
+-c stage=dev -c account=<account-id>
 ```
 
 First full dev deploy (section 3) also passes `-c auth:managedLogin=true`, `-c agentcore:enabled=true`, `-c dashboard:enabled=true`, `-c desk:publish=true`, `-c channels:live=false`, `-c whatsapp:phoneNumberId=<id>`, `-c whatsapp:sharedInboundTopicArn=<main inbound topic ARN>`, and `-c demo:seedDevices=true` once. `desk:publish=true` needs `web/dist` from `cd web && npm ci && npm run build`. Later dev deploys of the dashboard keep `-c auth:managedLogin=true`, `-c desk:publish=true`, and the shared inbound topic ARN. `OerfCiStack-dev` synth adds `-c ci:deployRoleStack=true` and `-c github:oidcProviderArn=<arn>`.
@@ -507,5 +507,5 @@ First full dev deploy (section 3) also passes `-c auth:managedLogin=true`, `-c a
 | --- | --- |
 | `stage' is required ... (got None)` | Add `-c stage=dev` or `-c stage=main` on every `cdk` command. |
 | `No module named 'aws_cdk'` | Activate `.venv` before `cdk` (see top of this section). |
-| `InvalidClientTokenId` on `aws sts` | Use `Fission-OERF`, not the default profile; clear stale `AWS_*` session env vars. |
+| `InvalidClientTokenId` on `aws sts` | Use `<aws-profile>`, not the default profile; clear stale `AWS_*` session env vars. |
 | Explicit deny on `OerfCiStack-dev` during `cdk deploy` | Deploy that stack with `aws cloudformation deploy` as laptop admin (section 2). |
