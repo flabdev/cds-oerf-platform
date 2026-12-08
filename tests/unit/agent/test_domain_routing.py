@@ -71,9 +71,35 @@ def test_cadence_and_messages_resolve_by_domain() -> None:
     assert "driver_checkin" in cold_messages["messages"]
 
 
+def test_fire_messages_use_the_building_name_not_a_literal() -> None:
+    """B2: fire templates name ``{building_name}`` and never hard-code a building."""
+
+    from oerf.platform.channels.templates import render_message
+
+    messages = load_message_catalog(domain="building_fire_alert")
+    bodies = messages["messages"]
+
+    for template_id, entry in bodies.items():
+        for channel, body in entry.items():
+            assert "Meridian" not in body, (template_id, channel)
+
+    facts = {
+        "building_name": "Harbour House",
+        "minutes": 5,
+        "answer": "safe",
+        "status": "responding",
+        "next_step": "await the all-clear",
+        "resource_name": "North gate",
+        "directions": "turn left at the gate",
+    }
+    for template_id in ("resident_alert", "resident_reminder", "security_rollcall", "all_clear"):
+        body = render_message(messages, template_id, "whatsapp", facts)
+        assert "Harbour House" in body
+        assert "Meridian" not in body
+
+
 def test_a_synthetic_third_pack_routes_with_no_core_edit(tmp_path: Path) -> None:
     """A new pack's phases appear in the maps purely from its manifest."""
-
     pack = tmp_path / "third_domain"
     pack.mkdir()
     (pack / "pack.json").write_text(

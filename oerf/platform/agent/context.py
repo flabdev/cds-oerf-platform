@@ -39,29 +39,10 @@ from oerf.platform.tenancy.context import TenantContext
 from oerf.platform.tenancy.facilities import FacilityCatalog
 from oerf.platform.tenancy.resources import ResourceCatalog
 
-#: ``current_stage`` per step. A stage that is not an incident state (the QA
-#: gate) is reported without a transition.
-STAGE_BY_STEP: dict[str, str] = {
-    "OPEN": "OPEN",
-    "GatherContext": "DIAGNOSING",
-    "Diagnose": "DIAGNOSING",
-    "Assess": "ASSESSING",
-    "Approval": "AWAITING_APPROVAL",
-    "SecureFacility": "SECURING_FACILITY",
-    "SecureFacilityFallback": "SECURING_FACILITY",
-    "Act": "IN_TRANSIT",
-    "Verify": "VERIFYING",
-    "RecordContainment": "CONTAINED",
-    "BeginDisposition": "AWAITING_DISPOSITION",
-    "HandleReopen": "REOPENED",
-    "GenerateReport": "AWAITING_DISPOSITION",
-    "NoResponse": "AWAITING_APPROVAL",
-    "QA": "AWAITING_DISPOSITION",
-    "Close": "CLOSED",
-    "RecordFailure": "ESCALATED",
-    "Escalate": "ESCALATED",
-    "Cancel": "CANCELLED",
-}
+#: ``current_stage`` per step, and the state each step owns, are declared by
+#: each pack's ``workflow.json`` ``runtime`` block (B3). The core holds no
+#: domain's step names: ``merged_step_runtime`` is the single source, so a new
+#: pack adds its steps without editing this module.
 
 
 @dataclass(frozen=True)
@@ -86,43 +67,28 @@ class StepPosition:
     target: str | None = None
 
 
-#: Any state at all, for the steps that answer an escalation from wherever it
-#: happens.
-_ANY_STATE = frozenset(TRANSITIONS)
+def _pack_step_runtime() -> dict[str, Any]:
+    from oerf.platform.workflow import merged_step_runtime
 
-#: Incident state each step owns.
+    return merged_step_runtime()
+
+
+def _build_stage_by_step() -> dict[str, str]:
+    from oerf.platform.workflow import pack_runtimes
+
+    mapping: dict[str, str] = {}
+    for runtime in pack_runtimes().values():
+        for step, position in runtime.positions.items():
+            mapping[step] = position.stage
+    return mapping
+
+
+STAGE_BY_STEP: dict[str, str] = _build_stage_by_step()
+
+#: Incident state each step owns, merged across every installed pack.
 STEP_POSITIONS: dict[str, StepPosition] = {
-    "OPEN": StepPosition(frozenset({"OPEN"}), "OPEN"),
-    "GatherContext": StepPosition(frozenset({"OPEN"}), "DIAGNOSING"),
-    "Diagnose": StepPosition(frozenset({"DIAGNOSING"})),
-    "Assess": StepPosition(frozenset({"DIAGNOSING"}), "ASSESSING"),
-    "Approval": StepPosition(frozenset({"ASSESSING", "AWAITING_APPROVAL"}), "AWAITING_APPROVAL"),
-    "SecureFacility": StepPosition(
-        frozenset({"ASSESSING", "AWAITING_APPROVAL"}), "SECURING_FACILITY"
-    ),
-    "SecureFacilityFallback": StepPosition(
-        frozenset({"SECURING_FACILITY"}), "SECURING_FACILITY"
-    ),
-    "Act": StepPosition(
-        frozenset({"ASSESSING", "AWAITING_APPROVAL", "SECURING_FACILITY"}), "IN_TRANSIT"
-    ),
-    "Verify": StepPosition(
-        frozenset({"IN_TRANSIT", "VERIFYING", "REOPENED", "AWAITING_DISPOSITION"}), "VERIFYING"
-    ),
-    "RecordContainment": StepPosition(frozenset({"VERIFYING"}), "CONTAINED"),
-    "BeginDisposition": StepPosition(frozenset({"CONTAINED"}), "AWAITING_DISPOSITION"),
-    "HandleReopen": StepPosition(
-        frozenset({"VERIFYING", "CONTAINED", "AWAITING_DISPOSITION", "REOPENED"}),
-        "REOPENED",
-    ),
-    "GenerateReport": StepPosition(
-        frozenset({"CONTAINED", "AWAITING_DISPOSITION"}), "AWAITING_DISPOSITION"
-    ),
-    "NoResponse": StepPosition(frozenset({"AWAITING_APPROVAL"})),
-    "QA": StepPosition(frozenset({"CONTAINED", "AWAITING_DISPOSITION"})),
-    "Close": StepPosition(frozenset({"AWAITING_DISPOSITION"}), "CLOSED"),
-    "RecordFailure": StepPosition(_ANY_STATE),
-    "Escalate": StepPosition(_ANY_STATE),
+    step: StepPosition(runtime.accepts, runtime.target)
+    for step, runtime in _pack_step_runtime().items()
 }
 
 #: Steps that report a stage without moving the incident.
@@ -130,42 +96,14 @@ STAGE_ONLY_STEPS = frozenset(
     step for step, position in STEP_POSITIONS.items() if position.target is None
 )
 
-# The building fire alert pack (K20) owns its own states and steps. Its step
-# names are ``Fire*``-prefixed, so they merge into the shared maps additively
-# and no cold-chain entry changes.
-from oerf.platform.fire.states import (  # noqa: E402
-    FIRE_DOWNSTREAM,
-    FIRE_STAGE_BY_STEP,
-    FIRE_STEP_POSITIONS,
-)
-
-STAGE_BY_STEP.update(FIRE_STAGE_BY_STEP)
-for _fire_step, (_fire_accepts, _fire_target) in FIRE_STEP_POSITIONS.items():
-    STEP_POSITIONS[_fire_step] = StepPosition(_fire_accepts, _fire_target)
-STAGE_ONLY_STEPS = STAGE_ONLY_STEPS | frozenset(
-    step for step, position in FIRE_STEP_POSITIONS.items() if position[1] is None
-)
-
-#: States that mean a step already ran, so re-running it is a replay.
+#: States that mean a step already ran, so re-running it is a replay. A pack
+#: that declares no ``downstream`` for a step leaves the platform default
+#: (the terminal states).
 _DOWNSTREAM: dict[str, frozenset[str]] = {
-    "GatherContext": frozenset({"DIAGNOSING", "ASSESSING"}),
-    "Diagnose": frozenset({"DIAGNOSING", "ASSESSING"}),
-    "Assess": frozenset({"ASSESSING", "AWAITING_APPROVAL", "SECURING_FACILITY", "ESCALATED"}),
-    "SecureFacility": frozenset({"SECURING_FACILITY", "IN_TRANSIT"}),
-    "SecureFacilityFallback": frozenset({"SECURING_FACILITY", "IN_TRANSIT"}),
-    "Act": frozenset(
-        {"IN_TRANSIT", "VERIFYING", "CONTAINED", "REOPENED", "AWAITING_DISPOSITION", "CLOSED"}
-    ),
-    "Verify": frozenset({"CONTAINED", "REOPENED", "AWAITING_DISPOSITION", "CLOSED"}),
-    "RecordContainment": frozenset({"CONTAINED", "AWAITING_DISPOSITION", "CLOSED"}),
-    "BeginDisposition": frozenset({"AWAITING_DISPOSITION", "CLOSED"}),
-    "HandleReopen": frozenset({"REOPENED", "VERIFYING", "AWAITING_DISPOSITION", "CLOSED"}),
-    "GenerateReport": frozenset({"AWAITING_DISPOSITION", "CLOSED"}),
-    "NoResponse": frozenset({"AWAITING_APPROVAL"}),
-    "QA": frozenset({"AWAITING_DISPOSITION", "CLOSED"}),
-    "Close": frozenset({"CLOSED"}),
+    step: runtime.downstream
+    for step, runtime in _pack_step_runtime().items()
+    if runtime.downstream is not None
 }
-_DOWNSTREAM.update(FIRE_DOWNSTREAM)
 
 
 class StepError(Exception):

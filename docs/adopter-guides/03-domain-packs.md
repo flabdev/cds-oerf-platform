@@ -305,14 +305,17 @@ gap, not a bug in your pack.
 3. Write `cadence.json` and `cadence_schema.json`.
 4. Write `messages.json`.
 5. Write `workflow.json`: `state_machine_slug`, `stages`, `statuses`,
-   `actions`, `timeouts`, `steps`, and (if the flow engages a person) the
-   `engagement` block.
+   `actions`, `timeouts`, `steps`, a `runtime` block (the state graph
+   `transitions`; each step's `stage`, `accepts`, `target`, optional
+   `downstream`; the `handlers` module; and the optional `config_adapter`), and
+   (if the flow engages a person) the `engagement` block.
 6. Write `statemachine.asl.json` using the `__STEP_*_ARN__` and
    `__ENGAGE_*_ARN__` placeholders, and `engage_party.asl.json` if needed.
 7. Add one `steps/<phase>.py` per phase, each calling `run_step` with its
-   phase. The runtime phase map is derived from the pack manifest (K28), so no
-   `runtime.py` edit is needed; add the state graph in a domain module like
-   `oerf/platform/fire/states.py`.
+   phase, and the pack's handler module named by `runtime.handlers` (for
+   example `domains/<domain_id>/runtime/handlers.py`). The runtime phase map,
+   the step positions, the state graph and the config adapter are all read from
+   the pack manifest (K28, B3), so no core edit is needed.
 8. Add the tenant seed and simulator signals if you want a demo tenant.
 9. `cdk synth -c stage=main -c account=000000000000` and
    `ruff check .` must pass.

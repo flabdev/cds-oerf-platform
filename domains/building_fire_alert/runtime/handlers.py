@@ -177,6 +177,7 @@ def fire_context(envelope: StepEnvelope, dependencies: StepDependencies) -> Step
     building = mapping(workflow, "shipment") or mapping(envelope.context, "shipment") or {}
     context = {
         "building": building,
+        "building_name": _building_name(building, envelope.shipment_id),
         "trigger": trigger,
         "assessment": _section(config, "assessment", {}),
         "questions": _section(config, "questions", {}),
@@ -266,6 +267,16 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
         envelope,
         dependencies,
     )
+
+
+def _building_name(building: Mapping[str, Any], fallback: str) -> str:
+    """The building's display name from its entity row, else its id (B2)."""
+
+    for key in ("building_name", "building", "name"):
+        value = building.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return str(fallback)
 
 
 def _roll_call_recipients(
@@ -456,6 +467,7 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
         return replay
     workflow = dict(envelope.workflow)
     roll_call = mapping(workflow, "roll_call") or {}
+    durable_help = False
     if dependencies.roll_calls is not None:
         durable = dependencies.roll_calls.get(
             envelope.tenant_id,
@@ -465,6 +477,7 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
         if durable is not None:
             roll_call["responses"] = dict(durable.responses)
             roll_call["accounted_for"] = durable.accounted_for
+            durable_help = durable.needs_help
             workflow["roll_call"] = roll_call
     responses = roll_call.get("responses") if isinstance(roll_call, Mapping) else None
     recipients = roll_call.get("recipients") if isinstance(roll_call, Mapping) else None
@@ -484,7 +497,7 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
     workflow["verification"] = {
         "accounted_for": accounted,
         "timed_out": timed_out,
-        "needs_help": help_count > 0,
+        "needs_help": durable_help or help_count > 0,
         "help_count": help_count,
         "checked_at": _now(dependencies),
     }
@@ -503,6 +516,12 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
 
 
 def _accounted_for(responses: Any, recipients: Any) -> bool:
+    """Every recipient has replied with a recorded safety intent (B1).
+
+    A ``need_help`` reply is a reply: the resident is accounted for, and the
+    separate ``needs_help`` flag routes the incident to escalation.
+    """
+
     if not isinstance(recipients, list) or not recipients:
         return False
     response_map = responses if isinstance(responses, Mapping) else {}
@@ -510,7 +529,7 @@ def _accounted_for(responses: Any, recipients: Any) -> bool:
         if not isinstance(item, Mapping):
             continue
         reply = response_map.get(str(item.get("recipient_id")))
-        if not isinstance(reply, Mapping) or reply.get("intent") != "im_safe":
+        if not isinstance(reply, Mapping) or reply.get("intent") not in {"im_safe", "need_help"}:
             return False
     return True
 

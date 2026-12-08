@@ -42,36 +42,17 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "CANCELLED": frozenset(),
 }
 
-#: The building fire alert domain's own graph (K20). Its state names do not
-#: overlap the cold-chain graph except ``ESCALATED``/``CANCELLED``/``CLOSED``,
-#: which behave the same in both. A transition is validated against the graph
-#: of the incident's domain, so adding this leaves every cold-chain edge alone.
-FIRE_TRANSITIONS: dict[str, frozenset[str]] = {
-    "OPEN": frozenset({"ALERTING", "CANCELLED"}),
-    "ALERTING": frozenset({"ROLL_CALL", "CANCELLED"}),
-    "ROLL_CALL": frozenset({"ASSESSING", "ESCALATED", "CANCELLED"}),
-    "ASSESSING": frozenset({"DISPATCHING", "ESCALATED", "CANCELLED"}),
-    "DISPATCHING": frozenset({"RESPONDING", "ESCALATED", "CANCELLED"}),
-    "RESPONDING": frozenset({"VERIFYING", "ESCALATED", "CANCELLED"}),
-    "VERIFYING": frozenset({"ACCOUNTED", "ESCALATED", "CANCELLED"}),
-    "ACCOUNTED": frozenset({"AWAITING_DISPOSITION", "CANCELLED"}),
-    "AWAITING_DISPOSITION": frozenset({"AWAITING_DISPOSITION", "CLOSED", "CANCELLED"}),
-    "ESCALATED": frozenset({"CANCELLED"}),
-    "CLOSED": frozenset(),
-    "CANCELLED": frozenset(),
-}
-
-#: Domain id to its transition graph. An unknown domain uses the cold-chain
-#: graph, which is the platform default.
-_DOMAIN_TRANSITIONS: dict[str, dict[str, frozenset[str]]] = {
-    "building_fire_alert": FIRE_TRANSITIONS,
-}
+#: The cold-chain graph is the platform default; a pack that declares its own
+#: ``runtime.transitions`` supplies its domain's graph (B3). The core holds no
+#: domain's state names: ``domain_transitions`` reads them from the packs.
 
 
 def transitions_for(domain: str | None) -> dict[str, frozenset[str]]:
     """The transition graph for a domain. Unknown/None is the cold-chain graph."""
 
-    return _DOMAIN_TRANSITIONS.get((domain or "").strip(), TRANSITIONS)
+    from oerf.platform.workflow import domain_transitions
+
+    return domain_transitions().get((domain or "").strip(), TRANSITIONS)
 
 
 class IncidentError(Exception):

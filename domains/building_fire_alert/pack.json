@@ -7,13 +7,13 @@
       "product": "Building",
       "product_plural": "Buildings",
       "resource_plural": "Assembly points",
-      "temperature": "Temperature",
-      "range": "Safe range",
+      "temperature": "Alarm signal",
+      "range": "Trigger threshold",
       "allowance": "Response window",
       "desk": "Fire alert desk"
     },
     "units": {
-      "temperature": "°C",
+      "temperature": "",
       "time": "min"
     }
   },

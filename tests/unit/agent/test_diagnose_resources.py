@@ -144,3 +144,83 @@ def test_a_distance_ranked_pack_orders_candidates_nearest_first(
     assert [row["id"] for row in candidates] == ["NEAR", "FAR"]
     assert candidates[0]["type"] == "assembly_point"
     assert candidates[0]["lat"] == 17.46
+
+
+def test_a_nested_location_origin_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """B3 #119: the trigger location may be nested under ``location``."""
+
+    monkeypatch.setattr(
+        handlers,
+        "load_resources",
+        lambda _domain: DomainResources(
+            domain="building_fire_alert",
+            ranking="distance",
+            types=(ResourceType(id="assembly_point", label="Assembly point"),),
+        ),
+    )
+    catalog = MemoryResourceCatalog(
+        [
+            {
+                "tenant_id": TENANT,
+                "resource_id": "FAR",
+                "type": "assembly_point",
+                "lat": 17.40,
+                "lon": 78.40,
+            },
+            {
+                "tenant_id": TENANT,
+                "resource_id": "NEAR",
+                "type": "assembly_point",
+                "lat": 17.46,
+                "lon": 78.41,
+            },
+        ]
+    )
+    dependencies = _dependencies(catalog)
+    trigger = {
+        "metric": "smoke_alarm",
+        "location": {"latitude": 17.45, "longitude": 78.41},
+    }
+    envelope = _envelope(trigger=trigger)
+
+    candidates = _diagnose_candidates(
+        TENANT, "building_fire_alert", envelope.workflow, {"trigger": trigger}, dependencies
+    )
+
+    assert [row["id"] for row in candidates] == ["NEAR", "FAR"]
+
+
+def test_a_tenant_with_none_of_the_primary_type_gets_no_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B3 #119: a pack's primary type filters the set; a mismatch is empty,
+    not every type."""
+
+    monkeypatch.setattr(
+        handlers,
+        "load_resources",
+        lambda _domain: DomainResources(
+            domain="building_fire_alert",
+            ranking="distance",
+            types=(ResourceType(id="assembly_point", label="Assembly point"),),
+        ),
+    )
+    catalog = MemoryResourceCatalog(
+        [
+            {
+                "tenant_id": TENANT,
+                "resource_id": "FAC",
+                "type": "facility",
+                "lat": 17.40,
+                "lon": 78.40,
+            },
+        ]
+    )
+    dependencies = _dependencies(catalog)
+    envelope = _envelope(trigger={"latitude": 17.45, "longitude": 78.41})
+
+    candidates = _diagnose_candidates(
+        TENANT, "building_fire_alert", envelope.workflow, {}, dependencies
+    )
+
+    assert candidates == []

@@ -10,7 +10,7 @@ replaces the distance key without changing this ordering contract.
 
 from __future__ import annotations
 
-from math import asin, cos, radians, sin, sqrt
+from math import asin, cos, isfinite, radians, sin, sqrt
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -76,6 +76,9 @@ def rank_by_distance(
         resource_id = row.get("resource_id") or row.get("facility_id") or row.get("id")
         if lat is None or lon is None or not resource_id:
             continue
+        # B3 #119: a coordinate outside the globe is not rankable.
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            continue
         distance = haversine_km(origin, lat, lon)
         if radius_km is not None and distance > radius_km:
             continue
@@ -100,4 +103,7 @@ def rank_by_distance(
 def _finite(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    coerced = float(value)
+    if not isfinite(coerced):
+        return None
+    return coerced

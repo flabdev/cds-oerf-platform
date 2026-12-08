@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from oerf.platform.fire.config import as_fire
+from domains.building_fire_alert.runtime.config import as_fire
 from oerf.platform.incidents.debounce import MemoryDebounce
 from oerf.platform.incidents.repository import IncidentRepository
 from oerf.platform.ingest.handler import IngestDependencies, handler as ingest

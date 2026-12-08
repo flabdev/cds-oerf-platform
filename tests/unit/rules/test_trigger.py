@@ -143,10 +143,10 @@ def test_generic_trigger_comparisons_use_configured_operator_reason_and_threshol
 
     config = SimpleNamespace(generic_triggers=[GenericTriggerConfig(
         metric="humidity", operator=operator, threshold=5,
-        reason_code="HC-013", debounce_readings=1,
+        reason_code="HUMIDITY_HIGH", debounce_readings=1,
     )])
     assert evaluate_measurement_trigger(value, config, metric="humidity") == (
-        "HC-013" if expected else None
+        "HUMIDITY_HIGH" if expected else None
     )
 
 
@@ -155,20 +155,20 @@ def test_generic_trigger_obeys_configured_debounce_count() -> None:
 
     config = SimpleNamespace(generic_triggers=[GenericTriggerConfig(
         metric="humidity", operator="above", threshold=5,
-        reason_code="HC-022", debounce_readings=3,
+        reason_code="HUMIDITY_HIGH", debounce_readings=3,
     )])
     assert evaluate_measurement_trigger(
         6, config, metric="humidity", consecutive_breaches=2
     ) is None
     assert evaluate_measurement_trigger(
         6, config, metric="humidity", consecutive_breaches=3
-    ) == "HC-022"
+    ) == "HUMIDITY_HIGH"
 
 
 def test_generic_outside_range_and_all_supported_reason_codes() -> None:
     from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
 
-    for code in ("HC-013", "HC-014", "HC-022", "HC-023"):
+    for code in ("TEMP_HIGH", "TEMP_LOW", "HUMIDITY_HIGH", "HUMIDITY_LOW"):
         config = SimpleNamespace(generic_triggers=[GenericTriggerConfig(
             metric="humidity", operator="outside_range", threshold=[2, 8],
             reason_code=code, debounce_readings=1, window_seconds=30,
@@ -177,21 +177,22 @@ def test_generic_outside_range_and_all_supported_reason_codes() -> None:
         assert evaluate_measurement_trigger(5, config, metric="humidity") is None
 
 
-def test_generic_reason_code_must_be_non_empty() -> None:
+def test_generic_reason_code_must_be_a_pack_code() -> None:
     from pydantic import ValidationError
 
     from oerf.platform.tenancy.config_resolver import GenericTriggerConfig
 
-    # The reason code is pack-supplied routing data; it must be a non-empty
-    # string but is not limited to one domain's set.
+    # The reason code is pack-supplied routing data (B7): a pack-style code
+    # such as ``SMOKE_DETECTED``, not an audit-row id (``HC-014``) or free text.
     configured = GenericTriggerConfig(
         metric="smoke_alarm", operator="equals", threshold=1,
         reason_code="SMOKE_DETECTED", debounce_readings=1,
     )
     assert configured.reason_code == "SMOKE_DETECTED"
 
-    with pytest.raises(ValidationError):
-        GenericTriggerConfig(
-            metric="humidity", operator="above", threshold=5,
-            reason_code="", debounce_readings=1,
-        )
+    for bad in ("", "  ", "HC-014", "hc_014", "Temperature High", "9_LOW"):
+        with pytest.raises(ValidationError):
+            GenericTriggerConfig(
+                metric="humidity", operator="above", threshold=5,
+                reason_code=bad, debounce_readings=1,
+            )

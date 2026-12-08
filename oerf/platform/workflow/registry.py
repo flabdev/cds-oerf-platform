@@ -103,6 +103,39 @@ class WorkflowStep:
 
 
 @dataclass(frozen=True)
+class StepRuntime:
+    """One step's pack-declared runtime metadata (B3).
+
+    ``accepts`` is the set of states the step may start from; ``target`` is the
+    state it leaves the incident in, or ``None`` for a gate. ``downstream`` is
+    the set of states that mean the step already ran; ``None`` means "use the
+    platform default" (the terminal states). ``stage`` is the ``current_stage``
+    the step reports.
+    """
+
+    step: str
+    stage: str
+    accepts: frozenset[str]
+    target: str | None
+    downstream: frozenset[str] | None
+
+
+@dataclass(frozen=True)
+class PackRuntime:
+    """A pack's runtime metadata: its state graph and per-step positions (B3).
+
+    This is what a pack declares so the core holds no domain step names, no
+    domain state graph and no domain stage map. The core merges every pack's
+    positions into one map and looks the incident's domain up for its graph.
+    """
+
+    handlers: str
+    config_adapter: str | None
+    transitions: dict[str, frozenset[str]]
+    positions: dict[str, StepRuntime]
+
+
+@dataclass(frozen=True)
 class EngagementTask:
     """One nested engagement task and its deployed function and handler."""
 
@@ -135,6 +168,7 @@ class DomainWorkflow:
     channel_router: str | None
     engage_tasks: tuple[EngagementTask, ...]
     root: Path
+    runtime: PackRuntime | None = None
 
     def status(self, state: str) -> WorkflowStatus | None:
         """The status metadata for ``state``, or ``None`` when it is unknown."""
@@ -250,6 +284,76 @@ def load_workflow(domain: str) -> DomainWorkflow:
     return _default_registry().load(domain)
 
 
+@cache
+def _default_workflow_registry() -> WorkflowRegistry:
+    return WorkflowRegistry(Path(str(files("domains"))))
+
+
+@cache
+def registered_workflow_domains() -> tuple[str, ...]:
+    """Every installed pack that ships a workflow manifest (B3)."""
+
+    return _default_workflow_registry().registered_domains()
+
+
+@cache
+def pack_runtimes() -> dict[str, PackRuntime]:
+    """Domain id to its pack-declared runtime metadata (B3).
+
+    A pack that ships no ``runtime`` block contributes nothing, so the core
+    keeps only the platform default for it.
+    """
+
+    runtimes: dict[str, PackRuntime] = {}
+    for domain in registered_workflow_domains():
+        workflow = load_workflow(domain)
+        if workflow.runtime is not None:
+            runtimes[domain] = workflow.runtime
+    return runtimes
+
+
+@cache
+def merged_step_runtime() -> dict[str, StepRuntime]:
+    """Every pack's step runtime, merged into one step -> runtime map (B3).
+
+    Two packs must not declare the same step name; a collision would let one
+    pack's position silently shadow another's.
+    """
+
+    merged: dict[str, StepRuntime] = {}
+    for domain, runtime in pack_runtimes().items():
+        for step, position in runtime.positions.items():
+            if step in merged:
+                raise ConfigInvalid(
+                    f"step {step!r} is declared by more than one pack (at {domain!r})"
+                )
+            merged[step] = position
+    return merged
+
+
+@cache
+def domain_transitions() -> dict[str, dict[str, frozenset[str]]]:
+    """Domain id to its state graph, from every pack's runtime block (B3)."""
+
+    return {domain: dict(runtime.transitions) for domain, runtime in pack_runtimes().items()}
+
+
+def config_adapter_for(domain: str | None) -> str | None:
+    """The pack's config adapter path (``module:function``), or ``None`` (B3)."""
+
+    runtime = pack_runtimes().get((domain or "").strip())
+    return runtime.config_adapter if runtime is not None else None
+
+
+@cache
+def pack_handler_modules() -> tuple[str, ...]:
+    """Every pack's handler module, so importing them registers their steps (B3)."""
+
+    return tuple(
+        runtime.handlers for runtime in pack_runtimes().values()
+    )
+
+
 def cold_chain_workflow() -> DomainWorkflow:
     """The cold-chain pack's workflow. Convenience for the platform default."""
 
@@ -291,6 +395,7 @@ def _parse(domain: str, root: Path, document: dict[str, Any]) -> DomainWorkflow:
         channel_router=channel_router,
         engage_tasks=engage_tasks,
         root=root,
+        runtime=_runtime(document.get("runtime")),
     )
 
 
@@ -366,6 +471,56 @@ def _engagement(value: Any) -> tuple[str | None, str | None, tuple[EngagementTas
         _required_text(value, "state_machine_slug", "engagement"),
         _required_text(value, "channel_router", "engagement"),
         tasks,
+    )
+
+
+def _runtime(value: Any) -> PackRuntime | None:
+    """Parse a pack's optional ``runtime`` block (B3)."""
+
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ConfigInvalid("runtime must be a mapping when present")
+    handlers = _required_text(value, "handlers", "runtime")
+    config_adapter = _optional_text(value.get("config_adapter"))
+    transitions_raw = _required_mapping(value, "transitions")
+    transitions: dict[str, frozenset[str]] = {}
+    for state, hops in transitions_raw.items():
+        if not isinstance(state, str) or not isinstance(hops, list):
+            raise ConfigInvalid("runtime transitions must map a state to a list of states")
+        transitions[state] = frozenset(str(hop) for hop in hops)
+    positions_raw = _required_mapping(value, "positions")
+    positions: dict[str, StepRuntime] = {}
+    for step, entry in positions_raw.items():
+        if not isinstance(step, str) or not isinstance(entry, dict):
+            raise ConfigInvalid("runtime positions must map a step to a mapping")
+        stage = _required_text(entry, "stage", f"runtime position {step}")
+        accepts_raw = entry.get("accepts")
+        if not isinstance(accepts_raw, list):
+            raise ConfigInvalid(f"runtime position {step!r} accepts must be a list")
+        target = entry.get("target")
+        if target is not None and (not isinstance(target, str) or not target.strip()):
+            raise ConfigInvalid(f"runtime position {step!r} target must be a string or null")
+        downstream_raw = entry.get("downstream")
+        downstream: frozenset[str] | None
+        if downstream_raw is None:
+            downstream = None
+        elif isinstance(downstream_raw, list):
+            downstream = frozenset(str(state) for state in downstream_raw)
+        else:
+            raise ConfigInvalid(f"runtime position {step!r} downstream must be a list")
+        positions[step] = StepRuntime(
+            step=step,
+            stage=stage,
+            accepts=frozenset(str(state) for state in accepts_raw),
+            target=target.strip() if isinstance(target, str) else None,
+            downstream=downstream,
+        )
+    return PackRuntime(
+        handlers=handlers,
+        config_adapter=config_adapter,
+        transitions=transitions,
+        positions=positions,
     )
 
 

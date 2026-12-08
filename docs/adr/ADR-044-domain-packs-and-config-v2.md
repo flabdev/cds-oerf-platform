@@ -47,6 +47,8 @@ A pack lives in `domains/<domain_id>/` and has a manifest, `pack.json`, that lis
 
 CDK deploys one Standard state machine and its step-handler map for each pack. Packs build their flow from core building blocks (engage-party, broadcast and roll-call, router, interpret, QA gate). The cold-chain machine becomes the `cold_chain_excursion` pack with no behaviour change. This keeps ADR-004 (one machine per playbook) and makes the playbook a pack.
 
+A pack also declares its **runtime** metadata in its `workflow.json` `runtime` block: its state graph (`transitions`), each step's stage, `accepts` set, `target`, and `downstream` states, its handler module, and its config adapter. The core merges every pack's positions into one map and looks the incident's domain up for its graph, so the core holds no domain's step or state name. This is the B3 follow-up: the building fire alert pack's runtime moved from `oerf/platform/fire/` to `domains/building_fire_alert/runtime/`, and `envelope.py`, `context.py` and `incidents/repository.py` no longer name a fire step or state.
+
 ### 4. Domains per tenant and per incident
 
 - A tenant subscribes to one or more domains (`META.domains`).

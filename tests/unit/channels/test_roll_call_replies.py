@@ -39,6 +39,7 @@ def test_correlation_round_trip() -> None:
         broadcast_id="roll-call",
         recipient_id="C-T3-RES",
         provider_msg_id="wamid-1",
+        building_name="Meridian Tower",
     )
 
     found = corr.lookup("wamid-1")
@@ -48,6 +49,7 @@ def test_correlation_round_trip() -> None:
         "incident_id": "INC-1",
         "broadcast_id": "roll-call",
         "recipient_id": "C-T3-RES",
+        "building_name": "Meridian Tower",
     }
     assert corr.lookup("wamid-missing") is None
 

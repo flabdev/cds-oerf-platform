@@ -91,6 +91,35 @@ def test_broadcast_fans_out_to_each_recipient_with_independent_dedupe_key() -> N
     assert outcomes[1]["provider_msg_id"] == "provider-2"
 
 
+def test_a_mid_broadcast_send_error_keeps_the_partial_results() -> None:
+    """B3 #116: one recipient's failure is reported, not lost as a whole failure."""
+
+    sent: list[str] = []
+
+    def sender(event: dict) -> dict:
+        recipient = event["dedupe_key"].rsplit(":", 1)[-1]
+        sent.append(recipient)
+        if recipient == "qa-1":
+            raise RuntimeError("provider timeout")
+        return {"status": "sent", "provider_msg_id": f"provider-{recipient}"}
+
+    outcomes = broadcast(
+        {"tenant_id": "t1", "incident_id": "inc-1", "dedupe_key": "inc-1:roll_call"},
+        [
+            {"recipient_id": "driver-1", "role": "driver"},
+            {"recipient_id": "qa-1", "role": "qa"},
+            {"recipient_id": "supervisor-1", "role": "supervisor"},
+        ],
+        sender=sender,
+    )
+
+    # The failure did not stop the fan-out: the third recipient was still sent.
+    assert sent == ["driver-1", "qa-1", "supervisor-1"]
+    assert [item["status"] for item in outcomes] == ["sent", "failed", "sent"]
+    assert outcomes[0]["recipient_id"] == "driver-1"
+    assert outcomes[1]["recipient_id"] == "qa-1"
+
+
 def test_roll_call_aggregates_replies_and_only_reminds_pending_recipients() -> None:
     roll = RollCall(
         tenant_id="t1",

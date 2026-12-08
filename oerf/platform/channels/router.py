@@ -113,6 +113,9 @@ def _remember_roll_call_correlations(
     broadcast_id = _required_text(event.get("broadcast_id"))
     if not tenant_id or not incident_id or not broadcast_id:
         return
+    facts = event.get("facts") if isinstance(event.get("facts"), dict) else {}
+    building_name = facts.get("building_name")
+    building_name = building_name.strip() if isinstance(building_name, str) else ""
     try:
         from oerf.platform.channels.roll_call_correlation import DynamoRollCallCorrelation
 
@@ -130,6 +133,7 @@ def _remember_roll_call_correlations(
                 broadcast_id=broadcast_id,
                 recipient_id=recipient_id,
                 provider_msg_id=provider_msg_id,
+                building_name=building_name,
             )
     except Exception:  # noqa: BLE001 - correlation is best-effort, never fails the send
         log(logger, logging.WARNING, "roll-call correlation write failed", outcome="error")
