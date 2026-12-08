@@ -44,3 +44,6 @@ cdk.out.*/
 
 # Local desk settings. Copy web/config.example.json here for Vite.
 web/public/config.json
+
+# Local carry-forward handoff; do not commit personal paths or tracker links.
+HANDOFF_OERF_MULTI_TENANT.md
