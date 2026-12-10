@@ -30,6 +30,7 @@ from oerf.platform.storage.dynamo import (
 from oerf.platform.tenancy.published import opt_out_extra
 
 SANDBOX_TENANT = "sbx"
+SANDBOX_JOIN_INCIDENT = "SANDBOX-JOIN"
 DAILY_JOIN_CAP = 20
 SESSION_LENGTH = timedelta(hours=24)
 PLATFORM_PK = "PLATFORM#sandbox"
@@ -120,6 +121,28 @@ class SandboxStore(SandboxGate, Protocol):
 
     def join_count(self, day: str) -> int:
         """Return how many JOINs have been reserved for this UTC day."""
+
+
+def sandbox_join_ack_message(result: JoinResult) -> str | None:
+    """Catalog logical name for a WhatsApp acknowledgement after sandbox JOIN."""
+
+    if result.simulated:
+        return None
+    if result.outcome in ("created", "duplicate"):
+        return "judge_welcome"
+    if result.outcome == "full":
+        return "sandbox_full"
+    return None
+
+
+def sandbox_join_ack_facts(result: JoinResult) -> dict[str, str]:
+    """Template facts and contact for one-way delivery after sandbox JOIN."""
+
+    facts: dict[str, str] = {}
+    if result.session is not None:
+        facts["contact_id"] = result.session.contact_id
+        facts["shipment_id"] = result.session.shipment_id
+    return facts
 
 
 def handle_sandbox_message(

@@ -41,6 +41,11 @@ CATALOG_IDS = {
     "incident_cancelled",
     "judge_welcome",
     "sandbox_full",
+    "audience_join_welcome",
+    "audience_join_duplicate",
+    "audience_join_rejected",
+    "audience_join_daily_full",
+    "audience_join_pool_full",
     "reopened_late_reply",
 }
 

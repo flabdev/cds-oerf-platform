@@ -368,6 +368,12 @@ def _template_facts(
         if not isinstance(answer, str) or not answer.strip():
             return None
         return {"answer": answer.strip()}
+    if message.startswith("audience_join_"):
+        rendered = {}
+        shipment_id = _shipment_id(facts)
+        if shipment_id is not None:
+            rendered["shipment_id"] = shipment_id
+        return rendered
     shipment_id = _shipment_id(facts)
     if message == "status_update":
         if shipment_id is None:

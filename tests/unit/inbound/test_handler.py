@@ -35,6 +35,15 @@ class CallbackClient:
             raise self.error
 
 
+class FakeChannelRouter:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def invoke(self, **kwargs: Any) -> dict[str, int]:
+        self.calls.append(kwargs)
+        return {"StatusCode": 202}
+
+
 @pytest.fixture
 def setup_inbound():
     engagements = MemoryEngagementStore(clock=lambda: NOW)
@@ -759,15 +768,20 @@ def test_an_unparseable_record_is_reported_for_retry(setup_inbound) -> None:
     assert response == {"batchItemFailures": [{"itemIdentifier": "sqs-9"}]}
 
 
-def test_join_opens_a_sandbox_session_and_does_not_resume() -> None:
+def test_join_opens_a_sandbox_session_and_does_not_resume(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CHANNEL_ROUTER_FUNCTION_NAME", "oerf-dev-channel-router")
     registry = MemoryPhoneRegistry()
     sandbox = MemorySandboxStore()
+    router = FakeChannelRouter()
     deps = InboundDependencies(
         InboundDedupe(clock=lambda: NOW),
         MemoryEngagementStore(clock=lambda: NOW),
         CallbackClient(),
         registry,
         sandbox=sandbox,
+        channel_router=router,
         clock=lambda: NOW,
     )
 
@@ -797,6 +811,60 @@ def test_join_opens_a_sandbox_session_and_does_not_resume() -> None:
     assert rejected == "sandbox_rejected"
     assert sandbox.join_count("2026-10-20") == 1
     assert sandbox.sessions()[0].tenant_id == "sbx"
+    assert len(router.calls) == 1
+    welcome = json.loads(router.calls[0]["Payload"].decode())
+    assert welcome["step_name"] == "EngagementSendOneWay"
+    assert welcome["message"] == "judge_welcome"
+    assert welcome["tenant_id"] == "sbx"
+    assert welcome["incident_id"] == "SANDBOX-JOIN"
+    assert welcome["dedupe_key"] == "sandbox-join:join-1"
+
+
+def test_sandbox_join_daily_full_uses_sandbox_full_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from oerf.platform.sandbox.join import DAILY_JOIN_CAP
+
+    monkeypatch.setenv("CHANNEL_ROUTER_FUNCTION_NAME", "oerf-dev-channel-router")
+    registry = MemoryPhoneRegistry()
+    sandbox = MemorySandboxStore()
+    router = FakeChannelRouter()
+    deps = InboundDependencies(
+        InboundDedupe(clock=lambda: NOW),
+        MemoryEngagementStore(clock=lambda: NOW),
+        CallbackClient(),
+        registry,
+        sandbox=sandbox,
+        channel_router=router,
+        clock=lambda: NOW,
+    )
+    for index in range(DAILY_JOIN_CAP):
+        process_message(
+            {
+                "provider": "whatsapp",
+                "message_id": f"join-cap-{index}",
+                "from": f"+15550001{index:04d}",
+                "timestamp": "2026-10-20T10:20:00Z",
+                "text": "JOIN",
+            },
+            deps,
+        )
+    full = process_message(
+        {
+            "provider": "whatsapp",
+            "message_id": "join-cap-full",
+            "from": "+155599990001",
+            "timestamp": "2026-10-20T10:25:00Z",
+            "text": "JOIN",
+        },
+        deps,
+    )
+
+    assert full == "sandbox_full"
+    assert len(router.calls) == DAILY_JOIN_CAP + 1
+    blocked = json.loads(router.calls[-1]["Payload"].decode())
+    assert blocked["recipient_phone"] == "+155599990001"
+    assert "full for today" in blocked["message"]
 
 
 def test_join_is_ignored_when_the_stage_disables_sandbox() -> None:
@@ -828,15 +896,19 @@ def test_join_is_ignored_when_the_stage_disables_sandbox() -> None:
 
 def test_join_driver_registers_one_shipment_and_hides_the_number(
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("CHANNEL_ROUTER_FUNCTION_NAME", "oerf-dev-channel-router")
     registry = MemoryPhoneRegistry()
     audience = MemoryAudienceStore(pool=("PH-2841", "PH-2842"))
+    router = FakeChannelRouter()
     deps = InboundDependencies(
         InboundDedupe(clock=lambda: NOW),
         MemoryEngagementStore(clock=lambda: NOW),
         CallbackClient(),
         registry,
         audience=audience,
+        channel_router=router,
         sandbox_join_enabled=True,
         clock=lambda: NOW,
     )
@@ -880,6 +952,14 @@ def test_join_driver_registers_one_shipment_and_hides_the_number(
     logged = capsys.readouterr().out
     assert "155500019001" not in logged
     assert "155500019002" not in logged
+    assert len(router.calls) == 3
+    first = json.loads(router.calls[0]["Payload"].decode())
+    assert first["step_name"] == "EngagementSendOneWay"
+    assert first["message"] == "audience_join_welcome"
+    assert first["facts"]["shipment_id"] == "PH-2841"
+    pool_full = json.loads(router.calls[2]["Payload"].decode())
+    assert pool_full["recipient_phone"] == "+155500019003"
+    assert "No demo shipment is free" in pool_full["message"]
 
 
 def test_join_driver_is_ignored_when_the_stage_disables_audience() -> None:

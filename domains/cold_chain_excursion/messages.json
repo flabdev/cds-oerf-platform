@@ -51,8 +51,27 @@
     "transfer_escalation": {},
     "reroute_ack_escalation": {},
     "incident_cancelled": {},
-    "judge_welcome": {},
-    "sandbox_full": {},
+    "judge_welcome": {
+      "whatsapp": "You joined the OERF sandbox. This session lasts 24 hours and stays on the sandbox tenant."
+    },
+    "sandbox_full": {
+      "whatsapp": "The sandbox is full for today. No session was created."
+    },
+    "audience_join_welcome": {
+      "whatsapp": "You joined as a demo driver for 24 hours. Shipment {shipment_id} is assigned to you. Watch WhatsApp for check-ins during the rehearsal."
+    },
+    "audience_join_duplicate": {
+      "whatsapp": "You are already registered for this demo."
+    },
+    "audience_join_rejected": {
+      "whatsapp": "This number cannot join as an audience driver. Use a personal phone for JOIN DRIVER."
+    },
+    "audience_join_daily_full": {
+      "whatsapp": "The demo is full for today. Try again tomorrow."
+    },
+    "audience_join_pool_full": {
+      "whatsapp": "No demo shipment is free right now. Wait for someone to leave or ask the host to reset."
+    },
     "reopened_late_reply": {}
   }
 }

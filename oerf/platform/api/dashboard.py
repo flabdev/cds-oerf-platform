@@ -300,8 +300,9 @@ def services_from_env() -> DashboardServices:
         else None
     )
     publisher = ConfigPublisher(repository) if repository is not None else None
+    routing_table = os.environ.get("ROUTING_TABLE_NAME", "").strip()
     roster = (
-        DynamoDriverRoster(dynamodb, tenant_table)
+        DynamoDriverRoster(dynamodb, tenant_table, routing_table)
         if dynamodb is not None and tenant_table
         else None
     )

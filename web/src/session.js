@@ -170,6 +170,32 @@ export async function loadDrivers(apiUrl, token, fetchImpl = fetch) {
   return Array.isArray(body.drivers) ? body.drivers : [];
 }
 
+export async function assignDriverToShipment(
+  apiUrl,
+  token,
+  shipmentId,
+  contactId,
+  fetchImpl = fetch,
+) {
+  return apiResult(
+    apiUrl,
+    token,
+    `/shipments/${encodeURIComponent(shipmentId)}/driver`,
+    { method: "POST", body: JSON.stringify({ contact_id: contactId }) },
+    fetchImpl,
+  );
+}
+
+export async function removeAudienceDriver(apiUrl, token, contactId, fetchImpl = fetch) {
+  return apiResult(
+    apiUrl,
+    token,
+    `/drivers/${encodeURIComponent(contactId)}`,
+    { method: "DELETE" },
+    fetchImpl,
+  );
+}
+
 export async function loadIncidents(apiUrl, token, fetchImpl = fetch) {
   const body = await apiResult(apiUrl, token, "/incidents", { method: "GET" }, fetchImpl);
   return Array.isArray(body.incidents) ? body.incidents.map(presentIncident) : [];

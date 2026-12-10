@@ -109,12 +109,13 @@ p {
 .rail {
   position: sticky;
   top: 0;
+  z-index: 3;
   height: 100vh;
   display: flex;
   flex-direction: column;
   gap: 1.75rem;
   padding: 1.25rem 0.75rem 1rem;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .brand {
@@ -258,9 +259,9 @@ button.profile[aria-expanded="true"] {
   left: 0;
   z-index: 25;
   display: grid;
-  gap: 0.6rem;
-  width: max(100%, 15rem);
-  padding: 0.85rem;
+  gap: 0.65rem;
+  width: min(20rem, calc(100vw - 1.5rem));
+  padding: 0.95rem 1rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--paper);
@@ -270,26 +271,31 @@ button.profile[aria-expanded="true"] {
 
 .account-menu dl {
   display: grid;
-  gap: 0.35rem;
+  gap: 0.7rem;
   margin: 0;
-  padding-bottom: 0.6rem;
+  padding-bottom: 0.7rem;
   border-bottom: 1px solid var(--line);
   font-size: 0.85rem;
 }
 
 .account-menu dl div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
+  display: grid;
+  gap: 0.1rem;
 }
 
 .account-menu dt {
   color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .account-menu dd {
   margin: 0;
   font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .account-menu select {
@@ -1542,9 +1548,185 @@ button.profile[aria-expanded="true"] {
   color: var(--muted);
 }
 
+.allowance-page .shipment-id {
+  overflow-wrap: anywhere;
+}
+
 .allowance-page .side-panel {
-  max-width: 34rem;
+  width: min(72rem, 100%);
   padding: 0;
+}
+
+.schema-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.schema-field {
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.8rem 0.85rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f3f7f8;
+}
+
+.schema-field > span {
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.schema-field textarea,
+.schema-field input,
+.schema-field select {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--ink) 4%, transparent);
+}
+
+.schema-field textarea {
+  display: block;
+  min-height: 7.5rem;
+  padding: 0.7rem 0.75rem;
+  overflow: auto;
+  resize: vertical;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.schema-field input,
+.schema-field select {
+  min-height: 2.5rem;
+  padding: 0 0.7rem;
+}
+
+.schema-field small {
+  color: var(--heat);
+  font-size: 0.78rem;
+}
+
+.schema-field.invalid textarea,
+.schema-field.invalid input {
+  border-color: var(--heat);
+}
+
+.schema-raw {
+  padding: 0.15rem 0.15rem 0;
+}
+
+.schema-raw summary {
+  width: fit-content;
+  color: var(--glacier);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.schema-raw[open] summary {
+  margin-bottom: 0.75rem;
+}
+
+.schema-raw .schema-field textarea {
+  min-height: 16rem;
+}
+
+.driver-roster {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.driver-roster h3 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.driver-roster-help {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.driver-roster-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.driver-roster-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.8rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f3f7f8;
+}
+
+.driver-roster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.driver-roster-tag {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  color: var(--glacier);
+  background: var(--glacier-wash);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.driver-roster-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.driver-roster-shipment {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+}
+
+.driver-roster-shipment span {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.driver-roster-shipment input {
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  font: inherit;
+}
+
+.driver-roster-card .btn.danger {
+  justify-self: start;
 }
 
 .allowance-edit {

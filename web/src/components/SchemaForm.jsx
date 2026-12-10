@@ -31,11 +31,12 @@ function SchemaField({ name, title, schema, value, structured, required, onValue
   const [error, setError] = useState("");
   if (structured) {
     return (
-      <label className="schema-field">
+      <label className={error ? "schema-field invalid" : "schema-field"}>
         <span>{title}</span>
         <textarea
           aria-label={title}
-          rows={Math.min(14, Math.max(3, jsonText.split("\n").length))}
+          spellCheck={false}
+          rows={Math.min(16, Math.max(6, jsonText.split("\n").length + 1))}
           value={jsonText}
           onChange={(event) => {
             const nextText = event.target.value;

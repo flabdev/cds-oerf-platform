@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from oerf.platform.sandbox.audience import mask_number
+from oerf.platform.channels.registry import DynamoPhoneRegistry
+from oerf.platform.sandbox.audience import (
+    DynamoAudienceStore,
+    audience_tenant,
+    mask_number,
+    shipment_pool,
+)
 from oerf.platform.storage.dynamo import key, s
 from oerf.platform.tenancy.context import TenantContext
 
@@ -91,9 +97,10 @@ class MemoryDriverRoster:
 
 
 class DynamoDriverRoster:
-    def __init__(self, client: Any, table_name: str) -> None:
+    def __init__(self, client: Any, table_name: str, routing_table: str = "") -> None:
         self._client = client
         self._table = table_name
+        self._routing = routing_table.strip()
 
     def list_drivers(self, tenant_id: str) -> list[dict[str, str]]:
         context = TenantContext(tenant_id=tenant_id)
@@ -121,6 +128,12 @@ class DynamoDriverRoster:
         return rows
 
     def assign(self, tenant_id: str, shipment_id: str, contact_id: str) -> bool:
+        if contact_id.startswith("AUD-") and self._routing:
+            store = self._audience_store(tenant_id)
+            registry = DynamoPhoneRegistry(self._client, self._routing, self._table)
+            if store is None:
+                return False
+            return store.assign(contact_id, shipment_id, registry) is not None
         contact = self._client.get_item(
             TableName=self._table,
             Key=key(f"TENANT#{tenant_id}", f"CONTACT#{contact_id}"),
@@ -142,10 +155,29 @@ class DynamoDriverRoster:
     def remove(self, tenant_id: str, contact_id: str) -> bool:
         if contact_id.startswith(_TEAM_PREFIX) or not contact_id.startswith("AUD-"):
             return False
-        self._client.delete_item(
-            TableName=self._table,
-            Key=key(f"TENANT#{tenant_id}", f"CONTACT#{contact_id}"),
+        if self._routing:
+            store = self._audience_store(tenant_id)
+            if store is not None:
+                registry = DynamoPhoneRegistry(self._client, self._routing, self._table)
+                if any(session.contact_id == contact_id for session in store.sessions()):
+                    store.remove(contact_id, registry)
+                    return True
+        had_contact = bool(
+            self._client.get_item(
+                TableName=self._table,
+                Key=key(f"TENANT#{tenant_id}", f"CONTACT#{contact_id}"),
+            ).get("Item")
         )
+        if self._routing:
+            DynamoPhoneRegistry(self._client, self._routing, self._table).remove_contact(
+                tenant_id,
+                contact_id,
+            )
+        else:
+            self._client.delete_item(
+                TableName=self._table,
+                Key=key(f"TENANT#{tenant_id}", f"CONTACT#{contact_id}"),
+            )
         self._client.delete_item(
             TableName=self._table,
             Key=key(f"TENANT#{tenant_id}", f"AUDIENCE#{contact_id}"),
@@ -159,10 +191,19 @@ class DynamoDriverRoster:
             self._client.update_item(
                 TableName=self._table,
                 Key=key(f"TENANT#{tenant_id}", f"SHIPMENT#{shipment_id}"),
-                UpdateExpression="SET driver = :empty",
-                ExpressionAttributeValues={":empty": s("")},
+                UpdateExpression="REMOVE driver",
             )
-        return True
+        return had_contact
+
+    def _audience_store(self, tenant_id: str) -> DynamoAudienceStore | None:
+        if tenant_id != audience_tenant():
+            return None
+        return DynamoAudienceStore(
+            self._client,
+            self._table,
+            self._routing,
+            shipment_pool(tenant_id),
+        )
 
     def _query(self, tenant_id: str, prefix: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []

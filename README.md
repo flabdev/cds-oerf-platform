@@ -21,7 +21,7 @@ Status is what the current tree implements. Live means the path is wired to AWS 
 | Config publish on the desk | Yes (tenant_admin) | Unit tests refuse ops_user | — |
 | Supervisor notify after Escalate | Graph sends via channel router | Simulated one-way in e2e | Email as router fallback |
 | Photo evidence on the desk | Code path exists | Analyzer mock when Bedrock off | Labeled Bedrock eval (I3) |
-| Audience `JOIN DRIVER` | Code, flag off | Unit tests | Turn `AUDIENCE_JOIN_ENABLED` on for Show & Tell |
+| Audience `JOIN DRIVER` | Dev (`AUDIENCE_JOIN_ENABLED` on dev) | Unit tests | Live Show & Tell walk + desk assign/remove after deploy |
 | Fire playbook | Pack + handlers | Unit / e2e fixtures | Live HD-4001 walk |
 | OERF-202/203/206 owner sign-off | — | — | Ananda / model eval |
 

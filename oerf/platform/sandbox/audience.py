@@ -49,6 +49,12 @@ AUDIENCE_KEYWORD = "join driver"
 DAILY_CAP = 20
 SESSION_LENGTH = timedelta(hours=24)
 DISPLAY_PREFIX = "Audience"
+NOTICE_JOINED = "You joined as a driver for 24 hours."
+NOTICE_DUPLICATE = "You are already registered for this demo."
+NOTICE_DAILY_FULL = "The demo is full for today."
+NOTICE_POOL_FULL = "No demo shipment is free."
+NOTICE_REJECTED = "This number cannot join."
+AUDIENCE_JOIN_INCIDENT = "AUDIENCE-JOIN"
 
 
 class AudienceSession(BaseModel):
@@ -154,6 +160,43 @@ def shipment_pool(tenant_id: str = AUDIENCE_TENANT) -> tuple[str, ...]:
     return tuple(found)
 
 
+def audience_join_ack_message(result: AudienceResult) -> str | None:
+    """Catalog logical name for a WhatsApp acknowledgement after JOIN DRIVER."""
+
+    by_outcome = {
+        "created": "audience_join_welcome",
+        "duplicate": "audience_join_duplicate",
+        "rejected": "audience_join_rejected",
+    }
+    if result.outcome in by_outcome:
+        return by_outcome[result.outcome]
+    if result.outcome == "full":
+        if result.message == NOTICE_DAILY_FULL:
+            return "audience_join_daily_full"
+        if result.message == NOTICE_POOL_FULL:
+            return "audience_join_pool_full"
+    return None
+
+
+def audience_join_ack_facts(
+    result: AudienceResult,
+    *,
+    registry: PhoneRegistry,
+    sender: str,
+) -> dict[str, str]:
+    """Template facts and a driver contact for one-way delivery."""
+
+    facts: dict[str, str] = {}
+    if result.session is not None:
+        facts["contact_id"] = result.session.contact_id
+        facts["shipment_id"] = result.session.shipment_id
+        return facts
+    resolution = registry.resolve_sender(sender)
+    if len(resolution.matches) == 1:
+        facts["contact_id"] = resolution.matches[0].contact_id
+    return facts
+
+
 def handle_audience_message(
     message: NormalizedMessage,
     *,
@@ -211,21 +254,21 @@ class MemoryAudienceStore:
     ) -> AudienceResult:
         e164 = canonical_e164(required_text(message.sender, "sender"))
         if _team_number(registry, e164):
-            return self._remember(message.provider_msg_id, "rejected", "This number cannot join.")
+            return self._remember(message.provider_msg_id, "rejected", NOTICE_REJECTED)
         existing = self._by_phone(e164)
         if existing is not None and existing.expires_at > now:
             return self._remember(
                 message.provider_msg_id,
                 "duplicate",
-                "You are already registered for this demo.",
+                NOTICE_DUPLICATE,
                 existing,
             )
         day = now.astimezone(UTC).strftime("%Y-%m-%d")
         if self._counts.get(day, 0) >= DAILY_CAP:
-            return self._remember(message.provider_msg_id, "full", "The demo is full for today.")
+            return self._remember(message.provider_msg_id, "full", NOTICE_DAILY_FULL)
         shipment_id = _free_shipment(self._pool, self._sessions.values(), now)
         if shipment_id is None:
-            return self._remember(message.provider_msg_id, "full", "No demo shipment is free.")
+            return self._remember(message.provider_msg_id, "full", NOTICE_POOL_FULL)
         contact_id = _contact_id(e164)
         session = AudienceSession(
             tenant_id=audience_tenant(),
@@ -243,7 +286,7 @@ class MemoryAudienceStore:
         return self._remember(
             message.provider_msg_id,
             "created",
-            "You joined as a driver for 24 hours.",
+            NOTICE_JOINED,
             session,
         )
 
@@ -329,21 +372,21 @@ class DynamoAudienceStore:
     ) -> AudienceResult:
         e164 = canonical_e164(required_text(message.sender, "sender"))
         if _team_number(registry, e164):
-            return self._remember(message.provider_msg_id, "rejected", "This number cannot join.")
+            return self._remember(message.provider_msg_id, "rejected", NOTICE_REJECTED)
         existing = self._session_for_phone(e164)
         if existing is not None and existing.expires_at > now:
             return self._remember(
                 message.provider_msg_id,
                 "duplicate",
-                "You are already registered for this demo.",
+                NOTICE_DUPLICATE,
                 existing,
             )
         day = now.astimezone(UTC).strftime("%Y-%m-%d")
         if self._count(day) >= DAILY_CAP:
-            return self._remember(message.provider_msg_id, "full", "The demo is full for today.")
+            return self._remember(message.provider_msg_id, "full", NOTICE_DAILY_FULL)
         shipment_id = _free_shipment(self._pool, self.sessions(), now)
         if shipment_id is None:
-            return self._remember(message.provider_msg_id, "full", "No demo shipment is free.")
+            return self._remember(message.provider_msg_id, "full", NOTICE_POOL_FULL)
         contact_id = _contact_id(e164)
         session = AudienceSession(
             tenant_id=audience_tenant(),
@@ -364,7 +407,7 @@ class DynamoAudienceStore:
         return self._remember(
             message.provider_msg_id,
             "created",
-            "You joined as a driver for 24 hours.",
+            NOTICE_JOINED,
             session,
         )
 
