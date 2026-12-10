@@ -165,6 +165,11 @@ export async function loadDeskMetadata(apiUrl, token, fetchImpl = fetch) {
   return apiResult(apiUrl, token, "/desk/metadata", { method: "GET" }, fetchImpl);
 }
 
+export async function loadDrivers(apiUrl, token, fetchImpl = fetch) {
+  const body = await apiResult(apiUrl, token, "/drivers", { method: "GET" }, fetchImpl);
+  return Array.isArray(body.drivers) ? body.drivers : [];
+}
+
 export async function loadIncidents(apiUrl, token, fetchImpl = fetch) {
   const body = await apiResult(apiUrl, token, "/incidents", { method: "GET" }, fetchImpl);
   return Array.isArray(body.incidents) ? body.incidents.map(presentIncident) : [];

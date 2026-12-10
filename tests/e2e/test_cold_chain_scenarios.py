@@ -768,7 +768,7 @@ def test_facility_b_decline_or_timeout_escalates(second_reply: str | None) -> No
         facility_replies=["Decline", second_reply],
     )
 
-    assert outcome == "Escalate", (scenario.events, final)
+    assert outcome == "NotifySupervisor", (scenario.events, final)
     assert scenario.events.count("EngageFacilityAccept") == 2
     assert scenario.events.count("SecureFacilityFallback") == 1
     assert scenario.facility_requests[1]["facility_id"] == "FAC-B"
@@ -776,7 +776,7 @@ def test_facility_b_decline_or_timeout_escalates(second_reply: str | None) -> No
     assert final["workflow"]["facility"]["facility_id"] == "FAC-B"
     assert final["workflow"]["facility"]["accepted"] is False
     assert final["workflow"]["facility"]["next_option_id"] is None
-    assert scenario.events[-1] == "Escalate"
+    assert scenario.events[-1] == "NotifySupervisor"
     assert scenario.incidents.get("t1", final["incident_id"]).state == "ESCALATED"
 
 
@@ -813,7 +813,7 @@ def test_t2_s3_facility_a_decline_escalates_when_no_fallback_is_feasible() -> No
         facility_replies=["Decline"],
     )
 
-    assert outcome == "Escalate", (scenario.events, final)
+    assert outcome == "NotifySupervisor", (scenario.events, final)
     assert final["workflow"]["assessment"]["recommended_option"] == "FAC-A"
     assert not next(
         option
@@ -827,7 +827,7 @@ def test_t2_s3_facility_a_decline_escalates_when_no_fallback_is_feasible() -> No
         "decline",
     ]
     assert scenario.events.count("EngageFacilityAccept") == 1
-    assert scenario.events[-1] == "Escalate"
+    assert scenario.events[-1] == "NotifySupervisor"
     assert scenario.incidents.get("t2", final["incident_id"]).state == "ESCALATED"
 
 

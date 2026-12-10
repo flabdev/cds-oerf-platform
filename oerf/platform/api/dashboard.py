@@ -25,6 +25,7 @@ from oerf.platform.api.claims import (
     parse_cognito_groups,
     resolve_role,
 )
+from oerf.platform.api.drivers import DriverRoster, DynamoDriverRoster
 from oerf.platform.tenancy.config_errors import DomainNotFound
 from oerf.platform.tenancy.config_resolver import ConfigInvalid, FileConfigRepository
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
@@ -93,6 +94,7 @@ class DashboardServices:
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     cadence_schema: dict[str, Any] | None = None
     config_files: FileConfigRepository | None = None
+    drivers: DriverRoster | None = None
 
 
 class MemoryIncidentQuery:
@@ -207,6 +209,14 @@ def dispatch(
         return _desk_metadata(principal, services, requested_domain=domain)
     if method == "GET" and path == "/incidents":
         return _list(principal, services, limit=limit, cursor=cursor)
+    if method == "GET" and path == "/drivers":
+        return _drivers(principal, services)
+    shipment_id = _match(r"^/shipments/([^/]+)/driver$", path)
+    if method == "POST" and shipment_id:
+        return _assign_driver(principal, shipment_id, payload, services)
+    driver_id = _match(r"^/drivers/([^/]+)$", path)
+    if method == "DELETE" and driver_id:
+        return _remove_driver(principal, driver_id, services)
     if method == "GET" and incident_id and "/actions" not in path:
         return _detail(principal, incident_id, services)
     if method == "POST" and action_id:
@@ -254,7 +264,7 @@ def _response_headers() -> dict[str, str]:
         return headers
     headers["Access-Control-Allow-Origin"] = origin
     headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization,Idempotency-Key"
-    headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,OPTIONS"
+    headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,OPTIONS"
     return headers
 
 
@@ -290,8 +300,17 @@ def services_from_env() -> DashboardServices:
         else None
     )
     publisher = ConfigPublisher(repository) if repository is not None else None
+    roster = (
+        DynamoDriverRoster(dynamodb, tenant_table)
+        if dynamodb is not None and tenant_table
+        else None
+    )
     return DashboardServices(
-        queries=queries, queue=queue, repository=repository, publisher=publisher
+        queries=queries,
+        queue=queue,
+        repository=repository,
+        publisher=publisher,
+        drivers=roster,
     )
 
 
@@ -380,6 +399,53 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
         else:
             merged[key] = value
     return merged
+
+
+def _drivers(
+    principal: Principal, services: DashboardServices
+) -> tuple[int, dict[str, Any]]:
+    denied = _need_tenant(principal)
+    if denied:
+        return denied
+    if services.drivers is None:
+        return 200, {"drivers": []}
+    return 200, {"drivers": services.drivers.list_drivers(principal.tenant_id or "")}
+
+
+def _assign_driver(
+    principal: Principal,
+    shipment_id: str,
+    body: dict[str, Any],
+    services: DashboardServices,
+) -> tuple[int, dict[str, Any]]:
+    denied = _need_tenant(principal)
+    if denied:
+        return denied
+    if principal.role not in _ADMIN_ROLES:
+        return 403, {"error": "forbidden"}
+    contact_id = str(body.get("contact_id") or "").strip()
+    if not contact_id or services.drivers is None:
+        return 400, {"error": "invalid_driver"}
+    if not services.drivers.assign(principal.tenant_id or "", shipment_id, contact_id):
+        return 404, {"error": "not_found"}
+    _audit(services, principal, principal.tenant_id or "", "assign_driver")
+    return 200, {"shipment_id": shipment_id, "contact_id": contact_id}
+
+
+def _remove_driver(
+    principal: Principal, contact_id: str, services: DashboardServices
+) -> tuple[int, dict[str, Any]]:
+    denied = _need_tenant(principal)
+    if denied:
+        return denied
+    if principal.role not in _ADMIN_ROLES:
+        return 403, {"error": "forbidden"}
+    if services.drivers is None or not services.drivers.remove(
+        principal.tenant_id or "", contact_id
+    ):
+        return 403, {"error": "forbidden"}
+    _audit(services, principal, principal.tenant_id or "", "remove_driver")
+    return 200, {"removed": contact_id}
 
 
 def _list(

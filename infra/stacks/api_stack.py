@@ -277,6 +277,12 @@ class OerfApiStack(Stack):
         self.rest_api.root.add_resource("desk").add_resource("metadata").add_method(
             "GET", query_integration, **authorization
         )
+        drivers = self.rest_api.root.add_resource("drivers")
+        drivers.add_method("GET", query_integration, **authorization)
+        drivers.add_resource("{cid}").add_method("DELETE", query_integration, **authorization)
+        self.rest_api.root.add_resource("shipments").add_resource("{sid}").add_resource(
+            "driver"
+        ).add_method("POST", query_integration, **authorization)
         one = incidents.add_resource("{id}")
         one.add_method("GET", query_integration, **authorization)
         one.add_resource("actions").add_method("POST", action_integration, **authorization)

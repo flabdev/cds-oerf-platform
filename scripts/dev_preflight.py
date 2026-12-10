@@ -4,6 +4,7 @@ Prints parameter names and PASS or FAIL. It does not print parameter values,
 topic ARNs, or phone numbers.
 
     python -m scripts.dev_preflight --profile <profile>
+    python -m scripts.dev_preflight --profile <profile> --tenant t1
 
 ``STAGE`` must be ``dev`` (the ``dev-preflight`` target sets it). The shared
 inbound topic is a read of main's ``OerfComputeStack`` and is not modified.
@@ -29,6 +30,7 @@ def main(
     parser = argparse.ArgumentParser(description="Read-only checks for the dev stage.")
     parser.add_argument("--profile", required=True)
     parser.add_argument("--stage", default=None)
+    parser.add_argument("--tenant", default=None, help="Check only this tenant's live drivers.")
     args = parser.parse_args(argv)
     target = remember_stage(resolve_stage(args.stage))
     if target.name != "dev":
@@ -59,7 +61,7 @@ def main(
         print("FAIL shared inbound topic")
         failed = True
     prefix = target.demo_numbers_prefix()
-    names = live_driver_parameter_names(prefix)
+    names = live_driver_parameter_names(prefix, tenant_id=args.tenant)
     if not names:
         print("FAIL live drivers none")
         failed = True
@@ -73,18 +75,21 @@ def main(
     return 1 if failed else 0
 
 
-def live_driver_parameter_names(prefix: str) -> list[str]:
+def live_driver_parameter_names(prefix: str, tenant_id: str | None = None) -> list[str]:
     """SSM names for seeded drivers with ``live_contacts`` not false. Values stay out."""
 
+    chosen = DEMO_TENANTS if tenant_id is None else (tenant_id,)
+    if tenant_id is not None and tenant_id not in DEMO_TENANTS:
+        raise SystemExit(f"unknown tenant {tenant_id!r}")
     names: list[str] = []
-    for tenant_id in DEMO_TENANTS:
-        for contact in load_seed(tenant_id)["contacts"]:
+    for tid in chosen:
+        for contact in load_seed(tid)["contacts"]:
             if contact.get("party_role") != "driver":
                 continue
             if not contact_is_live(contact):
                 continue
             names.append(
-                driver_demo_number_name(tenant_id, str(contact["contact_id"]), prefix=prefix)
+                driver_demo_number_name(tid, str(contact["contact_id"]), prefix=prefix)
             )
     return names
 

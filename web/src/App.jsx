@@ -121,7 +121,7 @@ function MeterTicks({ total }) {
   );
 }
 
-export function App({ principal, incidents, metadata, onSubmit, onSelect, onSignOut, onRefresh, presence }) {
+export function App({ principal, incidents, metadata, drivers = [], onSubmit, onSelect, onSignOut, onRefresh, presence }) {
   const session = sessionView(principal);
   const selectedTenant = session.tenantId || "";
   const [settings, setSettings] = useState(() => metadata?.settings || {});
@@ -616,6 +616,18 @@ export function App({ principal, incidents, metadata, onSubmit, onSelect, onSign
                   >
                     {busy === "settings" ? "Publishing…" : "Validate and publish"}
                   </button>
+                  {drivers.length ? (
+                    <section className="side-panel" aria-label="Drivers">
+                      <h3>Drivers</h3>
+                      <ul>
+                        {drivers.map((row) => (
+                          <li key={row.contact_id}>
+                            {row.name} {row.number} {row.shipment_id ? `· ${row.shipment_id}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ) : null}
                 </section>
               </div>
             </div>

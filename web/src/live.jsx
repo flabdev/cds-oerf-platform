@@ -27,6 +27,7 @@ import {
   exchangeOnce,
   loadIncident,
   loadIncidents,
+  loadDrivers,
   loadDeskMetadata,
   principalFromIdToken,
   sendDashboard,
@@ -42,6 +43,7 @@ export function LiveDesk({ config }) {
   const [principal, setPrincipal] = useState(() => principalFromIdToken(tokenFromStorage()));
   const [incidents, setIncidents] = useState(null);
   const [metadata, setMetadata] = useState(null);
+  const [drivers, setDrivers] = useState([]);
   const [watchId, setWatchId] = useState("");
   const [presence, setPresence] = useState("");
   const [expired, setExpired] = useState(false);
@@ -115,11 +117,13 @@ export function LiveDesk({ config }) {
     Promise.all([
       loadIncidents(config.apiUrl, idToken),
       loadDeskMetadata(config.apiUrl, idToken),
+      loadDrivers(config.apiUrl, idToken).catch(() => []),
     ])
-      .then(([rows, value]) => {
+      .then(([rows, value, roster]) => {
         if (!cancel && !signingOut.current) {
           setIncidents(rows);
           setMetadata(value);
+          setDrivers(roster);
         }
       })
       .catch((error) => {
@@ -463,6 +467,7 @@ export function LiveDesk({ config }) {
       principal={principal}
       incidents={incidents}
       metadata={metadata}
+      drivers={drivers}
       onSubmit={submit}
       onSelect={select}
       onSignOut={signOut}
