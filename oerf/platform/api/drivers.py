@@ -63,11 +63,18 @@ class MemoryDriverRoster:
         return rows
 
     def assign(self, tenant_id: str, shipment_id: str, contact_id: str) -> bool:
-        if not any(
-            str(row.get("contact_id") or "") == contact_id
-            and str(row.get("tenant_id") or "") == tenant_id
-            for row in self.contacts
-        ):
+        contact = next(
+            (
+                row
+                for row in self.contacts
+                if str(row.get("contact_id") or "") == contact_id
+                and str(row.get("tenant_id") or "") == tenant_id
+            ),
+            None,
+        )
+        if contact is None:
+            return False
+        if str(contact.get("party_role") or contact.get("role") or "") != "driver":
             return False
         for row in self.shipments:
             if (
@@ -138,7 +145,7 @@ class DynamoDriverRoster:
             TableName=self._table,
             Key=key(f"TENANT#{tenant_id}", f"CONTACT#{contact_id}"),
         ).get("Item")
-        if not contact:
+        if not contact or not _contact_is_driver(contact):
             return False
         try:
             self._client.update_item(
@@ -234,4 +241,11 @@ def _field(item: dict[str, Any], name: str) -> str:
         return ""
     value = attribute.get("S")
     return value.strip() if isinstance(value, str) else ""
+
+
+def _contact_is_driver(item: dict[str, Any]) -> bool:
+    """True when the tenant contact row is a driver party."""
+
+    role = _field(item, "party_role") or _field(item, "role")
+    return role == "driver"
 

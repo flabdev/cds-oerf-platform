@@ -468,6 +468,33 @@ def test_admin_lists_assigns_and_removes_drivers_without_showing_e164() -> None:
     )
 
 
+def test_assign_driver_rejects_a_non_driver_contact() -> None:
+    services = _services()
+    admin = Principal("t1", "tenant_admin", "admin-1", True)
+    roster = services.drivers
+    assert isinstance(roster, MemoryDriverRoster)
+    roster.contacts.append(
+        {
+            "tenant_id": "t1",
+            "contact_id": "C-T1-OPS",
+            "party_role": "ops_manager",
+            "label": "Ops lead",
+            "e164": "910000000002",
+        }
+    )
+
+    status, body = dispatch(
+        "POST",
+        "/shipments/PH-2841/driver",
+        admin,
+        {"contact_id": "C-T1-OPS"},
+        services,
+    )
+
+    assert status == 404
+    assert body == {"error": "not_found"}
+
+
 def _services() -> DashboardServices:
     repository = DynamoConfigRepository(FakeDynamoClient(), "tenant")
     repository.register_tenant("t2", ["cold_chain_excursion"])
