@@ -20,9 +20,7 @@ class _Parameters:
 
     def get(self, name: str) -> str:
         self.names.append(name)
-        if name not in self.values:
-            raise AddressError("the demo-numbers parameter is missing")
-        return self.values[name]
+        return self.values.get(name, "")
 
 
 def test_mocked_channels_read_the_contact_registry() -> None:
@@ -112,6 +110,40 @@ def test_live_non_driver_address_keeps_role_parameter() -> None:
 
     assert found == LIVE_VALUE
     assert parameters.names == ["/oerf/demo-numbers/t1/ops_manager"]
+
+
+def test_live_non_driver_uses_its_own_number_when_no_role_number() -> None:
+    """K20 fire: a resident with no shared role number uses its own parameter."""
+
+    parameters = _Parameters({"/oerf/demo-numbers/t3/resident/C-T3-RES": LIVE_VALUE})
+
+    found = resolve_party_address(
+        "t3", "resident", "C-T3-RES", registry=None, parameters=parameters, live=True
+    )
+
+    assert found == LIVE_VALUE
+    assert parameters.names == [
+        "/oerf/demo-numbers/t3/resident",
+        "/oerf/demo-numbers/t3/resident/C-T3-RES",
+    ]
+
+
+def test_live_non_driver_prefers_the_shared_role_number() -> None:
+    """An existing role-only deployment (cold chain) is never re-routed."""
+
+    parameters = _Parameters(
+        {
+            "/oerf/demo-numbers/t1/facility": "+15550100011",
+            "/oerf/demo-numbers/t1/facility/C-T1-FACA": "+15550100022",
+        }
+    )
+
+    found = resolve_party_address(
+        "t1", "facility", "C-T1-FACA", registry=None, parameters=parameters, live=True
+    )
+
+    assert found == "+15550100011"
+    assert parameters.names == ["/oerf/demo-numbers/t1/facility"]
 
 
 def test_an_empty_parameter_names_no_number(monkeypatch: pytest.MonkeyPatch) -> None:

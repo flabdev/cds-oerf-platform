@@ -52,6 +52,31 @@ class FireClosure(BaseModel):
     roll_call_roles: list[str] = Field(default_factory=lambda: ["resident"])
 
 
+class FireEmergencyNumbers(BaseModel):
+    """One country's emergency and fire numbers (K20 life-safety)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    emergency: str
+    fire: str
+
+
+class FireSafety(BaseModel):
+    """The pack's per-country emergency numbers, resolved at FireContext."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    emergency_numbers: dict[str, FireEmergencyNumbers]
+
+    def for_country(self, country: str | None) -> FireEmergencyNumbers | None:
+        """The numbers for ``country``, else the ``default`` entry, else None."""
+
+        code = (country or "").strip().upper()
+        if code and code in self.emergency_numbers:
+            return self.emergency_numbers[code]
+        return self.emergency_numbers.get("default")
+
+
 class FireConfig(BaseModel):
     """The fire pack's effective domain section for one tenant."""
 
@@ -64,6 +89,7 @@ class FireConfig(BaseModel):
     trigger: dict[str, Any]
     generic_triggers: list[GenericTriggerConfig] = Field(default_factory=list)
     assessment: FireAssessment
+    safety: FireSafety | None = None
     questions: dict[str, FireQuestion] = Field(default_factory=dict)
     closure: FireClosure
     cadence: dict[str, str]

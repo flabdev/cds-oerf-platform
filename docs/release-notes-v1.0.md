@@ -54,7 +54,7 @@ step positions and handlers. The core names no domain's step or state.
 
 - Main and dev share one AWS account and one WhatsApp number (ADR-037, ADR-038).
   A separate dev account is deferred (E8).
-- The fire WhatsApp templates and the life-safety wording are pending (K20).
+- The fire WhatsApp templates are in the template catalog and ready for operator submission. Emergency wording in the alert/reminder names the configured emergency and fire-service numbers; it is not a substitute for locally approved emergency guidance.
 - SMS, voice and custom-domain email are deferred (D2, D3, D4).
 
 ## Verification

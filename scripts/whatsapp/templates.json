@@ -4,7 +4,8 @@
     "oerf_transfer_escalation: body no longer starts with a variable; {{1}}/{{2}} swapped",
     "oerf_approval_reminder: added closing sentence so the body does not end with a variable",
     "oerf_callback_request: added closing sentence so the body does not end with a variable",
-    "oerf_transfer_confirm_request: added 'by tapping below' so the body does not end with a variable"
+    "oerf_transfer_confirm_request: added 'by tapping below' so the body does not end with a variable",
+    "K20 fire WhatsApp templates added: resident alert/reminder, security roll call, and all-clear; emergency numbers are template variables."
   ],
   "defaults": {
     "category": "UTILITY",
@@ -407,6 +408,72 @@
       "examples": [
         "PH-2841",
         "sensor fault, false alarm"
+      ],
+      "buttons": []
+    },
+    {
+      "name": "oerf_resident_alert",
+      "header": "Fire alert",
+      "body": "Fire alert at {{1}}. Call emergency services at {{2}} for an emergency, or fire services at {{3}} if needed. If inside, leave by the nearest safe exit and go to the assembly point. Reply SAFE or HELP.",
+      "examples": [
+        "Meridian Tower",
+        "112",
+        "101"
+      ],
+      "buttons": [
+        {
+          "type": "QUICK_REPLY",
+          "text": "Safe"
+        },
+        {
+          "type": "QUICK_REPLY",
+          "text": "Help"
+        }
+      ]
+    },
+    {
+      "name": "oerf_resident_reminder",
+      "header": "Fire alert",
+      "body": "Reminder: fire alert at {{1}}. Call emergency services at {{2}} if anyone is in danger. Reply SAFE or HELP so we can account for you.",
+      "examples": [
+        "Meridian Tower",
+        "112"
+      ],
+      "buttons": [
+        {
+          "type": "QUICK_REPLY",
+          "text": "Safe"
+        },
+        {
+          "type": "QUICK_REPLY",
+          "text": "Help"
+        }
+      ]
+    },
+    {
+      "name": "oerf_security_rollcall",
+      "header": "Resident roll call",
+      "body": "Roll call for {{1}}. Confirm your area is clear and report anyone needing help. Follow instructions from responders.",
+      "examples": [
+        "Meridian Tower"
+      ],
+      "buttons": [
+        {
+          "type": "QUICK_REPLY",
+          "text": "Area clear"
+        },
+        {
+          "type": "QUICK_REPLY",
+          "text": "Need help"
+        }
+      ]
+    },
+    {
+      "name": "oerf_all_clear",
+      "header": "Fire alert update",
+      "body": "The fire alert at {{1}} is over. Everyone is accounted for. Please continue to follow instructions from building staff.",
+      "examples": [
+        "Meridian Tower"
       ],
       "buttons": []
     }

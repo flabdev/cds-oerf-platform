@@ -85,6 +85,8 @@ def test_fire_messages_use_the_building_name_not_a_literal() -> None:
 
     facts = {
         "building_name": "Harbour House",
+        "emergency_number": "112",
+        "fire_number": "101",
         "minutes": 5,
         "answer": "safe",
         "status": "responding",
@@ -96,6 +98,9 @@ def test_fire_messages_use_the_building_name_not_a_literal() -> None:
         body = render_message(messages, template_id, "whatsapp", facts)
         assert "Harbour House" in body
         assert "Meridian" not in body
+    # K20 life-safety: the resident alert names the emergency number.
+    alert = render_message(messages, "resident_alert", "whatsapp", facts)
+    assert "112" in alert
 
 
 def test_a_synthetic_third_pack_routes_with_no_core_edit(tmp_path: Path) -> None:

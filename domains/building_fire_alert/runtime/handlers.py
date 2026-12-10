@@ -175,6 +175,7 @@ def fire_context(envelope: StepEnvelope, dependencies: StepDependencies) -> Step
     incident = incident_for(envelope, dependencies)
     config = _fire_config(envelope, dependencies)
     building = mapping(workflow, "shipment") or mapping(envelope.context, "shipment") or {}
+    safety = _safety_numbers(config, building, envelope.tenant_id) or {}
     context = {
         "building": building,
         "building_name": _building_name(building, envelope.shipment_id),
@@ -183,6 +184,13 @@ def fire_context(envelope: StepEnvelope, dependencies: StepDependencies) -> Step
         "questions": _section(config, "questions", {}),
         "resources": _ranked_resources(envelope, dependencies, config),
         "domain": FIRE_DOMAIN,
+        # Always present so the ASL fact path resolves; empty when the pack
+        # ships no numbers for the incident's country.
+        "safety": {
+            "emergency": safety.get("emergency", ""),
+            "fire": safety.get("fire", ""),
+            "country": safety.get("country", ""),
+        },
     }
     workflow["context"] = context
     outcome = decision(
@@ -277,6 +285,66 @@ def _building_name(building: Mapping[str, Any], fallback: str) -> str:
         if isinstance(value, str) and value.strip():
             return value.strip()
     return str(fallback)
+
+
+def _incident_country(building: Mapping[str, Any], tenant_id: str) -> str:
+    """The country the incident is in: the building's, else the tenant profile's.
+
+    The building entity's ``country`` wins; a tenant ``PROFILE`` row is the
+    fallback. Neither reads the resident's phone country code, because the
+    emergency number depends on where the incident is, not the SIM's origin.
+    """
+
+    for key in ("country", "country_code"):
+        value = building.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip().upper()
+    try:
+        from oerf.platform.tenancy.published import published_store_from_env, resolve_profile
+
+        store = published_store_from_env()
+        if store is not None:
+            profile = resolve_profile(tenant_id, store)
+            if isinstance(profile.country, str) and profile.country.strip():
+                return profile.country.strip().upper()
+    except Exception:
+        return ""
+    return ""
+
+
+def _safety_numbers(
+    config: Any, building: Mapping[str, Any], tenant_id: str
+) -> dict[str, str] | None:
+    """Resolve the incident's emergency and fire numbers (K20 life-safety).
+
+    The pack's ``safety.emergency_numbers`` maps a country to its numbers, with
+    a ``default`` entry. The country comes from the building entity, then the
+    tenant profile. The numbers land on the workflow context so a message can
+    name ``{emergency_number}`` and ``{fire_number}``.
+    """
+
+    safety = _section(config, "safety", None)
+    if not isinstance(safety, Mapping):
+        return None
+    numbers = safety.get("emergency_numbers")
+    if not isinstance(numbers, Mapping):
+        return None
+    country = _incident_country(building, tenant_id)
+    chosen = numbers.get(country) if country else None
+    if not isinstance(chosen, Mapping):
+        chosen = numbers.get("default")
+    if not isinstance(chosen, Mapping):
+        return None
+    resolved: dict[str, str] = {}
+    for name in ("emergency", "fire"):
+        value = chosen.get(name)
+        if isinstance(value, str) and value.strip():
+            resolved[name] = value.strip()
+    if not resolved:
+        return None
+    if country:
+        resolved["country"] = country
+    return resolved
 
 
 def _roll_call_recipients(
