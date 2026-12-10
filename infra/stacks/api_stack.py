@@ -272,8 +272,11 @@ class OerfApiStack(Stack):
         )
         self.query_fn.add_environment("DASHBOARD_ORIGIN", dashboard_origin)
         self.action_fn.add_environment("DASHBOARD_ORIGIN", dashboard_origin)
-        query_integration = apigw.LambdaIntegration(self.query_fn, proxy=True)
-        action_integration = apigw.LambdaIntegration(self.action_fn, proxy=True)
+        # One resource-based policy statement per function. Per-route permissions
+        # exceed Lambda's 20 KiB policy limit as the desk surface grows.
+        integration_scope = {"proxy": True, "scope_permission_to_method": False}
+        query_integration = apigw.LambdaIntegration(self.query_fn, **integration_scope)
+        action_integration = apigw.LambdaIntegration(self.action_fn, **integration_scope)
         incidents = self.rest_api.root.add_resource("incidents")
         incidents.add_method("GET", query_integration, **authorization)
         self.rest_api.root.add_resource("desk").add_resource("metadata").add_method(
