@@ -253,6 +253,89 @@ def test_fire_context_falls_back_to_the_building_id() -> None:
     assert result.workflow["context"]["building_name"] == BUILDING
 
 
+def test_fire_context_resolves_emergency_numbers_from_the_building_country() -> None:
+    """K20 life-safety: the context carries the country's emergency numbers."""
+
+    incidents = IncidentRepository(clock=lambda: NOW)
+    incidents.create(
+        tenant_id=TENANT,
+        shipment_id=BUILDING,
+        reason="SMOKE_DETECTED",
+        config_version=1,
+        config_snapshot={
+            "domain": "building_fire_alert",
+            "version": 1,
+            "safety": {
+                "emergency_numbers": {
+                    "default": {"emergency": "112", "fire": "101"},
+                    "IN": {"emergency": "112", "fire": "101"},
+                    "US": {"emergency": "911", "fire": "911"},
+                }
+            },
+        },
+        domain="building_fire_alert",
+    )
+    dependencies = StepDependencies(
+        incidents=incidents,
+        results=MemoryStepResultStore(clock=lambda: NOW),
+        resources=_resources(),
+        reports=_Reporter(),
+        contacts=_Contacts([]),
+        clock=lambda: NOW,
+    )
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING, "building": "Meridian Tower", "country": "IN"},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    result = HANDLERS["FireContext"](
+        result.model_copy(update={"step": "FireContext"}), dependencies
+    )
+
+    safety = result.workflow["context"]["safety"]
+    assert safety == {"emergency": "112", "fire": "101", "country": "IN"}
+
+
+def test_fire_context_falls_back_to_the_default_country_numbers() -> None:
+    """An unknown building country uses the pack's ``default`` entry."""
+
+    incidents = IncidentRepository(clock=lambda: NOW)
+    incidents.create(
+        tenant_id=TENANT,
+        shipment_id=BUILDING,
+        reason="SMOKE_DETECTED",
+        config_version=1,
+        config_snapshot={
+            "domain": "building_fire_alert",
+            "version": 1,
+            "safety": {
+                "emergency_numbers": {"default": {"emergency": "112", "fire": "101"}}
+            },
+        },
+        domain="building_fire_alert",
+    )
+    dependencies = StepDependencies(
+        incidents=incidents,
+        results=MemoryStepResultStore(clock=lambda: NOW),
+        resources=_resources(),
+        reports=_Reporter(),
+        contacts=_Contacts([]),
+        clock=lambda: NOW,
+    )
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING, "country": "ZZ"},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    result = HANDLERS["FireContext"](
+        result.model_copy(update={"step": "FireContext"}), dependencies
+    )
+
+    assert result.workflow["context"]["safety"]["emergency"] == "112"
+
+
 def test_a_later_help_reply_escalates_the_roll_call() -> None:
     """B1: a resident who first said safe then asks for help ends as help."""
 

@@ -29,6 +29,12 @@
     "search_radius_km": 2,
     "max_candidates": 3
   },
+  "safety": {
+    "emergency_numbers": {
+      "default": { "emergency": "112", "fire": "101" },
+      "IN": { "emergency": "112", "fire": "101" }
+    }
+  },
   "questions": {
     "safety": {
       "prompt": "Are you safe?",

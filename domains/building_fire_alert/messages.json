@@ -3,10 +3,10 @@
   "messages": {
     "resident_alert": {
       "sms": "Fire alert at {building_name}. Check WhatsApp now.",
-      "whatsapp": "A fire alarm has been raised at {building_name}. If you are in the building, leave by the nearest exit and go to your assembly point. Are you safe?"
+      "whatsapp": "A fire alarm has been raised at {building_name}. Call {emergency_number} if there is a fire or someone is hurt. If you are in the building, leave by the nearest exit and go to your assembly point. Are you safe?"
     },
     "resident_reminder": {
-      "whatsapp": "Reminder: fire alarm at {building_name}. Please reply \"I'm safe\" or \"I need help\" so we can account for you."
+      "whatsapp": "Reminder: fire alarm at {building_name}. Call {emergency_number} if there is a fire or someone is hurt. Please reply \"I'm safe\" or \"I need help\" so we can account for you."
     },
     "resident_ack": {
       "whatsapp": "Thank you. Your \"{answer}\" reply has been recorded. Keep clear of the building until the all-clear."

@@ -262,7 +262,12 @@ def _ports(domain: str | None = None) -> Any:
 
     class _Parameters:
         def get(self, name: str) -> str:
-            found = ssm.get_parameter(Name=name, WithDecryption=True)
+            try:
+                found = ssm.get_parameter(Name=name, WithDecryption=True)
+            except ssm.exceptions.ParameterNotFound:
+                # A missing per-contact number is not an error: the caller falls
+                # back to the shared role number. An empty string means "absent".
+                return ""
             parameter = found.get("Parameter") if isinstance(found, dict) else None
             value = parameter.get("Value") if isinstance(parameter, dict) else None
             return value if isinstance(value, str) else ""

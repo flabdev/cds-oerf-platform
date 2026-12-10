@@ -37,7 +37,7 @@ make dev-deploy    PROFILE=<aws-profile> ACCOUNT=<account-id>
 
 Before a live dev run:
 
-- Put one SSM parameter per driver contact that should be live: `/oerf/dev/demo-numbers/{tenant}/driver/{contact_id}`. Other roles use `/oerf/dev/demo-numbers/{tenant}/{role}`. `make dev-preflight` prints the names and whether each one exists. It does not print the values.
+- Put one SSM parameter per driver contact that should be live: `/oerf/dev/demo-numbers/{tenant}/driver/{contact_id}`. Other roles use `/oerf/dev/demo-numbers/{tenant}/{role}`. A role that needs its own per-contact number (for example two fire residents) also accepts `/oerf/dev/demo-numbers/{tenant}/{role}/{contact_id}`; the shared role number is tried first, so an existing role-only deployment is never re-routed. `make dev-preflight` prints the names and whether each one exists. It does not print the values.
 - Set `live_contacts` true on those contacts in the seed. Contacts left false are skipped.
 - Create the dev desk user with `make dev-users` (an `example.com` address, password typed at the prompt).
 - Set `CHANNELS_LIVE=true` on the GitHub dev environment before the next develop deploy, or pass `CHANNELS_LIVE=true` to `make dev-deploy`.

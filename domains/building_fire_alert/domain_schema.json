@@ -55,6 +55,25 @@
         "max_candidates": { "type": "integer", "minimum": 1 }
       }
     },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["emergency_numbers"],
+      "properties": {
+        "emergency_numbers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["emergency", "fire"],
+            "properties": {
+              "emergency": { "type": "string", "minLength": 1 },
+              "fire": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
     "questions": {
       "type": "object",
       "additionalProperties": false,

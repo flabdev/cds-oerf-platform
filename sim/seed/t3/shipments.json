@@ -10,6 +10,7 @@
     "device": "SD-3001",
     "floor": "L2",
     "destination": "Meridian Tower",
+    "country": "IN",
     "value_usd": 0,
     "storage_phase": false
   }
