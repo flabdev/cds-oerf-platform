@@ -1711,6 +1711,24 @@ def test_dev_router_reads_stage_scoped_demo_numbers_parameters() -> None:
     ]
 
 
+def test_dev_inbound_enables_audience_join_on_dev_only() -> None:
+    saved = _without_synth_env()
+    try:
+        dev = _synthesize_stage("dev")
+        main = _synthesize_stage("main")
+    finally:
+        _restore_env(saved)
+
+    dev_inbound = functions_by_name(dev)["oerf-dev-inbound"]
+    main_inbound = functions_by_name(main)["oerf-inbound"]
+    assert (
+        dev_inbound["Environment"]["Variables"]["AUDIENCE_JOIN_ENABLED"] == "true"
+    )
+    assert (
+        main_inbound["Environment"]["Variables"]["AUDIENCE_JOIN_ENABLED"] == "false"
+    )
+
+
 def test_dev_subscribes_its_queue_to_the_shared_inbound_topic(template: Template) -> None:
     """Dev with the ARN matches main's subscription and allows that topic only."""
 

@@ -16,6 +16,7 @@ from oerf.platform.api.dashboard import (
     dispatch,
     handler,
 )
+from oerf.platform.api.drivers import MemoryDriverRoster
 from oerf.platform.api.queries import DynamoIncidentQuery
 from oerf.platform.incidents.dynamo import incident_pk
 from oerf.platform.incidents.repository import IncidentRepository
@@ -439,6 +440,61 @@ def test_platform_admin_provisions_and_deletes_a_tenant() -> None:
     assert services.audits.events[-1]["operation"] == "delete_tenant_config"
 
 
+def test_admin_lists_assigns_and_removes_drivers_without_showing_e164() -> None:
+    services = _services()
+    admin = Principal("t1", "tenant_admin", "admin-1", True)
+    ops = Principal("t1", "ops_user", "ops-1", True)
+
+    listed = dispatch("GET", "/drivers", ops, None, services)
+    assigned = dispatch(
+        "POST",
+        "/shipments/PH-2841/driver",
+        admin,
+        {"contact_id": "C-T1-DRV"},
+        services,
+    )
+    forbidden_remove = dispatch("DELETE", "/drivers/C-T1-DRV", admin, None, services)
+    removed = dispatch("DELETE", "/drivers/AUD-ABCD", admin, None, services)
+
+    assert listed[0] == 200
+    assert listed[1]["drivers"][0]["name"] == "Mudita"
+    assert listed[1]["drivers"][0]["number"].startswith("•••")
+    assert "+91" not in json.dumps(listed[1])
+    assert assigned == (200, {"shipment_id": "PH-2841", "contact_id": "C-T1-DRV"})
+    assert forbidden_remove[0] == 403
+    assert removed == (200, {"removed": "AUD-ABCD"})
+    assert dispatch("GET", "/drivers", ops, None, services)[1]["drivers"][0]["shipment_id"] == (
+        "PH-2841"
+    )
+
+
+def test_assign_driver_rejects_a_non_driver_contact() -> None:
+    services = _services()
+    admin = Principal("t1", "tenant_admin", "admin-1", True)
+    roster = services.drivers
+    assert isinstance(roster, MemoryDriverRoster)
+    roster.contacts.append(
+        {
+            "tenant_id": "t1",
+            "contact_id": "C-T1-OPS",
+            "party_role": "ops_manager",
+            "label": "Ops lead",
+            "e164": "910000000002",
+        }
+    )
+
+    status, body = dispatch(
+        "POST",
+        "/shipments/PH-2841/driver",
+        admin,
+        {"contact_id": "C-T1-OPS"},
+        services,
+    )
+
+    assert status == 404
+    assert body == {"error": "not_found"}
+
+
 def _services() -> DashboardServices:
     repository = DynamoConfigRepository(FakeDynamoClient(), "tenant")
     repository.register_tenant("t2", ["cold_chain_excursion"])
@@ -481,6 +537,26 @@ def _services() -> DashboardServices:
         queue=MemoryActionQueue(),
         audits=MemoryAuditLog(),
         clock=lambda: CLOCK,
+        drivers=MemoryDriverRoster(
+            contacts=[
+                {
+                    "tenant_id": "t1",
+                    "contact_id": "C-T1-DRV",
+                    "party_role": "driver",
+                    "label": "Mudita",
+                    "e164": "910000000001",
+                },
+                {
+                    "tenant_id": "t1",
+                    "contact_id": "AUD-ABCD",
+                    "party_role": "driver",
+                    "label": "Audience ABCD",
+                    "e164": "910000000099",
+                    "audience": True,
+                },
+            ],
+            shipments=[{"tenant_id": "t1", "shipment_id": "PH-2841", "driver": ""}],
+        ),
     )
     services.incidents = incidents
     services.opened_id = opened.incident_id

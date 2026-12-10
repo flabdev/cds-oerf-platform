@@ -121,7 +121,19 @@ function MeterTicks({ total }) {
   );
 }
 
-export function App({ principal, incidents, metadata, onSubmit, onSelect, onSignOut, onRefresh, presence }) {
+export function App({
+  principal,
+  incidents,
+  metadata,
+  drivers = [],
+  onSubmit,
+  onSelect,
+  onSignOut,
+  onRefresh,
+  onDriverAssign,
+  onDriverRemove,
+  presence,
+}) {
   const session = sessionView(principal);
   const selectedTenant = session.tenantId || "";
   const [settings, setSettings] = useState(() => metadata?.settings || {});
@@ -616,6 +628,61 @@ export function App({ principal, incidents, metadata, onSubmit, onSelect, onSign
                   >
                     {busy === "settings" ? "Publishing…" : "Validate and publish"}
                   </button>
+                  {showSettings ? (
+                    <section className="driver-roster" aria-label="Drivers">
+                      <h3>Drivers</h3>
+                      <p className="driver-roster-help">
+                        Masked numbers only. Assign a shipment id per row; audience drivers can be removed.
+                      </p>
+                      {drivers.length ? (
+                        <ul className="driver-roster-list">
+                          {drivers.map((row) => (
+                            <li key={row.contact_id} className="driver-roster-row">
+                              <div className="driver-roster-card">
+                                <div className="driver-roster-head">
+                                  <strong>{row.name}</strong>
+                                  {row.audience === "true" ? (
+                                    <span className="driver-roster-tag">Audience</span>
+                                  ) : null}
+                                </div>
+                                <p className="driver-roster-meta">{row.number}</p>
+                                <label className="driver-roster-shipment">
+                                  <span>Shipment</span>
+                                  <input
+                                    type="text"
+                                    name={`shipment-${row.contact_id}`}
+                                    defaultValue={row.shipment_id || ""}
+                                    key={`${row.contact_id}:${row.shipment_id}`}
+                                    placeholder="PH-P01"
+                                    disabled={Boolean(busy) || !onDriverAssign}
+                                    onBlur={(event) => {
+                                      const shipmentId = event.target.value.trim();
+                                      if (!shipmentId || shipmentId === row.shipment_id || !onDriverAssign) {
+                                        return;
+                                      }
+                                      onDriverAssign(row.contact_id, shipmentId);
+                                    }}
+                                  />
+                                </label>
+                                {row.audience === "true" && onDriverRemove ? (
+                                  <button
+                                    type="button"
+                                    className="btn danger"
+                                    disabled={Boolean(busy)}
+                                    onClick={() => onDriverRemove(row.contact_id)}
+                                  >
+                                    Remove
+                                  </button>
+                                ) : null}
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="note">No driver contacts for this tenant yet.</p>
+                      )}
+                    </section>
+                  ) : null}
                 </section>
               </div>
             </div>

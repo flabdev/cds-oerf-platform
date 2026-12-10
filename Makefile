@@ -85,7 +85,7 @@ endif
 
 dev-preflight:
 	@test -n "$(PROFILE)" || { echo "PROFILE is required"; exit 1; }
-	STAGE=dev $(PYTHON) -m scripts.dev_preflight --stage dev --profile $(PROFILE)
+	STAGE=dev $(PYTHON) -m scripts.dev_preflight --stage dev --profile $(PROFILE) $(if $(TENANT),--tenant $(TENANT),)
 
 dev-seed:
 	@test -n "$(PROFILE)" || { echo "PROFILE is required"; exit 1; }

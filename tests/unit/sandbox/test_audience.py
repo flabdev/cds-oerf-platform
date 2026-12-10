@@ -5,8 +5,13 @@ from datetime import UTC, datetime, timedelta
 from oerf.platform.channels.registry import DynamoPhoneRegistry, MemoryPhoneRegistry
 from oerf.platform.inbound.normalize import NormalizedMessage
 from oerf.platform.sandbox.audience import (
+    AUDIENCE_JOIN_INCIDENT,
+    NOTICE_DAILY_FULL,
+    NOTICE_POOL_FULL,
+    AudienceResult,
     DynamoAudienceStore,
     MemoryAudienceStore,
+    audience_join_ack_message,
     audience_join_link,
     handle_audience_message,
     list_drivers,
@@ -29,6 +34,28 @@ def _message(message_id: str, sender: str, text: str = "JOIN DRIVER") -> Normali
         type="text",
         received_at="2026-11-10T09:00:00Z",
     )
+
+
+def test_join_ack_messages_map_to_catalog_keys() -> None:
+    assert (
+        audience_join_ack_message(
+            AudienceResult(outcome="created", message="", session=None),
+        )
+        == "audience_join_welcome"
+    )
+    assert (
+        audience_join_ack_message(
+            AudienceResult(outcome="full", message=NOTICE_DAILY_FULL),
+        )
+        == "audience_join_daily_full"
+    )
+    assert (
+        audience_join_ack_message(
+            AudienceResult(outcome="full", message=NOTICE_POOL_FULL),
+        )
+        == "audience_join_pool_full"
+    )
+    assert AUDIENCE_JOIN_INCIDENT == "AUDIENCE-JOIN"
 
 
 def test_the_audience_pool_is_twenty_shipments_and_leaves_the_stories() -> None:

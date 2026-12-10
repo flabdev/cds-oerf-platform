@@ -7,7 +7,8 @@ refusal happens before any AWS call.
     python -m scripts.reset --profile cds-oerf-poc --tenant t1
     python -m scripts.reset --profile cds-oerf-poc --tenant t1 --yes --reseed
 
-``--reseed`` rewrites that tenant's demo devices and restores its cold-chain
+``--reseed`` rewrites that tenant's demo devices, shipment rows from the seed
+files (including ``eta_min_at_excursion``), and restores its cold-chain
 allowance when ``PP-2-8-45`` is not 45 minutes. It does not seed the other
 tenants, and it does not replace a device row owned by someone else.
 
@@ -62,6 +63,7 @@ COUNT_KEYS = (
     "inbound_messages",
     "evidence_objects",
     "devices",
+    "shipments",
     "config",
 )
 
@@ -141,6 +143,7 @@ def reset_tenant(
     counts["evidence_objects"] = _evidence(clients, tenant_id, apply=apply)
     if reseed:
         counts["devices"] = _reseed_devices(clients, tenant_id, apply=apply)
+        counts["shipments"] = _reseed_shipments(clients, tenant_id, apply=apply)
         counts["config"] = _reseed_config(clients, tenant_id, apply=apply)
     return counts
 
@@ -354,6 +357,24 @@ def _reseed_devices(clients: ResetClients, tenant_id: str, *, apply: bool) -> in
                 subject_type=fields.get("subject_type"),
                 subject_id=fields.get("subject_id"),
             )
+    return changed
+
+
+def _reseed_shipments(clients: ResetClients, tenant_id: str, *, apply: bool) -> int:
+    """Rewrite this tenant's ``SHIPMENT#`` rows from the seed files."""
+
+    from scripts.seed_runtime import _put, _record_item
+
+    changed = 0
+    for row in load_seed(tenant_id).get("shipments") or []:
+        if not isinstance(row, dict):
+            continue
+        changed += _put(
+            clients.dynamodb,
+            clients.tenant_table,
+            _record_item(row),
+            apply=apply,
+        )
     return changed
 
 

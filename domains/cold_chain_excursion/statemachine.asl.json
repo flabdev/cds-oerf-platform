@@ -927,6 +927,59 @@
           "BackoffRate": 2
         }
       ],
+      "Next": "NotifyEscalation?"
+    },
+    "NotifyEscalation?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.workflow.escalation.notify.message",
+          "IsPresent": true,
+          "Next": "NotifySupervisor"
+        }
+      ],
+      "Default": "WorkflowComplete"
+    },
+    "NotifySupervisor": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__CHANNEL_ROUTER_ARN__",
+        "Payload": {
+          "step_name": "EngagementSendOneWay",
+          "tenant_id.$": "$.tenant_id",
+          "incident_id.$": "$.incident_id",
+          "role.$": "$.workflow.escalation.notify.role",
+          "message.$": "$.workflow.escalation.notify.message",
+          "channel": "whatsapp",
+          "facts.$": "$.workflow.escalation.notify.facts",
+          "dedupe_key.$": "States.Format('{}:supervisor_escalation', $.incident_id)"
+        }
+      },
+      "ResultPath": null,
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": null,
+          "Next": "WorkflowComplete"
+        }
+      ],
       "End": true
     },
     "WorkflowComplete": {

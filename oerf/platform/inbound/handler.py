@@ -95,17 +95,27 @@ from oerf.platform.incidents.repository import (
 )
 from oerf.platform.observability.logging import get_logger, log
 from oerf.platform.sandbox.audience import (
+    AUDIENCE_JOIN_INCIDENT,
+    AudienceResult,
     AudienceStore,
     DynamoAudienceStore,
+    audience_join_ack_facts,
+    audience_join_ack_message,
+    audience_tenant,
     handle_audience_message,
     is_audience_join,
     shipment_pool,
 )
 from oerf.platform.sandbox.join import (
+    SANDBOX_JOIN_INCIDENT,
+    SANDBOX_TENANT,
     DynamoSandboxStore,
+    JoinResult,
     SandboxStore,
     handle_sandbox_message,
     is_join,
+    sandbox_join_ack_facts,
+    sandbox_join_ack_message,
 )
 
 logger = get_logger(__name__)
@@ -620,6 +630,7 @@ def process_message(body: dict[str, Any], dependencies: InboundDependencies) -> 
             now=dependencies.clock(),
         )
         if joined.outcome != "ignored":
+            _send_sandbox_join_ack(message, joined, dependencies)
             log(
                 logger,
                 logging.INFO,
@@ -640,6 +651,7 @@ def process_message(body: dict[str, Any], dependencies: InboundDependencies) -> 
             now=dependencies.clock(),
         )
         if audience.outcome != "ignored":
+            _send_audience_join_ack(message, audience, dependencies)
             log(
                 logger,
                 logging.INFO,
@@ -1342,6 +1354,171 @@ def _record_roll_call_reply(
         # Not a response: the resident stays pending and is reminded (B1).
         return "roll_call_unclear"
     return "roll_call" if recorded else "roll_call_duplicate"
+
+
+def _send_sandbox_join_ack(
+    message: NormalizedMessage,
+    joined: JoinResult,
+    dependencies: InboundDependencies,
+) -> None:
+    """Best-effort WhatsApp reply after sandbox JOIN. Inbound never fails on send errors."""
+
+    logical = sandbox_join_ack_message(joined)
+    if logical is None or dependencies.registry is None:
+        return
+    if dependencies.channel_router is None:
+        return
+    function_name = os.environ.get("CHANNEL_ROUTER_FUNCTION_NAME", "").strip()
+    if not function_name:
+        return
+    facts = sandbox_join_ack_facts(joined)
+    contact_id = facts.get("contact_id")
+    try:
+        if contact_id:
+            dependencies.channel_router.invoke(
+                FunctionName=function_name,
+                InvocationType="Event",
+                Payload=json.dumps(
+                    {
+                        "step_name": "EngagementSendOneWay",
+                        "tenant_id": SANDBOX_TENANT,
+                        "incident_id": SANDBOX_JOIN_INCIDENT,
+                        "role": "driver",
+                        "message": logical,
+                        "channel": "whatsapp",
+                        "facts": facts,
+                        "dedupe_key": f"sandbox-join:{message.provider_msg_id}",
+                    },
+                    separators=(",", ":"),
+                ).encode(),
+            )
+            return
+        from oerf.platform.channels.templates import MissingTemplate, render_message
+        from oerf.platform.storage.dynamo import canonical_e164, required_text
+        from oerf.platform.tenancy.config_resolver import find_repo_root
+        from oerf.platform.tenancy.published import catalog_for
+
+        catalog_path = find_repo_root() / "domains" / "cold_chain_excursion" / "messages.json"
+        file_messages = json.loads(catalog_path.read_text(encoding="utf-8"))["messages"]
+        try:
+            messages = catalog_for(SANDBOX_TENANT, {}, domain="cold_chain_excursion")
+        except Exception:
+            messages = file_messages
+        else:
+            messages = {**file_messages, **messages}
+        try:
+            body = render_message(messages, logical, "whatsapp", {})
+        except MissingTemplate:
+            body = render_message(file_messages, logical, "whatsapp", {})
+        recipient = canonical_e164(required_text(message.sender, "sender"))
+        dependencies.channel_router.invoke(
+            FunctionName=function_name,
+            InvocationType="Event",
+            Payload=json.dumps(
+                {
+                    "tenant_id": SANDBOX_TENANT,
+                    "incident_id": SANDBOX_JOIN_INCIDENT,
+                    "recipient_phone": recipient,
+                    "message": body,
+                    "channel_priority": ["WHATSAPP"],
+                },
+                separators=(",", ":"),
+            ).encode(),
+        )
+    except Exception as exc:
+        log(
+            logger,
+            logging.WARNING,
+            "Sandbox join acknowledgement was not sent",
+            outcome="sandbox_ack_failed",
+            count=1,
+            error_type=type(exc).__name__,
+        )
+
+
+def _send_audience_join_ack(
+    message: NormalizedMessage,
+    audience: AudienceResult,
+    dependencies: InboundDependencies,
+) -> None:
+    """Best-effort WhatsApp reply after JOIN DRIVER. Inbound never fails on send errors."""
+
+    logical = audience_join_ack_message(audience)
+    if logical is None or dependencies.registry is None:
+        return
+    if dependencies.channel_router is None:
+        return
+    function_name = os.environ.get("CHANNEL_ROUTER_FUNCTION_NAME", "").strip()
+    if not function_name:
+        return
+    tenant_id = audience_tenant()
+    facts = audience_join_ack_facts(
+        audience,
+        registry=dependencies.registry,
+        sender=message.sender,
+    )
+    contact_id = facts.get("contact_id")
+    try:
+        if contact_id:
+            dependencies.channel_router.invoke(
+                FunctionName=function_name,
+                InvocationType="Event",
+                Payload=json.dumps(
+                    {
+                        "step_name": "EngagementSendOneWay",
+                        "tenant_id": tenant_id,
+                        "incident_id": AUDIENCE_JOIN_INCIDENT,
+                        "role": "driver",
+                        "message": logical,
+                        "channel": "whatsapp",
+                        "facts": facts,
+                        "dedupe_key": f"audience-join:{message.provider_msg_id}",
+                    },
+                    separators=(",", ":"),
+                ).encode(),
+            )
+            return
+        from oerf.platform.channels.templates import MissingTemplate, render_message
+        from oerf.platform.storage.dynamo import canonical_e164, required_text
+        from oerf.platform.tenancy.config_resolver import find_repo_root
+        from oerf.platform.tenancy.published import catalog_for
+
+        catalog_path = find_repo_root() / "domains" / "cold_chain_excursion" / "messages.json"
+        file_messages = json.loads(catalog_path.read_text(encoding="utf-8"))["messages"]
+        try:
+            messages = catalog_for(tenant_id, {}, domain="cold_chain_excursion")
+        except Exception:
+            messages = file_messages
+        else:
+            messages = {**file_messages, **messages}
+        try:
+            body = render_message(messages, logical, "whatsapp", {})
+        except MissingTemplate:
+            body = render_message(file_messages, logical, "whatsapp", {})
+        recipient = canonical_e164(required_text(message.sender, "sender"))
+        dependencies.channel_router.invoke(
+            FunctionName=function_name,
+            InvocationType="Event",
+            Payload=json.dumps(
+                {
+                    "tenant_id": tenant_id,
+                    "incident_id": AUDIENCE_JOIN_INCIDENT,
+                    "recipient_phone": recipient,
+                    "message": body,
+                    "channel_priority": ["WHATSAPP"],
+                },
+                separators=(",", ":"),
+            ).encode(),
+        )
+    except Exception as exc:
+        log(
+            logger,
+            logging.WARNING,
+            "Audience join acknowledgement was not sent",
+            outcome="audience_ack_failed",
+            count=1,
+            error_type=type(exc).__name__,
+        )
 
 
 def _alert_security_on_help(

@@ -62,7 +62,9 @@ REAL_PLACEHOLDERS = {
 #: simulator, not by the deployed definition.
 STUB_COLD_CHAIN_TASKS = frozenset()
 STUB_ENGAGEMENT_TASKS = frozenset()
-NOTICE_TASKS = frozenset({"NotifyContinue", "NotifyDivert", "NotifyReopenDriver", "NotifyReopenQA"})
+NOTICE_TASKS = frozenset(
+    {"NotifyContinue", "NotifyDivert", "NotifyReopenDriver", "NotifyReopenQA", "NotifySupervisor"}
+)
 #: Cold-chain states that start a nested state machine instead of a Lambda.
 NESTED_TASKS = frozenset({"EngageDriverDiagnosis", "EngageFacilityAccept"})
 
@@ -194,6 +196,13 @@ def test_task_states_invoke_the_stub_lambda_with_retries_and_catches() -> None:
             assert state["Catch"][0]["ResultPath"] is None
             assert "OutputPath" not in state
             assert "task_token" not in json.dumps(state["Parameters"])
+            if name == "NotifySupervisor":
+                assert state["End"] is True
+                assert state["Catch"][0]["Next"] == "WorkflowComplete"
+                assert state["Parameters"]["Payload"]["message.$"] == (
+                    "$.workflow.escalation.notify.message"
+                )
+                continue
             expected_next = {
                 "NotifyContinue": "CancelAfterNotifyContinue?",
                 "NotifyDivert": "CancelAfterNotifyDivert?",
@@ -824,7 +833,11 @@ def test_failure_path_records_then_escalates_and_terminates() -> None:
     states = load_definition()["States"]
 
     assert states["RecordFailure"]["Next"] == "FailureRoute"
-    assert states["Escalate"]["End"] is True
+    assert states["Escalate"]["Next"] == "NotifyEscalation?"
+    assert states["NotifyEscalation?"]["Default"] == "WorkflowComplete"
+    assert states["NotifySupervisor"]["Parameters"]["Payload"]["step_name"] == (
+        "EngagementSendOneWay"
+    )
     assert states["FailureRoute"]["Default"] == "Escalate"
     assert states["HandleReopen"]["Next"] == "CancelAfterHandleReopen?"
     assert states["StartQAAndMonitor"]["Next"] == "QAParallelDecision"
@@ -1081,10 +1094,35 @@ def simulate(event: dict, handler_fn=handler, max_steps: int = 48) -> tuple:
                 # Offline contract: the real inbound callback resumes the task;
                 # the deterministic stub supplies the same valid reply.
                 data["task_token"] = "offline-task-token"
+            payload_step = state["Parameters"]["Payload"]["step_name"]
             payload = {
-                "step_name": state["Parameters"]["Payload"]["step_name"],
+                "step_name": payload_step,
                 "workflow": data,
             }
+            if payload_step == "EngagementSendOneWay":
+                try:
+                    handler_fn(payload, None)
+                except Exception as error:
+                    error_name = (
+                        "States.Timeout" if isinstance(error, TimeoutError) else "States.ALL"
+                    )
+                    catcher = next(
+                        (
+                            item
+                            for item in state.get("Catch", [])
+                            if "States.ALL" in item["ErrorEquals"]
+                            or error_name in item["ErrorEquals"]
+                        ),
+                        None,
+                    )
+                    if catcher is None:
+                        raise
+                    current = catcher["Next"]
+                    continue
+                if state.get("End"):
+                    return current, data
+                current = state["Next"]
+                continue
             previous_incident_state = data.get("incident_state")
             try:
                 result = handler_fn(payload, None)
@@ -1475,7 +1513,7 @@ def test_approval_timeout_is_recorded_then_escalated_from_legal_state() -> None:
 
     assert "NoResponse" in visited
     assert "RecordFailure" in visited
-    assert outcome == "Escalate"
+    assert outcome == "WorkflowComplete"
     assert final["incident_state"] == "ESCALATED"
 
 
@@ -1496,7 +1534,7 @@ def test_failed_or_stale_approval_callback_is_caught_and_escalated() -> None:
     outcome, final = simulate(dict(INITIAL_EVENT), failed_callback_handler)
 
     assert "RecordFailure" in visited
-    assert outcome == "Escalate"
+    assert outcome == "WorkflowComplete"
     assert final["incident_state"] == "ESCALATED"
 
 
@@ -1528,7 +1566,7 @@ def test_rejected_approval_escalates_and_keeps_identity() -> None:
     outcome, final = simulate(dict(INITIAL_EVENT), rejecting_handler)
 
     assert "Approval" in visited
-    assert outcome == "Escalate"
+    assert outcome == "WorkflowComplete"
     assert final["escalated"] is True
     assert final["tenant_id"] == "T1"
     assert final["incident_id"] == "INC-001"
@@ -1690,7 +1728,7 @@ def test_facility_fallback_decline_or_timeout_escalates_once() -> None:
             max_steps=64,
         )
 
-        assert outcome == "Escalate", second
+        assert outcome == "WorkflowComplete", second
         assert visits.count("SecureFacilityFallback") == 1
         assert visits.count("FacilityDecision") == 2
         assert "Act" not in visits

@@ -27,6 +27,9 @@ import {
   exchangeOnce,
   loadIncident,
   loadIncidents,
+  loadDrivers,
+  assignDriverToShipment,
+  removeAudienceDriver,
   loadDeskMetadata,
   principalFromIdToken,
   sendDashboard,
@@ -42,6 +45,7 @@ export function LiveDesk({ config }) {
   const [principal, setPrincipal] = useState(() => principalFromIdToken(tokenFromStorage()));
   const [incidents, setIncidents] = useState(null);
   const [metadata, setMetadata] = useState(null);
+  const [drivers, setDrivers] = useState([]);
   const [watchId, setWatchId] = useState("");
   const [presence, setPresence] = useState("");
   const [expired, setExpired] = useState(false);
@@ -115,11 +119,13 @@ export function LiveDesk({ config }) {
     Promise.all([
       loadIncidents(config.apiUrl, idToken),
       loadDeskMetadata(config.apiUrl, idToken),
+      loadDrivers(config.apiUrl, idToken).catch(() => []),
     ])
-      .then(([rows, value]) => {
+      .then(([rows, value, roster]) => {
         if (!cancel && !signingOut.current) {
           setIncidents(rows);
           setMetadata(value);
+          setDrivers(roster);
         }
       })
       .catch((error) => {
@@ -410,6 +416,32 @@ export function LiveDesk({ config }) {
     }
   }, [config.apiUrl, expireSession, idToken]);
 
+  const refreshDrivers = useCallback(async () => {
+    if (!idToken || signingOut.current) {
+      return;
+    }
+    try {
+      setDrivers(await loadDrivers(config.apiUrl, idToken));
+    } catch (error) {
+      if (authFailure(error)) {
+        expireSession();
+      }
+    }
+  }, [config.apiUrl, expireSession, idToken]);
+
+  const assignDriver = useCallback(async (contactId, shipmentId) => {
+    await assignDriverToShipment(config.apiUrl, idToken, shipmentId, contactId);
+    await refreshDrivers();
+  }, [config.apiUrl, idToken, refreshDrivers]);
+
+  const removeDriver = useCallback(async (contactId) => {
+    await removeAudienceDriver(config.apiUrl, idToken, contactId);
+    await refreshDrivers();
+  }, [config.apiUrl, idToken, refreshDrivers]);
+
+  const canAdmin =
+    principal.role === "tenant_admin" || principal.role === "platform_admin";
+
   async function select(incidentId) {
     if (signingOut.current) {
       return;
@@ -463,10 +495,13 @@ export function LiveDesk({ config }) {
       principal={principal}
       incidents={incidents}
       metadata={metadata}
+      drivers={drivers}
       onSubmit={submit}
       onSelect={select}
       onSignOut={signOut}
       onRefresh={refreshIncident}
+      onDriverAssign={canAdmin ? assignDriver : undefined}
+      onDriverRemove={canAdmin ? removeDriver : undefined}
       presence={presence}
     />
   );

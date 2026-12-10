@@ -115,6 +115,12 @@ def test_live_driver_names_follow_the_stage_prefix() -> None:
     assert all("/driver/" in name for name in names)
 
 
+def test_live_driver_names_can_scope_to_one_tenant() -> None:
+    names = live_driver_parameter_names("/oerf/dev/demo-numbers", tenant_id="t1")
+    assert all("/t1/driver/" in name for name in names)
+    assert not any("/t2/" in name or "/sbx/" in name for name in names)
+
+
 _CASES = [
         (
             ["preflight", "--profile", "p", "--account", ACCOUNT, "--tenant", "t1"],
@@ -234,6 +240,22 @@ def test_dev_preflight_prints_names_not_values(capsys: pytest.CaptureFixture[str
     assert session.phone not in out
     assert "/oerf/dev/whatsapp/phone-number-id" in out
     assert "/oerf/dev/demo-numbers/t1/driver/C-T1-DRV" in out
+
+
+def test_dev_preflight_tenant_skips_other_tenants(capsys: pytest.CaptureFixture[str]) -> None:
+    session = _Recording(
+        phone="phone-number-id-00000000000000000000000000000000",
+        topic="arn:aws:sns:us-east-1:000000000000:inbound",
+    )
+    code = preflight_main(
+        ["--profile", "p", "--stage", "dev", "--tenant", "t1"],
+        session_factory=lambda _p: session,
+    )
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "/t1/driver/" in out
+    assert "/t2/" not in out
+    assert "/sbx/" not in out
     assert "OerfComputeStack" in session.stacks
     dev_stacks = [name for name in session.stacks if name != "OerfComputeStack"]
     assert dev_stacks

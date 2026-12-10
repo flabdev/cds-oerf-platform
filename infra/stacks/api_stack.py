@@ -120,10 +120,12 @@ class OerfApiStack(Stack):
             environment={
                 "INCIDENT_TABLE_NAME": data_stack.incident_table.table_name,
                 "TENANT_TABLE_NAME": data_stack.tenant_table.table_name,
+                "ROUTING_TABLE_NAME": data_stack.routing_table.table_name,
             },
         )
         data_stack.incident_table.grant_read_data(self.query_fn)
         data_stack.tenant_table.grant_read_write_data(self.query_fn)
+        data_stack.routing_table.grant_read_write_data(self.query_fn)
         self.action_fn = _dashboard_function(
             self,
             "DashboardActionFunction",
@@ -277,6 +279,12 @@ class OerfApiStack(Stack):
         self.rest_api.root.add_resource("desk").add_resource("metadata").add_method(
             "GET", query_integration, **authorization
         )
+        drivers = self.rest_api.root.add_resource("drivers")
+        drivers.add_method("GET", query_integration, **authorization)
+        drivers.add_resource("{cid}").add_method("DELETE", query_integration, **authorization)
+        self.rest_api.root.add_resource("shipments").add_resource("{sid}").add_resource(
+            "driver"
+        ).add_method("POST", query_integration, **authorization)
         one = incidents.add_resource("{id}")
         one.add_method("GET", query_integration, **authorization)
         one.add_resource("actions").add_method("POST", action_integration, **authorization)

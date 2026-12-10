@@ -268,10 +268,32 @@ def test_reseed_restores_only_the_target_allowance() -> None:
     )
 
     assert first["config"] == 1
+    assert first["shipments"] >= 1
     assert second["config"] == 0
     assert second["devices"] == 0
+    assert second["shipments"] == 0
     assert current["product_profiles"][0]["excursion_allowance_min"] == 45
     assert _text_tenant(dynamo, "DEVICE#RF-7781") == "t2"
+
+
+def test_reseed_rewrites_a_changed_shipment_eta() -> None:
+    dynamo, _steps, _objects, clients = _world()
+    dynamo.put_item(
+        TableName=TENANT_TABLE,
+        Item={
+            **key("TENANT#t1", "SHIPMENT#PH-2841"),
+            "tenant_id": s("t1"),
+            "shipment_id": s("PH-2841"),
+            "eta_min_at_excursion": {"N": "120"},
+        },
+    )
+
+    reset_tenant(clients, "t1", apply=True, reseed=True)
+    item = dynamo.get_item(
+        TableName=TENANT_TABLE, Key=key("TENANT#t1", "SHIPMENT#PH-2841")
+    )["Item"]
+
+    assert item["eta_min_at_excursion"]["N"] == "15"
 
 
 def test_reset_clears_audience_drivers_and_keeps_the_seeded_contact() -> None:

@@ -2125,6 +2125,8 @@ def escalate(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnve
 
     When assessment has not run, ``workflow.escalation.notify`` carries
     ``supervisor_escalation`` facts derived from context and ship time only.
+    The parent graph then sends that payload through the channel router
+    (``NotifySupervisor``), so the configured escalation role is notified.
     """
 
     replay = _replay(envelope, dependencies)

@@ -10,6 +10,21 @@ OERF is a serverless, multi-tenant platform for an operational exception. The fi
 
 The deployed shape is in [Architecture](docs/architecture.md). Decisions are indexed in [ADRs](docs/adr/README.md).
 
+## Verified features
+
+Status is what the current tree implements. Live means the path is wired to AWS when `channels:live` (or the named flag) is on. Mocked means a local or Lambda mock still satisfies the contract. Planned is not in this tree yet.
+
+| Feature | Live | Mocked | Planned |
+| --- | --- | --- | --- |
+| Cold-chain ingest, debounce, incident, Step Functions | Yes on `stage=dev` | Simulator + unit tests | — |
+| Driver WhatsApp check-in / Stopped | Yes when channels live | `scripts.demo reply` when mocked | — |
+| Config publish on the desk | Yes (tenant_admin) | Unit tests refuse ops_user | — |
+| Supervisor notify after Escalate | Graph sends via channel router | Simulated one-way in e2e | Email as router fallback |
+| Photo evidence on the desk | Code path exists | Analyzer mock when Bedrock off | Labeled Bedrock eval (I3) |
+| Audience `JOIN DRIVER` | Dev (`AUDIENCE_JOIN_ENABLED` on dev) | Unit tests | Live Show & Tell walk + desk assign/remove after deploy |
+| Fire playbook | Pack + handlers | Unit / e2e fixtures | Live HD-4001 walk |
+| OERF-202/203/206 owner sign-off | — | — | Ananda / model eval |
+
 Operational Exception Resolution Framework for a cold-chain shipment. A medicine truck must stay inside a temperature band. When it does not, the platform opens one incident for that shipment, ranks recovery options, and accepts inbound replies without handling the same message twice.
 
 The pieces below are libraries and the CDK stacks. Every cold-chain state has its own Lambda: OPEN, GatherContext, Diagnose, Assess, Approval, SecureFacility, Act, Verify, RecordContainment, BeginDisposition, HandleReopen, GenerateReport, QA, Close, NoResponse, RecordFailure, Escalate, and Cancel. Persistence has DynamoDB adapters plus in-memory doubles for tests without AWS.
