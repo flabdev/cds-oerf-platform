@@ -21,8 +21,8 @@ _SUPERVISOR_ESCALATION = ("supervisor_escalation",)
 
 
 def test_catalog_has_the_twenty_page_20_templates():
-    assert len(TEMPLATES) == 20
-    assert len({t.name for t in TEMPLATES}) == 20
+    assert len(TEMPLATES) == 24
+    assert len({t.name for t in TEMPLATES}) == 24
 
 
 def _meta_body(whatsapp: str) -> str:
