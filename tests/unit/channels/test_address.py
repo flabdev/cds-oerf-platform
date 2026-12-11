@@ -114,6 +114,45 @@ def test_live_non_driver_address_keeps_role_parameter() -> None:
     assert parameters.names == ["/oerf/demo-numbers/t1/ops_manager"]
 
 
+def test_live_audience_driver_uses_the_number_stored_at_join(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEMO_NUMBERS_PREFIX", "/oerf/dev/demo-numbers")
+    registry = MemoryPhoneRegistry()
+    registry.register_contact("t1", "AUD-AB12CD34", "driver", PLACEHOLDER)
+    parameters = _Parameters({"/oerf/dev/demo-numbers/t1/driver/AUD-AB12CD34": LIVE_VALUE})
+
+    found = resolve_party_address(
+        "t1",
+        "driver",
+        "AUD-AB12CD34",
+        registry=registry,
+        parameters=parameters,
+        live=True,
+    )
+
+    assert found == PLACEHOLDER
+    assert parameters.names == []
+
+
+def test_live_sandbox_guest_uses_the_number_stored_at_join() -> None:
+    registry = MemoryPhoneRegistry()
+    registry.register_contact("sbx", "C-SBX-AB12", "driver", PLACEHOLDER)
+    parameters = _Parameters({"/oerf/demo-numbers/sbx/driver/C-SBX-AB12": LIVE_VALUE})
+
+    found = resolve_party_address(
+        "sbx",
+        "driver",
+        "C-SBX-AB12",
+        registry=registry,
+        parameters=parameters,
+        live=True,
+    )
+
+    assert found == PLACEHOLDER
+    assert parameters.names == []
+
+
 def test_an_empty_parameter_names_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEMO_NUMBERS_PREFIX", "/oerf/dev/demo-numbers")
     parameters = _Parameters({"/oerf/dev/demo-numbers/t1/driver/C-T1-DRV": "   "})
