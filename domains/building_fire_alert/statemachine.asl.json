@@ -119,6 +119,7 @@
           "step_name": "EngagementBroadcast",
           "tenant_id.$": "$.tenant_id",
           "incident_id.$": "$.incident_id",
+          "domain": "building_fire_alert",
           "message": "resident_alert",
           "channel": "whatsapp",
           "broadcast_id": "roll-call",
