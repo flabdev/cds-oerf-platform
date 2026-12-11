@@ -79,6 +79,18 @@ def test_fire_asl_uses_its_own_manifest_placeholders() -> None:
     assert workflow.asl_step_placeholders()["__STEP_OPEN_ARN__"] == "open"
 
 
+def test_fire_roll_call_broadcast_passes_its_pack_domain() -> None:
+    """The router needs the pack domain to load building_fire_alert/messages.json."""
+
+    workflow = load_workflow("building_fire_alert")
+    definition = json.loads(workflow.asl_path().read_text(encoding="utf-8"))
+    payload = definition["States"]["SendRollCall"]["Parameters"]["Payload"]
+
+    assert payload["step_name"] == "EngagementBroadcast"
+    assert payload["domain"] == "building_fire_alert"
+    assert payload["message"] == "resident_alert"
+
+
 def test_fire_asl_every_transition_target_exists() -> None:
     definition = json.loads((FIRE / "statemachine.asl.json").read_text(encoding="utf-8"))
     states = definition["States"]
