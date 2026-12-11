@@ -412,16 +412,27 @@ class DynamoAudienceStore:
         )
 
     def sessions(self) -> list[AudienceSession]:
-        response = self._client.scan(TableName=self._tenant)  # type: ignore[attr-defined]
         found: list[AudienceSession] = []
-        for item in response.get("Items", []):
-            if text(item.get("pk", {"S": ""})) != f"TENANT#{audience_tenant()}":
-                continue
-            if not text(item.get("sk", {"S": ""})).startswith("AUDIENCE#"):
-                continue
-            if text(item.get("sk", {"S": ""})).startswith("AUDIENCEMSG#"):
-                continue
-            found.append(_session_from_item(item))
+        pk = f"TENANT#{audience_tenant()}"
+        start: dict | None = None
+        while True:
+            kwargs: dict = {
+                "TableName": self._tenant,
+                "KeyConditionExpression": "#pk = :pk AND begins_with(#sk, :prefix)",
+                "ExpressionAttributeNames": {"#pk": "pk", "#sk": "sk"},
+                "ExpressionAttributeValues": {":pk": s(pk), ":prefix": s("AUDIENCE#")},
+            }
+            if start is not None:
+                kwargs["ExclusiveStartKey"] = start
+            response = self._client.query(**kwargs)  # type: ignore[attr-defined]
+            for item in response.get("Items", []):
+                sk = text(item.get("sk", {"S": ""}))
+                if sk.startswith("AUDIENCEMSG#"):
+                    continue
+                found.append(_session_from_item(item))
+            start = response.get("LastEvaluatedKey")
+            if not start:
+                break
         return found
 
     def remove(self, contact_id: str, registry: PhoneRegistry) -> None:

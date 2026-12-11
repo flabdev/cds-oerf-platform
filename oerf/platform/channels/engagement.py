@@ -105,6 +105,9 @@ class EngagementStore(Protocol):
     def stop(self, tenant_id: str, incident_id: str, engagement_id: str) -> Engagement | None:
         """Mark an active engagement STOPPED. A second stop is a no-op."""
 
+    def expire(self, tenant_id: str, incident_id: str, engagement_id: str) -> Engagement | None:
+        """Mark an active engagement EXPIRED so address correlation drops it."""
+
     def answer(
         self,
         tenant_id: str,
@@ -245,12 +248,24 @@ class MemoryEngagementStore:
         return self._engagements.get((context.tenant_id, incident, engagement))
 
     def stop(self, tenant_id: str, incident_id: str, engagement_id: str) -> Engagement | None:
+        return self._retire(tenant_id, incident_id, engagement_id, "STOPPED")
+
+    def expire(self, tenant_id: str, incident_id: str, engagement_id: str) -> Engagement | None:
+        return self._retire(tenant_id, incident_id, engagement_id, "EXPIRED")
+
+    def _retire(
+        self,
+        tenant_id: str,
+        incident_id: str,
+        engagement_id: str,
+        status: EngagementStatus,
+    ) -> Engagement | None:
         current = self.get(tenant_id, incident_id, engagement_id)
-        if current is None or current.status == "STOPPED":
+        if current is None or current.status == status:
             return current
         if current.status not in ACTIVE_STATUSES:
             return current
-        updated = current.model_copy(update={"status": "STOPPED"})
+        updated = current.model_copy(update={"status": status})
         self._engagements[(updated.tenant_id, updated.incident_id, updated.engagement_id)] = updated
         return updated
 
@@ -561,6 +576,9 @@ class DynamoEngagementStore:
 
     def stop(self, tenant_id: str, incident_id: str, engagement_id: str) -> Engagement | None:
         return self._set_status(tenant_id, incident_id, engagement_id, "STOPPED", ACTIVE_STATUSES)
+
+    def expire(self, tenant_id: str, incident_id: str, engagement_id: str) -> Engagement | None:
+        return self._set_status(tenant_id, incident_id, engagement_id, "EXPIRED", ACTIVE_STATUSES)
 
     def answer(
         self,

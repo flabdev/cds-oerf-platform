@@ -1,4 +1,4 @@
-"""Lifecycle Lambda adapters stay deterministic and never perform side effects."""
+"""Lifecycle Lambda adapters stay deterministic aside from best-effort expire."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from oerf.platform.cadence import engagement_lifecycle as lifecycle
+from oerf.platform.channels.engagement import MemoryEngagementStore
 
 NOW = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
 
@@ -93,3 +94,56 @@ def test_exhaustion_is_returned_as_data_without_transitioning_state() -> None:
     assert result["exhaustion"] == {"status": "exhausted", "action": {"type": "escalate"}}
     assert result["incident_state"] == "OPEN"
     assert "exhaustion" not in workflow
+
+
+def test_exhaustion_expires_the_waiting_engagement_and_drops_address_correlation() -> None:
+    store = MemoryEngagementStore(clock=lambda: NOW)
+    opened = store.open_engagement(
+        "t1",
+        "INC-1",
+        "ENG-1",
+        "driver",
+        "diagnose",
+        "critical_field",
+        "token-1",
+        {"shipment_id": "PH-2841"},
+        contact_id="C-1",
+        rung=1,
+        deadline=NOW + timedelta(minutes=4),
+    )
+    store.register_address("whatsapp", "+15550101", opened)
+    workflow = {
+        "tenant_id": "t1",
+        "incident_id": "INC-1",
+        "engagement_id": "ENG-1",
+        "incident_state": "DIAGNOSING",
+        "exhaust_action": {"action": "continue_without"},
+    }
+
+    result = lifecycle.apply_exhaust_action(workflow, engagements=store)
+
+    current = store.get("t1", "INC-1", "ENG-1")
+    assert result["exhaustion"]["status"] == "exhausted"
+    assert result["incident_state"] == "DIAGNOSING"
+    assert current is not None and current.status == "EXPIRED"
+    assert store.for_address("whatsapp", "+15550101") == []
+
+
+def test_exhaustion_still_returns_when_expire_raises() -> None:
+    class _Broken:
+        def expire(self, *_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("dynamo")
+
+    workflow = {
+        "tenant_id": "t1",
+        "incident_id": "INC-1",
+        "engagement_id": "ENG-1",
+        "exhaust_action": {"action": "continue_without"},
+    }
+
+    result = lifecycle.apply_exhaust_action(workflow, engagements=_Broken())
+
+    assert result["exhaustion"] == {
+        "status": "exhausted",
+        "action": {"action": "continue_without"},
+    }
