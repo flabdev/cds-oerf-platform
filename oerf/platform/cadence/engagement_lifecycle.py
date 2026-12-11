@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from datetime import UTC, datetime
 from typing import Any
 
 from oerf.platform.cadence.workflow import callback_pause
+from oerf.platform.channels.engagement import EngagementStore
+from oerf.platform.observability.logging import log
 from oerf.platform.tenancy.config_resolver import as_cold_chain, get_config
+
+logger = logging.getLogger(__name__)
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
@@ -23,7 +29,7 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     if step == "EngagementFinalQuestion":
         return final_question(event, workflow)
     if step == "EngagementApplyExhaustAction":
-        return apply_exhaust_action(workflow)
+        return apply_exhaust_action(workflow, engagements=_engagements_from_env())
     raise ValueError(f"engagement lifecycle does not serve {step!r}")
 
 
@@ -98,15 +104,84 @@ def final_question(event: dict[str, Any], workflow: dict[str, Any]) -> dict[str,
     return updated
 
 
-def apply_exhaust_action(workflow: dict[str, Any]) -> dict[str, Any]:
-    """Return the configured exhaustion action as data; never mutate incident state."""
+def apply_exhaust_action(
+    workflow: dict[str, Any],
+    *,
+    engagements: EngagementStore | None = None,
+) -> dict[str, Any]:
+    """Return the configured exhaustion action as data; never mutate incident state.
+
+    Best-effort ``EXPIRED`` on the waiting ENG/ADDR rows so a later unquoted
+    reply does not stack on this number. A store failure still returns the
+    exhaustion payload so the child can end ``exhausted``.
+    """
 
     action = workflow.get("exhaust_action")
     if not isinstance(action, dict) or not action:
         raise ValueError("exhaustion needs a configured exhaust_action")
     updated = dict(workflow)
     updated["exhaustion"] = {"status": "exhausted", "action": dict(action)}
+    _expire_waiting_engagement(updated, engagements)
     return updated
+
+
+def _expire_waiting_engagement(
+    workflow: dict[str, Any],
+    engagements: EngagementStore | None,
+) -> None:
+    """Drop address waits after recall has already run. Never raises."""
+
+    if engagements is None:
+        return
+    tenant_id = workflow.get("tenant_id")
+    incident_id = workflow.get("incident_id")
+    engagement_id = workflow.get("engagement_id")
+    if not (
+        isinstance(tenant_id, str)
+        and tenant_id.strip()
+        and isinstance(incident_id, str)
+        and incident_id.strip()
+        and isinstance(engagement_id, str)
+        and engagement_id.strip()
+    ):
+        return
+    try:
+        engagements.expire(tenant_id.strip(), incident_id.strip(), engagement_id.strip())
+    except Exception:
+        log(
+            logger,
+            logging.WARNING,
+            "engagement expire failed",
+            tenant_id=tenant_id.strip(),
+            incident_id=incident_id.strip(),
+            engagement_id=engagement_id.strip(),
+            outcome="expire_failed",
+            count=1,
+        )
+
+
+def _engagements_from_env() -> EngagementStore | None:
+    """Incident/routing store when this Lambda is deployed with table names."""
+
+    incident = os.environ.get("INCIDENT_TABLE_NAME", "").strip()
+    routing = os.environ.get("ROUTING_TABLE_NAME", "").strip()
+    if not incident or not routing:
+        return None
+    try:
+        import boto3
+
+        from oerf.platform.channels.engagement import DynamoEngagementStore
+
+        return DynamoEngagementStore(boto3.client("dynamodb"), incident, routing)
+    except Exception:
+        log(
+            logger,
+            logging.WARNING,
+            "engagement store unavailable",
+            outcome="expire_store_unavailable",
+            count=1,
+        )
+        return None
 
 
 def _config(workflow: dict[str, Any]) -> Any:

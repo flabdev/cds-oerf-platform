@@ -206,7 +206,7 @@ EXPECTED_FUNCTIONS = {
     },
     "oerf-engage-lifecycle": {
         "handler": "oerf.platform.cadence.engagement_lifecycle.handler",
-        "env": {"LOG_LEVEL"},
+        "env": {"LOG_LEVEL", "INCIDENT_TABLE_NAME", "ROUTING_TABLE_NAME"},
     },
     "oerf-fire-step-open": {
         "handler": "domains.building_fire_alert.steps.fire_open.handler",
@@ -536,16 +536,25 @@ def test_step_roles_have_only_the_handler_actions(template: Template) -> None:
 
 @pytest.mark.security
 def test_engagement_adapters_cannot_send_or_resume(template: Template) -> None:
-    """Cadence holds no table. Interpret may only read the tenant table."""
+    """Cadence holds no table. Lifecycle may expire ENG/ADDR. Interpret reads tenant."""
 
-    for name in ("oerf-engage-cadence", "oerf-engage-lifecycle"):
-        actions = role_actions(template, name)
-        assert not any(action.startswith("dynamodb:") for action in actions), name
-        assert "states:SendTaskSuccess" not in actions
-        assert "social-messaging:SendWhatsAppMessage" not in actions
-        assert "sns:Publish" not in actions
-        assert "ses:SendEmail" not in actions
-        assert "lambda:InvokeFunction" not in actions
+    cadence = role_actions(template, "oerf-engage-cadence")
+    assert not any(action.startswith("dynamodb:") for action in cadence)
+    assert "states:SendTaskSuccess" not in cadence
+    assert "social-messaging:SendWhatsAppMessage" not in cadence
+    assert "sns:Publish" not in cadence
+    assert "ses:SendEmail" not in cadence
+    assert "lambda:InvokeFunction" not in cadence
+    lifecycle = role_actions(template, "oerf-engage-lifecycle")
+    dynamo = {action for action in lifecycle if action.startswith("dynamodb:")}
+    assert dynamo
+    assert "dynamodb:UpdateItem" in dynamo
+    assert "dynamodb:DeleteItem" in dynamo
+    assert "states:SendTaskSuccess" not in lifecycle
+    assert "social-messaging:SendWhatsAppMessage" not in lifecycle
+    assert "sns:Publish" not in lifecycle
+    assert "ses:SendEmail" not in lifecycle
+    assert "lambda:InvokeFunction" not in lifecycle
     interpret = role_actions(template, "oerf-engage-interpret")
     reads = {action for action in interpret if action.startswith("dynamodb:")}
     assert reads

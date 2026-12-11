@@ -681,6 +681,7 @@ class OerfComputeStack(Stack):
             handler="oerf.platform.inbound.handler.handler",
             code=lambda_code,
             timeout=_INBOUND_TIMEOUT,
+            memory_size=256,
             environment={
                 "TENANT_TABLE_NAME": data_stack.tenant_table.table_name,
                 "INCIDENT_TABLE_NAME": data_stack.incident_table.table_name,
@@ -699,7 +700,9 @@ class OerfComputeStack(Stack):
         )
         data_stack.routing_table.grant_read_write_data(self.inbound_fn)
         data_stack.incident_table.grant_read_write_data(self.inbound_fn)
-        data_stack.tenant_table.grant_read_data(self.inbound_fn)
+        # Sandbox JOIN and audience JOIN DRIVER register contacts and sessions on
+        # the tenant table (AUDIENCE#, CONTACT#, SHIPMENT# driver).
+        data_stack.tenant_table.grant_read_write_data(self.inbound_fn)
         data_stack.platform_table.grant_read_data(self.inbound_fn)
         self.inbound_fn.add_to_role_policy(
             iam.PolicyStatement(
@@ -1059,11 +1062,12 @@ class OerfComputeStack(Stack):
         )
 
     def _engage_functions(self, data_stack: OerfDataStack, code: lambda_.Code) -> None:
-        """Cadence and interpret. Neither role can send or resume a token.
+        """Cadence, lifecycle, and interpret. None of these roles send or resume a token.
 
         ``SendViaRouter`` invokes ``oerf-channel-router`` from the state machine.
-        Interpret may read the tenant table for the confidence floor and the
-        fault-code catalog. It cannot write that table.
+        Lifecycle may expire waiting ENG/ADDR rows on exhaust. Interpret may
+        read the tenant table for the confidence floor and the fault-code
+        catalog. It cannot write that table.
         """
 
         self._function(
@@ -1075,15 +1079,22 @@ class OerfComputeStack(Stack):
             memory_size=256,
             environment={"LOG_LEVEL": "INFO"},
         )
-        self._function(
+        lifecycle = self._function(
             "EngageLifecycleFunction",
             function_name=self.stage.res("engage-lifecycle"),
             handler="oerf.platform.cadence.engagement_lifecycle.handler",
             code=code,
             timeout=Duration.seconds(30),
             memory_size=256,
-            environment={"LOG_LEVEL": "INFO"},
+            environment={
+                "LOG_LEVEL": "INFO",
+                "INCIDENT_TABLE_NAME": data_stack.incident_table.table_name,
+                "ROUTING_TABLE_NAME": data_stack.routing_table.table_name,
+            },
         )
+        # Exhaustion expires the waiting ENG/ADDR rows. Incident META is not written.
+        data_stack.incident_table.grant_read_write_data(lifecycle)
+        data_stack.routing_table.grant_read_write_data(lifecycle)
         shared = {
             "LOG_LEVEL": "INFO",
             "TENANT_TABLE_NAME": data_stack.tenant_table.table_name,

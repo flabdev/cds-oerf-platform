@@ -166,6 +166,21 @@ def test_address_row_tracks_a_waiting_engagement_and_is_removed_on_stop(store) -
     assert engagements.for_address("sms", "+910000000101") == []
 
 
+def test_address_row_is_removed_on_expire(store) -> None:
+    engagements, _clock = store
+    opened = _open(engagements)
+    engagements.register_address("whatsapp", "+910000000101", opened)
+    engagements.register_outbound("wamid-1", opened)
+
+    expired = engagements.expire("t1", "INC-000001", "eng-1")
+
+    assert expired is not None and expired.status == "EXPIRED"
+    assert engagements.for_address("whatsapp", "+910000000101") == []
+    assert engagements.correlate("wamid-1") is None
+    again = engagements.expire("t1", "INC-000001", "eng-1")
+    assert again is not None and again.status == "EXPIRED"
+
+
 def test_stop_retires_the_address_row_without_scanning_the_routing_table() -> None:
     client = FakeDynamoClient()
 
