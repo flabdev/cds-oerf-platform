@@ -33,6 +33,29 @@ def test_invalid_draft_cannot_publish() -> None:
     assert _repository.read_version("t2", "cold_chain_excursion", 1) is None
 
 
+def test_decision_model_is_accepted_on_a_draft() -> None:
+    publisher, _repository = _publisher()
+    publisher.save_draft(
+        "t2",
+        "cold_chain_excursion",
+        {
+            **_profiles(45),
+            "decision_model": {
+                "min_confidence": 0.8,
+                "data_egress_consent": True,
+                "questions": {
+                    "critical_field": {
+                        "providers": {"jev": True, "agentcore": True},
+                        "proposer_order": ["jev", "agentcore"],
+                    }
+                },
+            },
+        },
+    )
+
+    assert publisher.validate_draft("t2", "cold_chain_excursion") == []
+
+
 def test_seeded_v1_without_active_publishes_version_2() -> None:
     publisher, repository = _publisher()
     repository._client.put_item(

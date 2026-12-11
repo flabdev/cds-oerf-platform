@@ -164,6 +164,60 @@ def test_an_empty_parameter_names_no_number(monkeypatch: pytest.MonkeyPatch) -> 
     assert "empty" in str(error.value)
 
 
+def test_live_audience_guest_uses_the_stored_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEMO_NUMBERS_PREFIX", "/oerf/dev/demo-numbers")
+    registry = MemoryPhoneRegistry()
+    registry.register_contact("t1", "AUD-AB12CD34", "driver", PLACEHOLDER)
+    parameters = _Parameters({"/oerf/dev/demo-numbers/t1/driver/AUD-AB12CD34": LIVE_VALUE})
+
+    found = resolve_party_address(
+        "t1",
+        "driver",
+        "AUD-AB12CD34",
+        registry=registry,
+        parameters=parameters,
+        live=True,
+    )
+
+    assert found == PLACEHOLDER
+    assert parameters.names == []
+
+
+def test_live_sandbox_guest_uses_the_stored_number() -> None:
+    registry = MemoryPhoneRegistry()
+    registry.register_contact("sbx", "C-SBX-AB12", "driver", PLACEHOLDER)
+    parameters = _Parameters({"/oerf/demo-numbers/sbx/driver/C-SBX-AB12": LIVE_VALUE})
+
+    found = resolve_party_address(
+        "sbx",
+        "driver",
+        "C-SBX-AB12",
+        registry=registry,
+        parameters=parameters,
+        live=True,
+    )
+
+    assert found == PLACEHOLDER
+    assert parameters.names == []
+
+
+def test_guest_without_a_stored_number_names_no_number() -> None:
+    parameters = _Parameters({"/oerf/demo-numbers/t1/driver/AUD-AB12CD34": LIVE_VALUE})
+
+    with pytest.raises(AddressError, match="contact registry") as error:
+        resolve_party_address(
+            "t1",
+            "driver",
+            "AUD-AB12CD34",
+            registry=None,
+            parameters=parameters,
+            live=True,
+        )
+
+    assert LIVE_VALUE not in str(error.value)
+    assert parameters.names == []
+
+
 def test_channels_are_live_only_when_the_mock_flag_is_false() -> None:
     assert channels_are_live("false") is True
     assert channels_are_live("true") is False

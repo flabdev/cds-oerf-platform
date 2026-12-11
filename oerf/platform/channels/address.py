@@ -129,6 +129,10 @@ def resolve_party_address(
     The shared role number is tried first so an existing role-only deployment
     (cold-chain ``facility``/``ops_manager``) is never re-routed to a stray
     per-contact parameter.
+
+    A guest contact (``AUD-`` or ``C-SBX-``) always uses the registry number
+    written when that phone joined. Live mode does not look that number up
+    in SSM.
     """
 
     if _joined_guest(contact_id):
@@ -152,6 +156,21 @@ def resolve_party_address(
         if not per_contact.strip():
             raise AddressError("the demo-numbers parameter is empty")
         return per_contact.strip()
+    return _registry_address(tenant_id, contact_id, registry)
+
+
+def _joined_guest(contact_id: str) -> bool:
+    """True for a phone that registered itself. Seeded contacts stay on SSM."""
+
+    contact = contact_id.strip()
+    return contact.startswith("AUD-") or contact.startswith("C-SBX-")
+
+
+def _registry_address(
+    tenant_id: str,
+    contact_id: str,
+    registry: PhoneRegistry | None,
+) -> str:
     if registry is None:
         raise AddressError("the contact registry has no address for this party")
     contact = registry.get_contact(tenant_id, contact_id.strip())

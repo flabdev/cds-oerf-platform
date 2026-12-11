@@ -368,6 +368,7 @@ class ResolvedConfig(BaseModel):
     channels: ChannelConfig
     evidence: EvidenceConfig
     messaging: MessagingConfig
+    decision_model: DecisionModel | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -572,7 +573,7 @@ def as_cold_chain(document: ResolvedDocument) -> ResolvedConfig:
     try:
         return ResolvedConfig.model_validate(
             {
-                **document.platform.model_dump(exclude={"decision_model"}),
+                **document.platform.model_dump(),
                 **document.section,
                 "tenant_id": document.tenant_id,
             }
