@@ -26,6 +26,12 @@ MESSAGES = {
         "driver_ack": {
             "whatsapp": "Thanks, noted: {answer}. We're checking the shipment now."
         },
+        "audience_join_welcome": {
+            "whatsapp": (
+                "You joined as a demo driver for 24 hours. Shipment {shipment_id} "
+                "is assigned to you. Watch WhatsApp for check-ins during the rehearsal."
+            )
+        },
         "facility_ack": {
             "whatsapp": (
                 "Thank you. Your {answer} response to the cold-storage request "
@@ -129,6 +135,39 @@ def _event(message: str, **facts: object) -> dict:
         },
         "dedupe_key": f"INC-000001:{message}",
     }
+
+
+def test_audience_welcome_uses_the_joined_number_as_session_text() -> None:
+    probe = _Probe(simulated=False)
+    outbox = MemoryOutbox(clock=lambda: NOW)
+    ports = _ports(probe, outbox)
+    ports.mock_whatsapp = False
+    ports.registry.register_contact("t1", "AUD-AB12CD34", "driver", OTHER)
+    seen: list[str] = []
+
+    class _Parameters:
+        def get(self, name: str) -> str:
+            seen.append(name)
+            return DRIVER
+
+    ports.parameters = _Parameters()
+    event = _event(
+        "audience_join_welcome",
+        contact_id="AUD-AB12CD34",
+        shipment_id="PH-POOL",
+    )
+    event["incident_id"] = "AUDIENCE-JOIN"
+    event["dedupe_key"] = "audience-join:msg-1"
+
+    result = send_one_way(event, ports=ports)
+
+    assert result["status"] == "sent"
+    recipient, body, template_id, parameters = probe.calls[0]
+    assert recipient == OTHER
+    assert template_id == ""
+    assert parameters == ()
+    assert "PH-POOL" in body
+    assert seen == []
 
 
 def test_ack_uses_the_driver_and_session_text() -> None:

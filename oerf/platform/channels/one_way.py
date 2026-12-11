@@ -22,7 +22,19 @@ from oerf.platform.storage.dynamo import epoch_seconds, is_conditional_failure, 
 logger = get_logger(__name__)
 
 RETENTION_SECONDS = 7 * 24 * 60 * 60
-SESSION_MESSAGES = frozenset({"driver_ack", "facility_ack"})
+SESSION_MESSAGES = frozenset(
+    {
+        "driver_ack",
+        "facility_ack",
+        "judge_welcome",
+        "sandbox_full",
+        "audience_join_welcome",
+        "audience_join_duplicate",
+        "audience_join_rejected",
+        "audience_join_daily_full",
+        "audience_join_pool_full",
+    }
+)
 CONTINUE_STATUS = "continue to your destination"
 CONTINUE_NEXT = "we're monitoring the temperature"
 

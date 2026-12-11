@@ -1,8 +1,10 @@
 """Party address for one engagement send.
 
 Mocked channels read the contact registry. Live channels read one SSM prefix
-for every role. Drivers are ``{prefix}/{tenant}/driver/{contact_id}``. Other
-roles are ``{prefix}/{tenant}/{role}``. The value is never logged.
+for every seeded role. Drivers are ``{prefix}/{tenant}/driver/{contact_id}``.
+Other roles are ``{prefix}/{tenant}/{role}``. A guest who joined by text
+(``AUD-`` or ``C-SBX-``) is the number stored on that contact, not an SSM
+parameter. The value is never logged.
 
 The runtime prefix is ``DEMO_NUMBERS_PREFIX`` when that variable is set, and
 ``/oerf/demo-numbers`` when it is not. Operator scripts pass the stage prefix
@@ -127,8 +129,14 @@ def resolve_party_address(
     The shared role number is tried first so an existing role-only deployment
     (cold-chain ``facility``/``ops_manager``) is never re-routed to a stray
     per-contact parameter.
+
+    A guest contact (``AUD-`` or ``C-SBX-``) always uses the registry number
+    written when that phone joined. Live mode does not look that number up
+    in SSM.
     """
 
+    if _joined_guest(contact_id):
+        return _registry_address(tenant_id, contact_id, registry)
     if live:
         if parameters is None:
             raise AddressError("live channels need the demo-numbers parameter")
@@ -148,9 +156,24 @@ def resolve_party_address(
         if not per_contact.strip():
             raise AddressError("the demo-numbers parameter is empty")
         return per_contact.strip()
+    return _registry_address(tenant_id, contact_id, registry)
+
+
+def _joined_guest(contact_id: str) -> bool:
+    """True for a phone that registered itself. Seeded contacts stay on SSM."""
+
+    contact = contact_id.strip()
+    return contact.startswith("AUD-") or contact.startswith("C-SBX-")
+
+
+def _registry_address(
+    tenant_id: str,
+    contact_id: str,
+    registry: PhoneRegistry | None,
+) -> str:
     if registry is None:
-        raise AddressError("mocked channels need the contact registry")
-    contact = registry.get_contact(tenant_id, contact_id)
+        raise AddressError("the contact registry has no address for this party")
+    contact = registry.get_contact(tenant_id, contact_id.strip())
     if contact is None or not contact.e164.strip():
         raise AddressError("the contact registry has no address for this party")
     return contact.e164
