@@ -545,11 +545,29 @@ def test_engagement_adapters_cannot_send_or_resume(template: Template) -> None:
     assert "sns:Publish" not in cadence
     assert "ses:SendEmail" not in cadence
     assert "lambda:InvokeFunction" not in cadence
-    lifecycle = role_actions(template, "oerf-engage-lifecycle")
-    dynamo = {action for action in lifecycle if action.startswith("dynamodb:")}
-    assert dynamo
-    assert "dynamodb:UpdateItem" in dynamo
-    assert "dynamodb:DeleteItem" in dynamo
+    props = functions_by_name(template)["oerf-engage-lifecycle"]
+    lifecycle = action_names(statements_for_role(template, role_logical_id(props)))
+    dynamo_statements = [
+        statement
+        for statement in statements_for_role(template, role_logical_id(props))
+        if any(name.startswith("dynamodb:") for name in _action_list(statement))
+    ]
+    by_table: dict[str, set[str]] = {}
+    for statement in dynamo_statements:
+        rendered = json.dumps(statement["Resource"])
+        assert "/index/" not in rendered
+        if "IncidentTable" in rendered:
+            table = "incident"
+        elif "RoutingTable" in rendered:
+            table = "routing"
+        else:
+            raise AssertionError(rendered)
+        assert table not in by_table
+        by_table[table] = set(_action_list(statement))
+    assert by_table == {
+        "incident": {"dynamodb:GetItem", "dynamodb:UpdateItem"},
+        "routing": {"dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:DeleteItem"},
+    }
     assert "states:SendTaskSuccess" not in lifecycle
     assert "social-messaging:SendWhatsAppMessage" not in lifecycle
     assert "sns:Publish" not in lifecycle

@@ -1092,9 +1092,23 @@ class OerfComputeStack(Stack):
                 "ROUTING_TABLE_NAME": data_stack.routing_table.table_name,
             },
         )
-        # Exhaustion expires the waiting ENG/ADDR rows. Incident META is not written.
-        data_stack.incident_table.grant_read_write_data(lifecycle)
-        data_stack.routing_table.grant_read_write_data(lifecycle)
+        # Expire reads and updates one ENG# row, queries its ENGREF pointers,
+        # updates OUTMSG#, and deletes the ADDR row plus that pointer.
+        # No PutItem, Scan, or BatchWriteItem, and no index ARN.
+        incident = data_stack.incident_table.table_arn
+        routing = data_stack.routing_table.table_arn
+        lifecycle.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:GetItem", "dynamodb:UpdateItem"],
+                resources=[incident],
+            )
+        )
+        lifecycle.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:DeleteItem"],
+                resources=[routing],
+            )
+        )
         shared = {
             "LOG_LEVEL": "INFO",
             "TENANT_TABLE_NAME": data_stack.tenant_table.table_name,
