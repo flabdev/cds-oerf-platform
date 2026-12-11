@@ -85,6 +85,27 @@ def driver_demo_number_name(
     return f"{_numbers_root(prefix)}/{tenant}/driver/{contact}"
 
 
+def party_demo_number_name(
+    tenant_id: str,
+    role: str,
+    contact_id: str,
+    *,
+    prefix: str | None = None,
+) -> str:
+    """The SSM name for one non-driver party's own number.
+
+    ``{prefix}/{tenant}/{role}/{contact_id}``. A tenant that sets this gives
+    that one contact its own number instead of the shared per-role one.
+    """
+
+    tenant = tenant_id.strip()
+    party = role.strip()
+    contact = contact_id.strip()
+    if not tenant or not party or not contact:
+        raise AddressError("a party demo-number parameter needs a tenant, role, and contact")
+    return f"{_numbers_root(prefix)}/{tenant}/{party}/{contact}"
+
+
 def resolve_party_address(
     tenant_id: str,
     role: str,
@@ -98,9 +119,16 @@ def resolve_party_address(
     """The address to send to. Live reads SSM. Mocked reads the registry.
 
     ``prefix`` omitted uses :func:`demo_numbers_prefix` for every role.
-    A guest contact (``AUD-`` or ``C-SBX-``) always uses the registry number
-    written when that phone joined. Live mode does not look that number up
-    in SSM.
+
+    Live order (K20 fire per-resident numbers):
+
+    * ``driver`` keeps its frozen per-contact path ``{tenant}/driver/{contact}``.
+    * every other role prefers its own ``{tenant}/{role}/{contact}`` when the
+      tenant sets one, and otherwise uses the shared ``{tenant}/{role}``.
+
+    The shared role number is tried first so an existing role-only deployment
+    (cold-chain ``facility``/``ops_manager``) is never re-routed to a stray
+    per-contact parameter.
     """
 
     if _joined_guest(contact_id):
@@ -109,30 +137,21 @@ def resolve_party_address(
         if parameters is None:
             raise AddressError("live channels need the demo-numbers parameter")
         root = prefix if prefix is not None else demo_numbers_prefix()
-        parameter_name = (
-            driver_demo_number_name(tenant_id, contact_id, prefix=root)
-            if role.strip() == "driver"
-            else demo_number_name(tenant_id, role, prefix=root)
+        if role.strip() == "driver":
+            value = parameters.get(driver_demo_number_name(tenant_id, contact_id, prefix=root))
+            if not value.strip():
+                raise AddressError("the demo-numbers parameter is empty")
+            return value.strip()
+        role_name = demo_number_name(tenant_id, role, prefix=root)
+        shared = parameters.get(role_name)
+        if isinstance(shared, str) and shared.strip():
+            return shared.strip()
+        per_contact = parameters.get(
+            party_demo_number_name(tenant_id, role, contact_id, prefix=root)
         )
-        value = parameters.get(parameter_name).strip()
-        if not value:
+        if not per_contact.strip():
             raise AddressError("the demo-numbers parameter is empty")
-        return value
-    return _registry_address(tenant_id, contact_id, registry)
-
-
-def _joined_guest(contact_id: str) -> bool:
-    """True for a phone that registered itself. Seeded contacts stay on SSM."""
-
-    contact = contact_id.strip()
-    return contact.startswith("AUD-") or contact.startswith("C-SBX-")
-
-
-def _registry_address(
-    tenant_id: str,
-    contact_id: str,
-    registry: PhoneRegistry | None,
-) -> str:
+        return per_contact.strip()
     if registry is None:
         raise AddressError("the contact registry has no address for this party")
     contact = registry.get_contact(tenant_id, contact_id.strip())

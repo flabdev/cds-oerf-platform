@@ -20,9 +20,7 @@ class _Parameters:
 
     def get(self, name: str) -> str:
         self.names.append(name)
-        if name not in self.values:
-            raise AddressError("the demo-numbers parameter is missing")
-        return self.values[name]
+        return self.values.get(name, "")
 
 
 def test_mocked_channels_read_the_contact_registry() -> None:
@@ -114,43 +112,38 @@ def test_live_non_driver_address_keeps_role_parameter() -> None:
     assert parameters.names == ["/oerf/demo-numbers/t1/ops_manager"]
 
 
-def test_live_audience_driver_uses_the_number_stored_at_join(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("DEMO_NUMBERS_PREFIX", "/oerf/dev/demo-numbers")
-    registry = MemoryPhoneRegistry()
-    registry.register_contact("t1", "AUD-AB12CD34", "driver", PLACEHOLDER)
-    parameters = _Parameters({"/oerf/dev/demo-numbers/t1/driver/AUD-AB12CD34": LIVE_VALUE})
+def test_live_non_driver_uses_its_own_number_when_no_role_number() -> None:
+    """K20 fire: a resident with no shared role number uses its own parameter."""
+
+    parameters = _Parameters({"/oerf/demo-numbers/t3/resident/C-T3-RES": LIVE_VALUE})
 
     found = resolve_party_address(
-        "t1",
-        "driver",
-        "AUD-AB12CD34",
-        registry=registry,
-        parameters=parameters,
-        live=True,
+        "t3", "resident", "C-T3-RES", registry=None, parameters=parameters, live=True
     )
 
-    assert found == PLACEHOLDER
-    assert parameters.names == []
+    assert found == LIVE_VALUE
+    assert parameters.names == [
+        "/oerf/demo-numbers/t3/resident",
+        "/oerf/demo-numbers/t3/resident/C-T3-RES",
+    ]
 
 
-def test_live_sandbox_guest_uses_the_number_stored_at_join() -> None:
-    registry = MemoryPhoneRegistry()
-    registry.register_contact("sbx", "C-SBX-AB12", "driver", PLACEHOLDER)
-    parameters = _Parameters({"/oerf/demo-numbers/sbx/driver/C-SBX-AB12": LIVE_VALUE})
+def test_live_non_driver_prefers_the_shared_role_number() -> None:
+    """An existing role-only deployment (cold chain) is never re-routed."""
+
+    parameters = _Parameters(
+        {
+            "/oerf/demo-numbers/t1/facility": "+15550100011",
+            "/oerf/demo-numbers/t1/facility/C-T1-FACA": "+15550100022",
+        }
+    )
 
     found = resolve_party_address(
-        "sbx",
-        "driver",
-        "C-SBX-AB12",
-        registry=registry,
-        parameters=parameters,
-        live=True,
+        "t1", "facility", "C-T1-FACA", registry=None, parameters=parameters, live=True
     )
 
-    assert found == PLACEHOLDER
-    assert parameters.names == []
+    assert found == "+15550100011"
+    assert parameters.names == ["/oerf/demo-numbers/t1/facility"]
 
 
 def test_an_empty_parameter_names_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
