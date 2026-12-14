@@ -51,6 +51,25 @@ class DynamoRollCallCorrelation:
         if building_name:
             item["building_name"] = s(building_name)
         self._client.put_item(TableName=self._table, Item=item)
+        # A quoted reply carries Meta's wamid, which may not be the EUM
+        # messageId used above. Keep a recipient index for the safe, unique
+        # active-roll-call fallback. Best-effort so a secondary-index write
+        # cannot turn a successful broadcast into a send failure.
+        try:
+            index = {
+                **key(
+                    _recipient_pk(tenant_id, recipient_id),
+                    _recipient_sk(incident_id, broadcast_id),
+                ),
+                "tenant_id": s(tenant_id),
+                "incident_id": s(incident_id),
+                "broadcast_id": s(broadcast_id),
+                "recipient_id": s(recipient_id),
+                "expires_at": n(now + RETENTION_SECONDS),
+            }
+            self._client.put_item(TableName=self._table, Item=index)
+        except Exception:
+            pass
 
     def lookup(self, provider_msg_id: str) -> dict[str, Any] | None:
         loaded = self._client.get_item(
@@ -67,6 +86,51 @@ class DynamoRollCallCorrelation:
             "recipient_id": text(item["recipient_id"]),
             "building_name": text(item["building_name"]) if item.get("building_name") else "",
         }
+
+    def pending_for_recipient(self, tenant_id: str, recipient_id: str) -> list[dict[str, str]]:
+        """Index roll calls by recipient so a quoted Meta wamid can fail over safely.
+
+        EUM's send response exposes its own message id while a quoted inbound
+        reply carries Meta's wamid. The roll-call writer cannot map those ids.
+        This recipient index enables a fallback only when inbound proves there
+        is one unambiguous active roll call for the registered sender.
+        """
+
+        now = epoch_seconds(self._clock())
+        pk = _recipient_pk(tenant_id, recipient_id)
+        start: dict[str, Any] | None = None
+        found: list[dict[str, str]] = []
+        while True:
+            request: dict[str, Any] = {
+                "TableName": self._table,
+                "KeyConditionExpression": "#pk = :pk AND begins_with(#sk, :prefix)",
+                "ExpressionAttributeNames": {"#pk": "pk", "#sk": "sk"},
+                "ExpressionAttributeValues": {":pk": s(pk), ":prefix": s("INC#")},
+            }
+            if start is not None:
+                request["ExclusiveStartKey"] = start
+            response = self._client.query(**request)
+            for item in response.get("Items", []):
+                expires = item.get("expires_at", {}).get("N")
+                if not expires or int(expires) <= now:
+                    continue
+                found.append({
+                    "tenant_id": text(item["tenant_id"]),
+                    "incident_id": text(item["incident_id"]),
+                    "broadcast_id": text(item["broadcast_id"]),
+                    "recipient_id": text(item["recipient_id"]),
+                })
+            start = response.get("LastEvaluatedKey")
+            if not start:
+                return found
+
+
+def _recipient_pk(tenant_id: str, recipient_id: str) -> str:
+    return f"ROLLCALLCONTACT#{tenant_id}#{recipient_id}"
+
+
+def _recipient_sk(incident_id: str, broadcast_id: str) -> str:
+    return f"INC#{incident_id}#BROADCAST#{broadcast_id}"
 
 
 #: The closed vocabulary a resident reply maps onto. B1: ``ok``/``okay`` are

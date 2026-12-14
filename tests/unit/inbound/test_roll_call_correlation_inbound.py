@@ -10,8 +10,8 @@ from oerf.platform.inbound.handler import InboundDependencies, _record_roll_call
 
 
 class _Registry:
-    def __init__(self, contact_id: str) -> None:
-        self.contact_id = contact_id
+    def __init__(self, contact_id: str | tuple[str, ...]) -> None:
+        self.contact_ids = (contact_id,) if isinstance(contact_id, str) else contact_id
 
     def resolve_sender(self, e164: str) -> SenderResolution:
         return SenderResolution(
@@ -19,19 +19,25 @@ class _Registry:
             matches=[
                 ContactMatch(
                     tenant_id="t3",
-                    contact_id=self.contact_id,
+                    contact_id=contact_id,
                     role="resident",
                     opt_in=True,
                     e164=e164,
                 )
+                for contact_id in self.contact_ids
             ],
-            unknown=False,
+            unknown=not self.contact_ids,
         )
 
 
 class _RollCalls:
-    def __init__(self, recipient_id: str = "C-T3-RES") -> None:
+    def __init__(
+        self,
+        recipient_id: str = "C-T3-RES",
+        pending: list[dict] | None = None,
+    ) -> None:
         self.recipient_id = recipient_id
+        self.pending = list(pending or [])
         self.recorded: list[tuple] = []
 
     def lookup(self, provider_msg_id: str) -> dict | None:
@@ -44,19 +50,28 @@ class _RollCalls:
             "recipient_id": self.recipient_id,
         }
 
+    def pending_matches(self, tenant_id: str, recipient_id: str) -> list[dict]:
+        return [
+            row for row in self.pending
+            if row["tenant_id"] == tenant_id and row["recipient_id"] == recipient_id
+        ]
+
     def record_response(self, *args) -> bool:
         self.recorded.append(args)
         return True
 
 
-def _dependencies(registry_contact: str = "C-T3-RES") -> InboundDependencies:
+def _dependencies(
+    registry_contact: str | tuple[str, ...] = "C-T3-RES",
+    pending: list[dict] | None = None,
+) -> InboundDependencies:
     # The reply path returns before these unrelated stores are used.
     return InboundDependencies(
         dedupe=SimpleNamespace(),
         engagements=SimpleNamespace(),
         callbacks=SimpleNamespace(),
         registry=_Registry(registry_contact),
-        roll_calls=_RollCalls(),
+        roll_calls=_RollCalls(pending=pending),
     )
 
 
@@ -77,6 +92,72 @@ def test_reply_from_another_contact_is_ignored_even_in_the_same_tenant() -> None
     message = SimpleNamespace(sender="+15550100022", text="I'm safe")
 
     disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
+
+    assert disposition == "ignored"
+    assert deps.roll_calls.recorded == []
+
+
+def test_unmapped_quote_falls_through_when_sender_has_one_pending_roll_call() -> None:
+    pending = [{
+        "tenant_id": "t3",
+        "incident_id": "INC-000002",
+        "broadcast_id": "roll-call",
+        "recipient_id": "C-T3-RES",
+    }]
+    deps = _dependencies(pending=pending)
+    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+
+    disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
+
+    assert disposition == "roll_call"
+    assert deps.roll_calls.recorded == [
+        ("t3", "INC-000002", "roll-call", "C-T3-RES", {"intent": "im_safe"})
+    ]
+
+
+def test_unmapped_quote_with_shared_number_and_two_residents_fails_closed() -> None:
+    pending = [
+        {
+            "tenant_id": "t3",
+            "incident_id": "INC-000002",
+            "broadcast_id": "roll-call",
+            "recipient_id": "C-T3-RES",
+        },
+        {
+            "tenant_id": "t3",
+            "incident_id": "INC-000002",
+            "broadcast_id": "roll-call",
+            "recipient_id": "C-T3-RES2",
+        },
+    ]
+    deps = _dependencies(registry_contact=("C-T3-RES", "C-T3-RES2"), pending=pending)
+    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+
+    disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
+
+    assert disposition == "ignored"
+    assert deps.roll_calls.recorded == []
+
+
+def test_unmapped_quote_with_multiple_incidents_fails_closed() -> None:
+    pending = [
+        {
+            "tenant_id": "t3",
+            "incident_id": "INC-000002",
+            "broadcast_id": "roll-call",
+            "recipient_id": "C-T3-RES",
+        },
+        {
+            "tenant_id": "t3",
+            "incident_id": "INC-000003",
+            "broadcast_id": "roll-call",
+            "recipient_id": "C-T3-RES",
+        },
+    ]
+    deps = _dependencies(pending=pending)
+    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+
+    disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
 
     assert disposition == "ignored"
     assert deps.roll_calls.recorded == []

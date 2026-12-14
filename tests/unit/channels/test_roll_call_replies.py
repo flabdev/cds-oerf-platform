@@ -52,6 +52,15 @@ def test_correlation_round_trip() -> None:
         "building_name": "Meridian Tower",
     }
     assert corr.lookup("wamid-missing") is None
+    assert corr.pending_for_recipient("t3", "C-T3-RES") == [
+        {
+            "tenant_id": "t3",
+            "incident_id": "INC-1",
+            "broadcast_id": "roll-call",
+            "recipient_id": "C-T3-RES",
+        }
+    ]
+    assert corr.pending_for_recipient("t3", "C-T3-RES2") == []
 
 
 def test_a_quoted_reply_records_against_the_roll_call() -> None:
