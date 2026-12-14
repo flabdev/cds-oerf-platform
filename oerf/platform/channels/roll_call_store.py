@@ -1,13 +1,8 @@
 """Durable roll-call state on the incident table (K20).
 
-``oerf.platform.channels.broadcast`` defines ``RollCall`` and an in-memory
-store. A real fire alert spans many Lambda invocations, so the aggregate must
-persist. This store keeps one row per ``(tenant, incident, broadcast_id)`` on
-the incident table, reusing the ``RollCall`` aggregate. Replies are recorded
-with ``record_response``; the row is read back by the next fire step.
-
-Keys: ``PK=TENANT#{tid}#INC#{iid}``, ``SK=ROLLCALL#{broadcast_id}``. The row is
-tenant- and incident-scoped, so another tenant's reply cannot satisfy it.
+The aggregate lives at ``TENANT#{tid}#INC#{iid}`` / ``ROLLCALL#{broadcast_id}``.
+A recipient index in the routing table supports a fail-closed fallback when the
+Meta wamid quoted in a reply differs from the EUM send id.
 """
 
 from __future__ import annotations
@@ -17,15 +12,26 @@ from datetime import UTC, datetime
 from typing import Any
 
 from oerf.platform.channels.broadcast import RollCall
+from oerf.platform.channels.roll_call_correlation import DynamoRollCallCorrelation
 from oerf.platform.storage.dynamo import key, s, text
+from oerf.platform.tenancy.context import TenantContext
 
 
 class DynamoRollCallStore:
-    """Persist ``RollCall`` aggregates on the incident table."""
+    """Persist roll-call aggregates and resolve unanswered recipient matches."""
 
-    def __init__(self, client: Any, table_name: str) -> None:
+    def __init__(
+        self,
+        client: Any,
+        table_name: str,
+        correlation: DynamoRollCallCorrelation | None = None,
+        *,
+        clock: Any = None,
+    ) -> None:
         self._client = client
         self._table = table_name
+        self._correlation = correlation
+        self._clock = clock or (lambda: datetime.now(UTC))
 
     def create(self, roll_call: RollCall) -> RollCall:
         self._put(roll_call)
@@ -35,16 +41,35 @@ class DynamoRollCallStore:
         item = self._load(tenant_id, incident_id, broadcast_id)
         return _decode(item) if item is not None else None
 
+    def pending_matches(self, tenant_id: str, recipient_id: str) -> list[dict[str, str]]:
+        """Active roll calls where ``recipient_id`` is still unanswered."""
+
+        if self._correlation is None:
+            return []
+        tenant = TenantContext(tenant_id=tenant_id).tenant_id
+        now = self._clock().astimezone(UTC)
+        matches: list[dict[str, str]] = []
+        for candidate in self._correlation.pending_for_recipient(tenant, recipient_id):
+            roll_call = self.get(tenant, candidate["incident_id"], candidate["broadcast_id"])
+            if roll_call is None or recipient_id not in roll_call.pending_recipients:
+                continue
+            if now >= roll_call.deadline:
+                continue
+            matches.append(candidate)
+        return matches
+
     def record_response(
-        self, tenant_id: str, incident_id: str, broadcast_id: str, recipient_id: str,
+        self,
+        tenant_id: str,
+        incident_id: str,
+        broadcast_id: str,
+        recipient_id: str,
         response: dict[str, Any],
     ) -> bool:
-        """Record a reply from a listed recipient; ``unclear`` is not a response."""
+        """Record a closed-vocabulary response on the matching roll call."""
 
         roll_call = self.get(tenant_id, incident_id, broadcast_id)
-        if roll_call is None:
-            return False
-        if not roll_call.record_response(recipient_id, response):
+        if roll_call is None or not roll_call.record_response(recipient_id, response):
             return False
         self._put(roll_call)
         return True
@@ -93,9 +118,9 @@ def _decode(item: dict[str, Any]) -> RollCall:
         tenant_id=text(item["tenant_id"]),
         incident_id=text(item["incident_id"]),
         broadcast_id=text(item["broadcast_id"]),
-        recipients=tuple(str(item) for item in document.get("recipients", [])),
+        recipients=tuple(str(value) for value in document.get("recipients", [])),
         deadline=parsed,
-        escalation_list=tuple(str(item) for item in document.get("escalation_list", [])),
+        escalation_list=tuple(str(value) for value in document.get("escalation_list", [])),
         responses=dict(document.get("responses", {})),
         history=list(document.get("history", [])),
         reminders_sent=int(document.get("reminders_sent", 0)),

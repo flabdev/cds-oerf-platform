@@ -28,10 +28,14 @@ Boundaries this module keeps:
   engagement step that replaces it owns the reply contract (ADR-017), and OERF-203
   confirms the wiring against this output.
 * Duplicate, unknown, late, or sender-mismatched messages are acknowledged and
-  logged without a Step Functions call. An event this stage does not own (a
-  status with no single waiting engagement, a reply with no owned engagement,
-  an opt-out from an unregistered sender, or media from an unmatched sender)
-  is acknowledged with no write and one line
+  logged without a Step Functions call. Fire roll-call replies first use the
+  quoted-message correlation. If the provider quote id does not map (EUM's send
+  id can differ from Meta's wamid), inbound falls back only when the registered
+  sender owns exactly one pending fire roll call; same-number/multi-incident
+  ambiguity is ignored. Events this stage does not own (a status with no single
+  waiting engagement, a reply with no owned engagement, an opt-out from an
+  unregistered sender, or media from an unmatched sender) are acknowledged
+  with no write and one line
   ``inbound.ignored reason=not_owned``. A failure before the callback releases the
   dedupe id and is reported as an SQS partial-batch failure so it can be retried.
 * No ``states:SendTaskFailure`` is sent. The agreement in section 5 keeps reply
@@ -495,11 +499,14 @@ def _roll_call_replies(client: Any) -> Any | None:
     from oerf.platform.channels.roll_call_store import DynamoRollCallStore
 
     correlation = DynamoRollCallCorrelation(client, ROUTING_TABLE_NAME)
-    store = DynamoRollCallStore(client, INCIDENT_TABLE_NAME)
+    store = DynamoRollCallStore(client, INCIDENT_TABLE_NAME, correlation)
 
     class _Replies:
         def lookup(self, provider_msg_id: str) -> dict[str, Any] | None:
             return correlation.lookup(provider_msg_id)
+
+        def pending_matches(self, tenant_id: str, recipient_id: str) -> list[dict[str, str]]:
+            return store.pending_matches(tenant_id, recipient_id)
 
         def record_response(
             self,
@@ -611,8 +618,8 @@ def process_message(body: dict[str, Any], dependencies: InboundDependencies) -> 
         disposition = _handle_reroute_reply(message, context_id, dependencies)
         if disposition is not None:
             return disposition
-    if context_id is not None and dependencies.roll_calls is not None:
-        recorded = _record_roll_call_reply(message, context_id, dependencies)
+    if dependencies.roll_calls is not None:
+        recorded = _record_roll_call_reply(message, context_id or "", dependencies)
         if recorded is not None:
             log(
                 logger,
@@ -1202,6 +1209,20 @@ def _unowned_kind(
         roll_call = dependencies.roll_calls.lookup(context_id)
         if roll_call is not None:
             return None
+    # EUM/Meta id translation can fail for a quoted one-way roll-call reply.
+    # Allow an unquoted resident reply only when both the sender's registered
+    # contact and its active roll-call are unambiguous; otherwise fail closed.
+    if dependencies.registry is not None and dependencies.roll_calls is not None:
+        resident_ids = {
+            (match.tenant_id, match.contact_id)
+            for match in dependencies.registry.resolve_sender(message.sender).matches
+            if match.role == "resident"
+        }
+        if len(resident_ids) == 1:
+            tenant_id, contact_id = next(iter(resident_ids))
+            matcher = getattr(dependencies.roll_calls, "pending_matches", None)
+            if callable(matcher) and len(matcher(tenant_id, contact_id)) == 1:
+                return None
     waiting = dependencies.engagements.for_address(message.channel, message.sender)
     if len(waiting) == 1:
         return None
@@ -1319,27 +1340,53 @@ def _handle_reroute_reply(
 def _record_roll_call_reply(
     message: Any, context_id: str, dependencies: InboundDependencies
 ) -> str | None:
-    """Record a quoted roll-call reply; return a disposition, or None to continue.
+    """Record a quoted, or uniquely correlated unquoted, resident reply.
 
-    The correlation row is written by the router when it sent the one-way
-    message. It names the tenant, incident, broadcast, and recipient. A reply
-    from a sender that does not own that recipient is ignored, and the response
-    is a closed vocabulary the aggregate stores. No task token is resumed.
+    EUM's send response exposes its message id while a reply quotes Meta's
+    wamid. Exact correlation is preferred. On a miss, fallback uses the
+    registered sender only when it maps to one resident contact with exactly
+    one active pending roll call. Shared-number/multi-incident ambiguity is
+    ignored. A task token is never resumed.
     """
 
     from oerf.platform.channels.roll_call_correlation import safety_intent
 
-    correlation = dependencies.roll_calls.lookup(context_id)
-    if correlation is None:
+    if dependencies.registry is None or dependencies.roll_calls is None:
         return None
     resolution = dependencies.registry.resolve_sender(message.sender)
-    owns_recipient = any(
-        match.tenant_id == correlation["tenant_id"]
-        and match.contact_id == correlation["recipient_id"]
-        for match in resolution.matches
-    )
-    if not owns_recipient:
-        return "ignored"
+    correlation = dependencies.roll_calls.lookup(context_id) if context_id else None
+    if correlation is not None:
+        owns_recipient = any(
+            match.tenant_id == correlation["tenant_id"]
+            and match.contact_id == correlation["recipient_id"]
+            and match.role == "resident"
+            for match in resolution.matches
+        )
+        if not owns_recipient:
+            return "ignored"
+    else:
+        residents = {
+            (match.tenant_id, match.contact_id)
+            for match in resolution.matches
+            if match.role == "resident"
+        }
+        if len(residents) != 1:
+            # No registered resident owner: keep existing correlation paths
+            # available for ordinary engagement replies.
+            if not residents:
+                return None
+            return "ignored" if context_id else None
+        tenant_id, recipient_id = next(iter(residents))
+        matcher = getattr(dependencies.roll_calls, "pending_matches", None)
+        if not callable(matcher):
+            return None
+        candidates = matcher(tenant_id, recipient_id)
+        if len(candidates) > 1:
+            return "ignored"
+        if not candidates:
+            return None
+        correlation = candidates[0]
+
     intent = safety_intent(getattr(message, "text", None))
     recorded = dependencies.roll_calls.record_response(
         correlation["tenant_id"],
@@ -1351,7 +1398,6 @@ def _record_roll_call_reply(
     if intent == "need_help" and recorded:
         _alert_security_on_help(correlation, message, dependencies)
     if intent == "unclear":
-        # Not a response: the resident stays pending and is reminded (B1).
         return "roll_call_unclear"
     return "roll_call" if recorded else "roll_call_duplicate"
 
