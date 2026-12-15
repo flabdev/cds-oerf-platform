@@ -21,8 +21,25 @@ _SUPERVISOR_ESCALATION = ("supervisor_escalation",)
 
 
 def test_catalog_has_the_twenty_page_20_templates():
-    assert len(TEMPLATES) == 24
-    assert len({t.name for t in TEMPLATES}) == 24
+    assert len(TEMPLATES) == 27
+    assert len({t.name for t in TEMPLATES}) == 27
+
+
+def test_fire_security_templates_match_the_fire_message_catalog() -> None:
+    fire_messages = json.loads(
+        (find_repo_root() / "domains" / "building_fire_alert" / "messages.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    logical_ids = ("security_help", "security_escalation", "all_clear_security")
+    by_name = {item.name: item for item in TEMPLATES}
+    for logical in logical_ids:
+        template = by_name[f"oerf_{logical}"]
+        whatsapp = fire_messages["messages"][logical]["whatsapp"]
+        assert _meta_body(whatsapp) == template.body
+        assert template.category == "UTILITY"
+        assert template.language == "en"
+        assert lint(template) == []
 
 
 def _meta_body(whatsapp: str) -> str:

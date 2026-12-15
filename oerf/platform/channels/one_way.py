@@ -33,6 +33,14 @@ SESSION_MESSAGES = frozenset(
         "audience_join_rejected",
         "audience_join_daily_full",
         "audience_join_pool_full",
+        # Fire roll-call notices that are session text, not Meta templates.
+        # ``all_clear`` has an approved Meta template (oerf_all_clear), so it is
+        # deliberately absent here.
+        "resident_ack",
+        "resident_help_ack",
+        "all_clear_security",
+        "security_escalation",
+        "security_help",
     }
 )
 CONTINUE_STATUS = "continue to your destination"

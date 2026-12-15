@@ -1395,11 +1395,93 @@ def _record_roll_call_reply(
         correlation["recipient_id"],
         {"intent": intent},
     )
+    if recorded and intent in {"im_safe", "need_help"}:
+        _acknowledge_resident_reply(correlation, intent, dependencies)
     if intent == "need_help" and recorded:
         _alert_security_on_help(correlation, message, dependencies)
     if intent == "unclear":
         return "roll_call_unclear"
     return "roll_call" if recorded else "roll_call_duplicate"
+
+
+def _one_way_notify(
+    dependencies: InboundDependencies,
+    *,
+    tenant_id: str,
+    incident_id: str,
+    role: str,
+    message: str,
+    facts: dict[str, Any],
+    dedupe_key: str,
+    domain: str = "",
+) -> None:
+    """Best-effort one-way WhatsApp send through the channel router.
+
+    Used for roll-call acknowledgements and notifications that are session text
+    (no Meta template). A missing router or a send error is logged and never
+    fails the inbound record.
+    """
+
+    if dependencies.channel_router is None:
+        return
+    function_name = os.environ.get("CHANNEL_ROUTER_FUNCTION_NAME", "").strip()
+    if not function_name:
+        return
+    payload: dict[str, Any] = {
+        "step_name": "EngagementSendOneWay",
+        "tenant_id": tenant_id,
+        "incident_id": incident_id,
+        "role": role,
+        "message": message,
+        "channel": "whatsapp",
+        "facts": facts,
+        "dedupe_key": dedupe_key,
+    }
+    if domain:
+        payload["domain"] = domain
+    try:
+        dependencies.channel_router.invoke(
+            FunctionName=function_name,
+            InvocationType="Event",
+            Payload=json.dumps(payload, separators=(",", ":")).encode(),
+        )
+    except Exception:  # noqa: BLE001 - best-effort, never blocks the inbound record
+        log(logger, logging.WARNING, "one-way notify failed", outcome="error")
+
+
+def _acknowledge_resident_reply(
+    correlation: dict[str, Any], intent: str, dependencies: InboundDependencies
+) -> None:
+    """Reply to the resident on WhatsApp after a recorded SAFE/HELP answer."""
+
+    building_name = correlation.get("building_name", "")
+    domain = correlation.get("domain", "")
+    if intent == "need_help":
+        message = "resident_help_ack"
+        facts: dict[str, Any] = {
+            "contact_id": correlation["recipient_id"],
+            "emergency_number": correlation.get("emergency_number", ""),
+            "building_name": building_name,
+        }
+    else:
+        message = "resident_ack"
+        facts = {
+            "contact_id": correlation["recipient_id"],
+            "answer": "safe",
+            "building_name": building_name,
+        }
+    _one_way_notify(
+        dependencies,
+        tenant_id=correlation["tenant_id"],
+        incident_id=correlation["incident_id"],
+        role="resident",
+        message=message,
+        facts=facts,
+        dedupe_key=(
+            f"{correlation['incident_id']}:ack:{correlation['recipient_id']}:{intent}"
+        ),
+        domain=domain,
+    )
 
 
 def _send_sandbox_join_ack(
@@ -1570,43 +1652,31 @@ def _send_audience_join_ack(
 def _alert_security_on_help(
     correlation: dict[str, Any], message: Any, dependencies: InboundDependencies
 ) -> None:
-    """Send a one-way ``security_escalation`` as soon as a resident asks for help.
+    """Send a one-way ``security_help`` as soon as a resident asks for help.
 
     Best-effort: a missing router or a send error never fails the inbound
     record. No task token is created; this is a one-way notice to security.
+    The resident's contact id is included so security knows who needs help.
     """
 
-    if dependencies.channel_router is None:
-        return
-    function_name = os.environ.get("CHANNEL_ROUTER_FUNCTION_NAME", "").strip()
-    if not function_name:
-        return
-    try:
-        dependencies.channel_router.invoke(
-            FunctionName=function_name,
-            InvocationType="Event",
-            Payload=json.dumps(
-                {
-                    "step_name": "EngagementSendOneWay",
-                    "tenant_id": correlation["tenant_id"],
-                    "incident_id": correlation["incident_id"],
-                    "role": "security",
-                    "message": "security_help",
-                    "channel": "whatsapp",
-                    "facts": {
-                        "answer": "need_help",
-                        "building_name": correlation.get("building_name", ""),
-                    },
-                    "dedupe_key": (
-                        f"{correlation['incident_id']}:help:"
-                        f"{correlation['recipient_id']}"
-                    ),
-                },
-                separators=(",", ":"),
-            ).encode(),
-        )
-    except Exception:  # noqa: BLE001 - the alert is best-effort, never blocks the record
-        log(logger, logging.WARNING, "security help alert failed", outcome="error")
+    resident = (
+        str(correlation.get("resident_label") or "").strip()
+        or str(correlation.get("recipient_id") or "a resident")
+    )
+    _one_way_notify(
+        dependencies,
+        tenant_id=correlation["tenant_id"],
+        incident_id=correlation["incident_id"],
+        role="security",
+        message="security_help",
+        facts={
+            "answer": "need_help",
+            "building_name": correlation.get("building_name", ""),
+            "resident": resident,
+        },
+        dedupe_key=f"{correlation['incident_id']}:help:{correlation['recipient_id']}",
+        domain=correlation.get("domain", ""),
+    )
 
 
 def _nonblank(value: Any) -> str | None:

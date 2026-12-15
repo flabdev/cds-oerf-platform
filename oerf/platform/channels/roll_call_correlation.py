@@ -37,6 +37,9 @@ class DynamoRollCallCorrelation:
         recipient_id: str,
         provider_msg_id: str,
         building_name: str = "",
+        emergency_number: str = "",
+        domain: str = "",
+        resident_label: str = "",
     ) -> None:
         now = epoch_seconds(self._clock())
         item: dict[str, Any] = {
@@ -50,6 +53,12 @@ class DynamoRollCallCorrelation:
         }
         if building_name:
             item["building_name"] = s(building_name)
+        if emergency_number:
+            item["emergency_number"] = s(emergency_number)
+        if domain:
+            item["domain"] = s(domain)
+        if resident_label:
+            item["resident_label"] = s(resident_label)
         self._client.put_item(TableName=self._table, Item=item)
         # A quoted reply carries Meta's wamid, which may not be the EUM
         # messageId used above. Keep a recipient index for the safe, unique
@@ -67,6 +76,14 @@ class DynamoRollCallCorrelation:
                 "recipient_id": s(recipient_id),
                 "expires_at": n(now + RETENTION_SECONDS),
             }
+            if building_name:
+                index["building_name"] = s(building_name)
+            if emergency_number:
+                index["emergency_number"] = s(emergency_number)
+            if domain:
+                index["domain"] = s(domain)
+            if resident_label:
+                index["resident_label"] = s(resident_label)
             self._client.put_item(TableName=self._table, Item=index)
         except Exception:
             pass
@@ -85,6 +102,13 @@ class DynamoRollCallCorrelation:
             "broadcast_id": text(item["broadcast_id"]),
             "recipient_id": text(item["recipient_id"]),
             "building_name": text(item["building_name"]) if item.get("building_name") else "",
+            "emergency_number": (
+                text(item["emergency_number"]) if item.get("emergency_number") else ""
+            ),
+            "domain": text(item["domain"]) if item.get("domain") else "",
+            "resident_label": (
+                text(item["resident_label"]) if item.get("resident_label") else ""
+            ),
         }
 
     def pending_for_recipient(self, tenant_id: str, recipient_id: str) -> list[dict[str, str]]:
@@ -119,6 +143,16 @@ class DynamoRollCallCorrelation:
                     "incident_id": text(item["incident_id"]),
                     "broadcast_id": text(item["broadcast_id"]),
                     "recipient_id": text(item["recipient_id"]),
+                    "building_name": (
+                        text(item["building_name"]) if item.get("building_name") else ""
+                    ),
+                    "emergency_number": (
+                        text(item["emergency_number"]) if item.get("emergency_number") else ""
+                    ),
+                    "domain": text(item["domain"]) if item.get("domain") else "",
+                    "resident_label": (
+                        text(item["resident_label"]) if item.get("resident_label") else ""
+                    ),
                 })
             start = response.get("LastEvaluatedKey")
             if not start:

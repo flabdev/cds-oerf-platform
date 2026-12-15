@@ -116,6 +116,11 @@ def _remember_roll_call_correlations(
     facts = event.get("facts") if isinstance(event.get("facts"), dict) else {}
     building_name = facts.get("building_name")
     building_name = building_name.strip() if isinstance(building_name, str) else ""
+    emergency_number = facts.get("emergency_number")
+    emergency_number = emergency_number.strip() if isinstance(emergency_number, str) else ""
+    domain = event.get("domain")
+    domain = domain.strip() if isinstance(domain, str) else ""
+    labels = _recipient_labels(event.get("recipients"))
     try:
         from oerf.platform.channels.roll_call_correlation import DynamoRollCallCorrelation
 
@@ -134,9 +139,29 @@ def _remember_roll_call_correlations(
                 recipient_id=recipient_id,
                 provider_msg_id=provider_msg_id,
                 building_name=building_name,
+                emergency_number=emergency_number,
+                domain=domain,
+                resident_label=labels.get(recipient_id, ""),
             )
     except Exception:  # noqa: BLE001 - correlation is best-effort, never fails the send
         log(logger, logging.WARNING, "roll-call correlation write failed", outcome="error")
+
+
+def _recipient_labels(recipients: Any) -> dict[str, str]:
+    """Map each broadcast recipient id to its human label, when one is set."""
+
+    labels: dict[str, str] = {}
+    if not isinstance(recipients, list):
+        return labels
+    for item in recipients:
+        if not isinstance(item, dict):
+            continue
+        recipient_id = item.get("recipient_id")
+        label = item.get("label")
+        if isinstance(recipient_id, str) and recipient_id.strip():
+            if isinstance(label, str) and label.strip():
+                labels[recipient_id.strip()] = label.strip()
+    return labels
 
 
 def record_outbound_message(

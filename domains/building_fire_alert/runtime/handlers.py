@@ -390,6 +390,7 @@ def _roll_call_recipients(
                 "recipient_id": str(contact_id),
                 "role": role,
                 "contact_id": str(contact_id),
+                "label": str(row.get("label") or contact_id),
             }
         )
     return recipients
@@ -725,13 +726,18 @@ def _disposition(envelope: StepEnvelope, dependencies: StepDependencies, config:
 
 @handles("FireNoResponse")
 def fire_no_response(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnvelope:
-    """Record the expired roll call without moving the incident."""
+    """Record the expired roll call and the residents still unaccounted for."""
 
     replay = _replay(envelope, dependencies)
     if replay is not None:
         return replay
     workflow = dict(envelope.workflow)
-    workflow["no_response"] = {"at": _now(dependencies), "broadcast_id": BROADCAST_ID}
+    pending = _pending_resident_labels(envelope, dependencies, workflow)
+    workflow["no_response"] = {
+        "at": _now(dependencies),
+        "broadcast_id": BROADCAST_ID,
+        "pending": pending,
+    }
     return apply(
         WorkflowStep(
             step=envelope.step,
@@ -743,6 +749,32 @@ def fire_no_response(envelope: StepEnvelope, dependencies: StepDependencies) -> 
         envelope,
         dependencies,
     )
+
+
+def _pending_resident_labels(
+    envelope: StepEnvelope, dependencies: StepDependencies, workflow: Mapping[str, Any]
+) -> str:
+    """Resident contacts that have not answered the roll call, as a display string."""
+
+    roll_call = mapping(workflow, "roll_call") or {}
+    recipients = roll_call.get("recipients") if isinstance(roll_call, Mapping) else None
+    responses = roll_call.get("responses") if isinstance(roll_call, Mapping) else None
+    answered = set(responses.keys()) if isinstance(responses, Mapping) else set()
+    labels: dict[str, str] = {}
+    contacts = getattr(dependencies, "contacts", None)
+    loader = getattr(contacts, "list_contacts", None)
+    if callable(loader):
+        for row in loader(envelope.tenant_id):
+            contact_id = str(row.get("contact_id") or "")
+            if contact_id:
+                labels[contact_id] = str(row.get("label") or contact_id)
+    pending: list[str] = []
+    if isinstance(recipients, list):
+        for item in recipients:
+            contact_id = str((item or {}).get("recipient_id") or "")
+            if contact_id and contact_id not in answered:
+                pending.append(labels.get(contact_id, contact_id))
+    return ", ".join(pending)
 
 
 @handles("FireRecordFailure")

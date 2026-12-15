@@ -40,6 +40,9 @@ def test_correlation_round_trip() -> None:
         recipient_id="C-T3-RES",
         provider_msg_id="wamid-1",
         building_name="Meridian Tower",
+        emergency_number="112",
+        domain="building_fire_alert",
+        resident_label="Resident (T3)",
     )
 
     found = corr.lookup("wamid-1")
@@ -50,6 +53,9 @@ def test_correlation_round_trip() -> None:
         "broadcast_id": "roll-call",
         "recipient_id": "C-T3-RES",
         "building_name": "Meridian Tower",
+        "emergency_number": "112",
+        "domain": "building_fire_alert",
+        "resident_label": "Resident (T3)",
     }
     assert corr.lookup("wamid-missing") is None
     assert corr.pending_for_recipient("t3", "C-T3-RES") == [
@@ -58,6 +64,10 @@ def test_correlation_round_trip() -> None:
             "incident_id": "INC-1",
             "broadcast_id": "roll-call",
             "recipient_id": "C-T3-RES",
+            "building_name": "Meridian Tower",
+            "emergency_number": "112",
+            "domain": "building_fire_alert",
+            "resident_label": "Resident (T3)",
         }
     ]
     assert corr.pending_for_recipient("t3", "C-T3-RES2") == []

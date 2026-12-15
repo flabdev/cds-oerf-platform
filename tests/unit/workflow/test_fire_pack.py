@@ -91,6 +91,32 @@ def test_fire_roll_call_broadcast_passes_its_pack_domain() -> None:
     assert payload["message"] == "resident_alert"
 
 
+def test_fire_notifies_security_and_all_clear() -> None:
+    """No-reply and accounted paths message the humans (K20 follow-up)."""
+
+    workflow = load_workflow("building_fire_alert")
+    states = json.loads(workflow.asl_path().read_text(encoding="utf-8"))["States"]
+
+    # No reply -> notify security, then escalate.
+    no_response = states["NoResponse"]
+    assert no_response["Next"] == "NotifySecurityNoResponse"
+    notify = states["NotifySecurityNoResponse"]["Parameters"]["Payload"]
+    assert notify["role"] == "security"
+    assert notify["message"] == "security_escalation"
+    assert notify["facts"]["pending.$"] == "$.workflow.no_response.pending"
+    assert states["NotifySecurityNoResponse"]["Next"] == "Escalate"
+
+    # Accounted -> all-clear to residents and to security, before close.
+    assert states["RecordAccounted"]["Next"] == "NotifyAllClear"
+    all_clear = states["NotifyAllClear"]["Parameters"]["Payload"]
+    assert all_clear["step_name"] == "EngagementBroadcast"
+    assert all_clear["message"] == "all_clear"
+    assert states["NotifyAllClear"]["Next"] == "NotifyAllClearSecurity"
+    security = states["NotifyAllClearSecurity"]["Parameters"]["Payload"]
+    assert security["message"] == "all_clear_security"
+    assert states["NotifyAllClearSecurity"]["Next"] == "CancelAfterRecordAccounted?"
+
+
 def test_fire_asl_every_transition_target_exists() -> None:
     definition = json.loads((FIRE / "statemachine.asl.json").read_text(encoding="utf-8"))
     states = definition["States"]
