@@ -21,8 +21,25 @@ _SUPERVISOR_ESCALATION = ("supervisor_escalation",)
 
 
 def test_catalog_has_the_twenty_page_20_templates():
-    assert len(TEMPLATES) == 24
-    assert len({t.name for t in TEMPLATES}) == 24
+    assert len(TEMPLATES) == 27
+    assert len({t.name for t in TEMPLATES}) == 27
+
+
+def test_fire_security_templates_match_the_fire_message_catalog() -> None:
+    fire_messages = json.loads(
+        (find_repo_root() / "domains" / "building_fire_alert" / "messages.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    logical_ids = ("security_help", "security_escalation", "all_clear_security")
+    by_name = {item.name: item for item in TEMPLATES}
+    for logical in logical_ids:
+        template = by_name[f"oerf_{logical}"]
+        whatsapp = fire_messages["messages"][logical]["whatsapp"]
+        assert _meta_body(whatsapp) == template.body
+        assert template.category == "UTILITY"
+        assert template.language == "en"
+        assert lint(template) == []
 
 
 def _meta_body(whatsapp: str) -> str:
@@ -213,6 +230,89 @@ def test_dev_submit_creates_only_the_two_copies(monkeypatch: pytest.MonkeyPatch)
     assert "https://dev.example.test/" in blob
     assert "oerf_ops_escalation_options" not in names
     assert "cloudfront.net" not in blob
+
+
+def test_dev_submit_can_create_only_explicit_fire_security_templates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from scripts.whatsapp import templates as templates_module
+
+    created: list[dict] = []
+
+    class _Social:
+        def list_whatsapp_message_templates(self, **_kwargs: object) -> dict:
+            return {"templates": []}
+
+        def create_whatsapp_message_template(self, **kwargs: object) -> dict:
+            raw = kwargs["templateDefinition"]
+            assert isinstance(raw, bytes)
+            created.append(json.loads(raw.decode()))
+            return {"templateStatus": "PENDING", "metaTemplateId": "fire-meta-1"}
+
+    monkeypatch.setattr(templates_module, "_client", lambda _profile, _service: _Social())
+    code = templates_module.main(
+        [
+            "submit",
+            "--stage",
+            "dev",
+            "--yes",
+            "--profile",
+            "p",
+            "--waba-id",
+            "waba-0000000000000000",
+            "--only",
+            "oerf_security_help",
+            "oerf_security_escalation",
+            "oerf_all_clear_security",
+        ]
+    )
+
+    assert code == 0
+    assert [item["name"] for item in created] == [
+        "oerf_all_clear_security",
+        "oerf_security_escalation",
+        "oerf_security_help",
+    ]
+    assert all(item["category"] == "UTILITY" for item in created)
+
+
+def test_dev_submit_does_not_create_fire_templates_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from scripts.whatsapp import templates as templates_module
+
+    created: list[str] = []
+
+    class _Social:
+        def list_whatsapp_message_templates(self, **_kwargs: object) -> dict:
+            return {"templates": []}
+
+        def create_whatsapp_message_template(self, **kwargs: object) -> dict:
+            created.append(json.loads(kwargs["templateDefinition"].decode())["name"])
+            return {"templateStatus": "PENDING", "metaTemplateId": "meta-1"}
+
+    monkeypatch.setattr(templates_module, "_client", lambda _profile, _service: _Social())
+    code = templates_module.main(
+        [
+            "submit",
+            "--stage",
+            "dev",
+            "--yes",
+            "--profile",
+            "p",
+            "--waba-id",
+            "waba-0000000000000000",
+            "--dashboard-base-url",
+            "https://dev.example.test",
+        ]
+    )
+
+    assert code == 0
+    assert created == ["oerf_dev_ops_escalation_options", "oerf_dev_qa_report_ready"]
 
 
 def test_main_submit_does_not_create_dev_copies(

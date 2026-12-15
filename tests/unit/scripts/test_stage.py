@@ -304,7 +304,7 @@ def test_url_button_proposal_names_the_dev_copies() -> None:
     assert "oerf_dev_qa_report_ready" in text
     assert "DashboardUrl" in text
     assert "only the copies" in text
-    assert "not submitted from dev" in text
+    assert "fire-security templates" in text
 
 
 def _gh(*rows: tuple[str, str | None, str]):

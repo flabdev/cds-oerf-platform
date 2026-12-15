@@ -476,6 +476,35 @@
         "Meridian Tower"
       ],
       "buttons": []
+    },
+    {
+      "name": "oerf_security_help",
+      "header": "Resident needs help",
+      "body": "Help requested by {{1}} at {{2}}. Please respond immediately.",
+      "examples": [
+        "Resident A",
+        "Meridian Tower"
+      ],
+      "buttons": []
+    },
+    {
+      "name": "oerf_security_escalation",
+      "header": "Fire roll call incomplete",
+      "body": "Fire alert at {{1}}: no reply yet from {{2}}. Please check on them and report.",
+      "examples": [
+        "Meridian Tower",
+        "Resident B"
+      ],
+      "buttons": []
+    },
+    {
+      "name": "oerf_all_clear_security",
+      "header": "Fire alert all clear",
+      "body": "All clear at {{1}}. Every resident is accounted for and the alarm is cleared.",
+      "examples": [
+        "Meridian Tower"
+      ],
+      "buttons": []
     }
   ]
 }

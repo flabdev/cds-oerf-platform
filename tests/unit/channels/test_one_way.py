@@ -51,6 +51,24 @@ MESSAGES = {
                 "Tap below when you are on your way."
             )
         },
+        "resident_ack": {
+            "whatsapp": "Thanks, your \"{answer}\" reply is recorded."
+        },
+        "resident_help_ack": {
+            "whatsapp": (
+                "Thanks, we recorded your HELP request; call "
+                "{emergency_number} if in danger."
+            )
+        },
+        "security_help": {
+            "whatsapp": "{resident} at {building_name} has asked for help."
+        },
+        "security_escalation": {
+            "whatsapp": "{building_name}: no reply yet from {pending}."
+        },
+        "all_clear_security": {
+            "whatsapp": "All clear at {building_name}."
+        },
     }
 }
 
@@ -217,6 +235,82 @@ def test_facility_ack_uses_explicit_contact_and_records_decision(
         f"Thank you. Your {acknowledgement} response to the cold-storage request "
         "has been recorded."
     )
+
+
+def test_fire_session_notices_send_as_freeform_whatsapp_text() -> None:
+    """Fire notices are routed as session text, with no template parameters."""
+
+    cases = [
+        (
+            "resident_ack",
+            "resident",
+            "C-T1-RES",
+            {"answer": "safe", "building_name": "Meridian Tower"},
+            'Thanks, your "safe" reply is recorded.',
+        ),
+        (
+            "resident_help_ack",
+            "resident",
+            "C-T1-RES",
+            {"emergency_number": "112", "building_name": "Meridian Tower"},
+            "Thanks, we recorded your HELP request; call 112 if in danger.",
+        ),
+        (
+            "security_help",
+            "security",
+            "C-T1-SEC",
+            {"resident": "Resident A", "building_name": "Meridian Tower"},
+            "Resident A at Meridian Tower has asked for help.",
+        ),
+        (
+            "security_escalation",
+            "security",
+            "C-T1-SEC",
+            {"pending": "Resident B", "building_name": "Meridian Tower"},
+            "Meridian Tower: no reply yet from Resident B.",
+        ),
+        (
+            "all_clear_security",
+            "security",
+            "C-T1-SEC",
+            {"building_name": "Meridian Tower"},
+            "All clear at Meridian Tower.",
+        ),
+    ]
+    for message, role, contact_id, facts, expected_body in cases:
+        probe = _Probe()
+        ports = _ports(probe, MemoryOutbox(clock=lambda: NOW))
+        ports.registry.register_contact("t1", contact_id, role, OTHER)
+        event = _event(message, contact_id=contact_id, **facts)
+        event["role"] = role
+
+        result = send_one_way(event, ports=ports)
+
+        assert result["status"] == "simulated", message
+        recipient, body, template_id, parameters = probe.calls[0]
+        assert recipient == OTHER, message
+        assert body == expected_body, message
+        assert template_id == "", message
+        assert parameters == (), message
+
+
+def test_all_clear_resident_notice_uses_the_approved_template() -> None:
+    """The resident all-clear is an approved Meta template, not session text."""
+
+    probe = _Probe()
+    ports = _ports(probe, MemoryOutbox(clock=lambda: NOW))
+    ports.registry.register_contact("t1", "C-T1-RES", "resident", OTHER)
+    ports.messages = {
+        "messages": {"all_clear": {"whatsapp": "All clear at {building_name}."}}
+    }
+    event = _event("all_clear", contact_id="C-T1-RES", building_name="Meridian Tower")
+    event["role"] = "resident"
+
+    result = send_one_way(event, ports=ports)
+
+    assert result["status"] == "simulated"
+    assert probe.calls[0][2] == "all_clear"
+    assert probe.calls[0][3] == ("Meridian Tower",)
 
 
 def test_status_update_parameters_follow_the_template() -> None:

@@ -365,7 +365,7 @@
         "workflow.$": "$.workflow"
       },
       "ResultPath": "$",
-      "Next": "CancelAfterRecordAccounted?",
+      "Next": "NotifyAllClear",
       "Catch": [
         {
           "ErrorEquals": [
@@ -375,6 +375,98 @@
           "ResultPath": "$.error"
         }
       ]
+    },
+    "NotifyAllClear": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__CHANNEL_ROUTER_ARN__",
+        "Payload": {
+          "step_name": "EngagementBroadcast",
+          "tenant_id.$": "$.tenant_id",
+          "incident_id.$": "$.incident_id",
+          "domain": "building_fire_alert",
+          "message": "all_clear",
+          "channel": "whatsapp",
+          "broadcast_id": "all-clear",
+          "dedupe_key.$": "States.Format('{}:allclear', $.incident_id)",
+          "recipients.$": "$.workflow.roll_call.recipients",
+          "facts": {
+            "building_name.$": "$.workflow.context.building_name",
+            "emergency_number.$": "$.workflow.context.safety.emergency"
+          }
+        }
+      },
+      "ResultPath": "$.workflow.all_clear",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.workflow.all_clear",
+          "Next": "NotifyAllClearSecurity"
+        }
+      ],
+      "Next": "NotifyAllClearSecurity"
+    },
+    "NotifyAllClearSecurity": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__CHANNEL_ROUTER_ARN__",
+        "Payload": {
+          "step_name": "EngagementSendOneWay",
+          "tenant_id.$": "$.tenant_id",
+          "incident_id.$": "$.incident_id",
+          "domain": "building_fire_alert",
+          "role": "security",
+          "message": "all_clear_security",
+          "channel": "whatsapp",
+          "facts": {
+            "building_name.$": "$.workflow.context.building_name"
+          },
+          "dedupe_key.$": "States.Format('{}:allclear:security', $.incident_id)"
+        }
+      },
+      "ResultPath": "$.workflow.all_clear_security",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.workflow.all_clear_security",
+          "Next": "CancelAfterRecordAccounted?"
+        }
+      ],
+      "Next": "CancelAfterRecordAccounted?"
     },
     "CancelAfterRecordAccounted?": {
       "Type": "Choice",
@@ -571,7 +663,7 @@
         "workflow.$": "$.workflow"
       },
       "ResultPath": "$",
-      "Next": "Escalate",
+      "Next": "NotifySecurityNoResponse",
       "Catch": [
         {
           "ErrorEquals": [
@@ -581,6 +673,52 @@
           "ResultPath": "$.error"
         }
       ]
+    },
+    "NotifySecurityNoResponse": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__CHANNEL_ROUTER_ARN__",
+        "Payload": {
+          "step_name": "EngagementSendOneWay",
+          "tenant_id.$": "$.tenant_id",
+          "incident_id.$": "$.incident_id",
+          "domain": "building_fire_alert",
+          "role": "security",
+          "message": "security_escalation",
+          "channel": "whatsapp",
+          "facts": {
+            "building_name.$": "$.workflow.context.building_name",
+            "pending.$": "$.workflow.no_response.pending"
+          },
+          "dedupe_key.$": "States.Format('{}:noresponse:security', $.incident_id)"
+        }
+      },
+      "ResultPath": "$.workflow.security_escalation",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.workflow.security_escalation",
+          "Next": "Escalate"
+        }
+      ],
+      "Next": "Escalate"
     },
     "Cancel": {
       "Type": "Task",

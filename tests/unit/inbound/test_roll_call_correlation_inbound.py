@@ -48,6 +48,10 @@ class _RollCalls:
             "incident_id": "INC-000001",
             "broadcast_id": "roll-call",
             "recipient_id": self.recipient_id,
+            "building_name": "Meridian Tower",
+            "emergency_number": "112",
+            "domain": "building_fire_alert",
+            "resident_label": "Resident (T3)",
         }
 
     def pending_matches(self, tenant_id: str, recipient_id: str) -> list[dict]:
@@ -61,9 +65,23 @@ class _RollCalls:
         return True
 
 
+class _Router:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def invoke(self, **kwargs) -> dict:
+        import json
+
+        payload = kwargs.get("Payload")
+        self.calls.append(json.loads(payload.decode("utf-8")))
+        return {"StatusCode": 200}
+
+
 def _dependencies(
     registry_contact: str | tuple[str, ...] = "C-T3-RES",
     pending: list[dict] | None = None,
+    *,
+    router: _Router | None = None,
 ) -> InboundDependencies:
     # The reply path returns before these unrelated stores are used.
     return InboundDependencies(
@@ -72,6 +90,7 @@ def _dependencies(
         callbacks=SimpleNamespace(),
         registry=_Registry(registry_contact),
         roll_calls=_RollCalls(pending=pending),
+        channel_router=router,
     )
 
 
@@ -168,3 +187,43 @@ def test_unmapped_quote_falls_through_to_regular_engagement_correlation() -> Non
     message = SimpleNamespace(sender="+15550100021", text="hello")
 
     assert _record_roll_call_reply(message, "other-message", deps) is None
+
+
+def _router_for(monkeypatch) -> _Router:
+    monkeypatch.setenv("CHANNEL_ROUTER_FUNCTION_NAME", "oerf-dev-channel-router")
+    return _Router()
+
+
+def test_safe_reply_acknowledges_the_resident(monkeypatch) -> None:
+    router = _router_for(monkeypatch)
+    deps = _dependencies(router=router)
+    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+
+    disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
+
+    assert disposition == "roll_call"
+    assert [call["message"] for call in router.calls] == ["resident_ack"]
+    ack = router.calls[0]
+    assert ack["step_name"] == "EngagementSendOneWay"
+    assert ack["role"] == "resident"
+    assert ack["domain"] == "building_fire_alert"
+    assert ack["facts"]["answer"] == "safe"
+    assert ack["facts"]["building_name"] == "Meridian Tower"
+
+
+def test_help_reply_acknowledges_the_resident_and_alerts_security(monkeypatch) -> None:
+    router = _router_for(monkeypatch)
+    deps = _dependencies(router=router)
+    message = SimpleNamespace(sender="+919654555042", text="HELP")
+
+    disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
+
+    assert disposition == "roll_call"
+    messages = {call["message"]: call for call in router.calls}
+    assert set(messages) == {"resident_help_ack", "security_help"}
+    help_ack = messages["resident_help_ack"]
+    assert help_ack["role"] == "resident"
+    assert help_ack["facts"]["emergency_number"] == "112"
+    security = messages["security_help"]
+    assert security["role"] == "security"
+    assert security["facts"]["resident"] == "Resident (T3)"

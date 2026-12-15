@@ -368,3 +368,54 @@ def test_a_later_help_reply_escalates_the_roll_call() -> None:
     assert verification["accounted_for"] is True
     assert verification["needs_help"] is True
     assert verification["help_count"] == 1
+
+
+def test_fire_no_response_names_the_residents_still_pending() -> None:
+    """The no-reply notice tells security which residents are unaccounted for."""
+
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1, "latitude": 17.46, "longitude": 78.41},
+        "shipment": {"building_id": BUILDING},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    for step in (
+        "FireContext",
+        "FireBroadcast",
+        "FireAssess",
+        "FireCoordinate",
+        "FireAct",
+    ):
+        result = HANDLERS[step](result.model_copy(update={"step": step}), dependencies)
+
+    roll_call = dict(result.workflow["roll_call"])
+    roll_call["responses"] = {"C-1": {"intent": "im_safe"}}  # C-2 silent
+    result = result.model_copy(update={"workflow": {**result.workflow, "roll_call": roll_call}})
+
+    expired = HANDLERS["FireNoResponse"](
+        result.model_copy(update={"step": "FireNoResponse"}), dependencies
+    )
+
+    assert expired.workflow["no_response"]["pending"] == "C-2"
+
+
+def test_roll_call_recipients_carry_a_human_label() -> None:
+    """The security notice names the resident, not the raw contact id."""
+
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    result = HANDLERS["FireContext"](
+        result.model_copy(update={"step": "FireContext"}), dependencies
+    )
+    result = HANDLERS["FireBroadcast"](
+        result.model_copy(update={"step": "FireBroadcast"}), dependencies
+    )
+
+    recipients = result.workflow["roll_call"]["recipients"]
+    assert [row["label"] for row in recipients] == ["C-1", "C-2"]

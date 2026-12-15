@@ -37,6 +37,11 @@ DEV_URL_COPIES = (
     ("oerf_ops_escalation_options", "oerf_dev_ops_escalation_options"),
     ("oerf_qa_report_ready", "oerf_dev_qa_report_ready"),
 )
+DEV_EXTRA_TEMPLATES = (
+    "oerf_security_help",
+    "oerf_security_escalation",
+    "oerf_all_clear_security",
+)
 
 NAME_RE = re.compile(r"^[a-z0-9_]{1,512}$")
 VAR_RE = re.compile(r"\{\{(\d+)\}\}")
@@ -209,7 +214,7 @@ def url_button_proposal(stage_name: str) -> str:
         return (
             f"url-button templates {listed}: dev submit sends only the copies {dev_names}. "
             "Their URL button uses DashboardUrl from OerfApiStack-dev. "
-            "Other templates are already on the WABA and are not submitted from dev."
+            "It may also submit the three explicit fire-security templates."
         )
     return (
         f"url-button templates {listed}: main keeps these names. "
@@ -346,30 +351,35 @@ def cmd_submit(args: argparse.Namespace, templates: list[Template], *, stage_nam
 
 
 def _submit_dev_copies(args: argparse.Namespace, catalog: list[Template]) -> int:
-    """Create only the two dev URL-button copies. Never write a main template."""
+    """Submit dev URL-button copies and explicitly allow-listed fire templates."""
 
     from botocore.exceptions import ClientError
 
-    copies = dev_copies(catalog)
+    dev_catalog = {item.name: item for item in catalog}
+    allowed_names = {name for _source, name in DEV_URL_COPIES} | set(DEV_EXTRA_TEMPLATES)
     if args.only:
-        allowed = {item.name for item in copies}
-        refused = sorted(set(args.only) - allowed)
+        refused = sorted(set(args.only) - allowed_names)
         if refused:
-            print(f"dev submit only accepts {', '.join(sorted(allowed))}")
+            print(f"dev submit only accepts {', '.join(sorted(allowed_names))}")
             return 1
-        copies = [item for item in copies if item.name in args.only]
-    if cmd_lint(copies):
+        names = set(args.only)
+    else:
+        names = {name for _source, name in DEV_URL_COPIES}
+    copies = {item.name: item for item in dev_copies(catalog)}
+    candidates = [copies.get(name) or dev_catalog.get(name) for name in sorted(names)]
+    templates = [item for item in candidates if item is not None]
+    if cmd_lint(templates):
         print("Fix lint problems before submitting.")
         return 1
-    base_url = _dashboard_base_url(args, "dev")
-    if not base_url:
+    base_url = _dashboard_base_url(args, "dev") if any(t.needs_link for t in templates) else None
+    if any(t.needs_link for t in templates) and not base_url:
         print("Dev URL-button copies need DashboardUrl or --dashboard-base-url.")
         return 1
     client = _client(args.profile, "socialmessaging")
     waba_id = _waba_id(args, args.waba_parameter)
     have = existing(client, waba_id)
     todo = []
-    for template in copies:
+    for template in templates:
         key = f"{template.name}|{template.language}"
         if key in have:
             print(f"EXISTS {template.name}: {have[key]['templateStatus']}")
@@ -378,8 +388,8 @@ def _submit_dev_copies(args: argparse.Namespace, catalog: list[Template]) -> int
     if not todo:
         print("Nothing to submit.")
         return 0
-    names = ", ".join(template.name for template in todo)
-    print(f"\nWill submit {len(todo)} dev template(s) to {waba_id}: {names}")
+    names_text = ", ".join(template.name for template in todo)
+    print(f"\nWill submit {len(todo)} dev template(s) to {waba_id}: {names_text}")
     if not args.yes:
         print("Dry run. Re-run with --yes to submit.")
         return 0
@@ -442,12 +452,12 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_plan(selected, args.dashboard_base_url)
     if args.command == "submit":
         if target.name == "dev" and args.only:
-            allowed = {copy.name for copy in dev_copies(catalog)}
+            allowed = {name for _source, name in DEV_URL_COPIES} | set(DEV_EXTRA_TEMPLATES)
             refused = sorted(set(args.only) - allowed)
             if refused:
                 parser.error(
                     "dev submit only accepts "
-                    + ", ".join(name for _source, name in DEV_URL_COPIES)
+                    + ", ".join(sorted(allowed))
                 )
             return cmd_submit(args, catalog, stage_name=target.name)
         selected = [item for item in catalog if not args.only or item.name in args.only]

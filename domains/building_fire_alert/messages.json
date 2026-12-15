@@ -9,7 +9,10 @@
       "whatsapp": "Reminder: fire alarm at {building_name}. Call {emergency_number} if there is a fire or someone is hurt. Please reply \"I'm safe\" or \"I need help\" so we can account for you."
     },
     "resident_ack": {
-      "whatsapp": "Thank you. Your \"{answer}\" reply has been recorded. Keep clear of the building until the all-clear."
+      "whatsapp": "Thanks, your \"{answer}\" reply is recorded. We have marked you safe. Keep clear of the building until the all-clear."
+    },
+    "resident_help_ack": {
+      "whatsapp": "Thanks, we recorded your HELP request and have notified building security. If you are in danger, call emergency services at {emergency_number} now."
     },
     "security_rollcall": {
       "whatsapp": "Roll call for {building_name}. Confirm you are accounted for and report anyone still inside. Reply \"accounted\" when your floor is clear."
@@ -21,10 +24,10 @@
       "whatsapp": "Thank you. Your \"{answer}\" response has been recorded."
     },
     "security_escalation": {
-      "whatsapp": "A resident has not replied to the {building_name} fire alert for {minutes} minutes. Please check on them and report."
+      "whatsapp": "Fire alert at {building_name}: no reply yet from {pending}. Please check on them and report."
     },
     "security_help": {
-      "whatsapp": "A resident at {building_name} has asked for help. Please respond immediately."
+      "whatsapp": "Help requested by {resident} at {building_name}. Please respond immediately."
     },
     "fire_brigade_escalation": {
       "whatsapp": "{building_name} roll call is not complete after {minutes} minutes. Some occupants are unaccounted for. Please advise."
@@ -37,6 +40,9 @@
     },
     "all_clear": {
       "whatsapp": "All clear at {building_name}. Everyone is accounted for and the alarm is cleared. Thank you for responding."
+    },
+    "all_clear_security": {
+      "whatsapp": "All clear at {building_name}. Every resident is accounted for and the alarm is cleared."
     },
     "callback_request": {},
     "callback_ack": {},
