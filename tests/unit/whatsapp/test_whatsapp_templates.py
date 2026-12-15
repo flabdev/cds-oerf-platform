@@ -232,6 +232,89 @@ def test_dev_submit_creates_only_the_two_copies(monkeypatch: pytest.MonkeyPatch)
     assert "cloudfront.net" not in blob
 
 
+def test_dev_submit_can_create_only_explicit_fire_security_templates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from scripts.whatsapp import templates as templates_module
+
+    created: list[dict] = []
+
+    class _Social:
+        def list_whatsapp_message_templates(self, **_kwargs: object) -> dict:
+            return {"templates": []}
+
+        def create_whatsapp_message_template(self, **kwargs: object) -> dict:
+            raw = kwargs["templateDefinition"]
+            assert isinstance(raw, bytes)
+            created.append(json.loads(raw.decode()))
+            return {"templateStatus": "PENDING", "metaTemplateId": "fire-meta-1"}
+
+    monkeypatch.setattr(templates_module, "_client", lambda _profile, _service: _Social())
+    code = templates_module.main(
+        [
+            "submit",
+            "--stage",
+            "dev",
+            "--yes",
+            "--profile",
+            "p",
+            "--waba-id",
+            "waba-0000000000000000",
+            "--only",
+            "oerf_security_help",
+            "oerf_security_escalation",
+            "oerf_all_clear_security",
+        ]
+    )
+
+    assert code == 0
+    assert [item["name"] for item in created] == [
+        "oerf_all_clear_security",
+        "oerf_security_escalation",
+        "oerf_security_help",
+    ]
+    assert all(item["category"] == "UTILITY" for item in created)
+
+
+def test_dev_submit_does_not_create_fire_templates_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from scripts.whatsapp import templates as templates_module
+
+    created: list[str] = []
+
+    class _Social:
+        def list_whatsapp_message_templates(self, **_kwargs: object) -> dict:
+            return {"templates": []}
+
+        def create_whatsapp_message_template(self, **kwargs: object) -> dict:
+            created.append(json.loads(kwargs["templateDefinition"].decode())["name"])
+            return {"templateStatus": "PENDING", "metaTemplateId": "meta-1"}
+
+    monkeypatch.setattr(templates_module, "_client", lambda _profile, _service: _Social())
+    code = templates_module.main(
+        [
+            "submit",
+            "--stage",
+            "dev",
+            "--yes",
+            "--profile",
+            "p",
+            "--waba-id",
+            "waba-0000000000000000",
+            "--dashboard-base-url",
+            "https://dev.example.test",
+        ]
+    )
+
+    assert code == 0
+    assert created == ["oerf_dev_ops_escalation_options", "oerf_dev_qa_report_ready"]
+
+
 def test_main_submit_does_not_create_dev_copies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
