@@ -500,6 +500,10 @@ def _resource_count(statement: dict) -> int:
     return len(resource) if isinstance(resource, list) else 1
 
 
+def _as_list(value: object) -> list:
+    return value if isinstance(value, list) else [value]
+
+
 @pytest.mark.security
 def test_step_roles_have_only_the_handler_actions(template: Template) -> None:
     """Each step role matches the DynamoDB calls in its handler. X-Ray * is listed."""
@@ -533,6 +537,47 @@ def test_step_roles_have_only_the_handler_actions(template: Template) -> None:
         assert "social-messaging:SendWhatsAppMessage" not in forbidden
         assert "sns:Publish" not in forbidden
 
+
+@pytest.mark.security
+def test_fire_contact_reading_steps_can_query_the_tenant_table(template: Template) -> None:
+    """Fire steps that read resident contacts hold dynamodb:Query on the tenant table.
+
+    ``FireBroadcast`` and ``FireNoResponse`` both call
+    ``DynamoContactCatalog.list_contacts`` (a tenant-table Query). A missing
+    grant fails the step at runtime, so every such phase must carry it.
+    """
+
+    for name in (
+        "oerf-fire-step-context",
+        "oerf-fire-step-broadcast",
+        "oerf-fire-step-assess",
+        "oerf-fire-step-no-response",
+    ):
+        props = functions_by_name(template)[name]
+        statements = statements_for_role(template, role_logical_id(props))
+        queries = [
+            statement
+            for statement in statements
+            if "dynamodb:Query" in _action_list(statement)
+        ]
+        assert queries, f"{name} is missing dynamodb:Query for resident contacts"
+        resources = [item for statement in queries for item in _as_list(statement["Resource"])]
+        assert any(_is_tenant_arn(item) for item in resources), (
+            f"{name} Query does not target the tenant table"
+        )
+
+
+def _is_tenant_arn(resource: object) -> bool:
+    """True for the tenant table's ARN, whether a Ref, GetAtt, or ImportValue."""
+
+    if not isinstance(resource, dict):
+        return False
+    for key in ("Fn::GetAtt", "Fn::ImportValue"):
+        value = resource.get(key)
+        text = ".".join(value) if isinstance(value, list) else value
+        if isinstance(text, str) and "Tenant" in text:
+            return True
+    return False
 
 @pytest.mark.security
 def test_engagement_adapters_cannot_send_or_resume(template: Template) -> None:

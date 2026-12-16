@@ -977,7 +977,7 @@ class OerfComputeStack(Stack):
                             phase == "diagnose"
                             or (
                                 domain == "building_fire_alert"
-                                and phase in {"context", "broadcast", "assess"}
+                                and phase in {"context", "broadcast", "assess", "no_response"}
                             )
                         ),
                         query_incident=phase == "verify",
