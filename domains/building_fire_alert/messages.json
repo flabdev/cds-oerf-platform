@@ -3,10 +3,10 @@
   "messages": {
     "resident_alert": {
       "sms": "Fire alert at {building_name}. Call {emergency_number} for an emergency or {fire_number} for the fire brigade. Check WhatsApp for safety instructions.",
-      "whatsapp": "Fire alert at {building_name}. Call {emergency_number} for emergency services or {fire_number} for the fire brigade if needed. If you are inside, leave by the nearest safe exit and go to the assembly point. Reply SAFE or HELP."
+      "whatsapp": "Fire alert at {building_name}. Call emergency services at {emergency_number} for an emergency, or fire services at {fire_number} if needed. If inside, leave by the nearest safe exit and go to the assembly point. Reply SAFE or HELP."
     },
     "resident_reminder": {
-      "whatsapp": "Reminder: fire alarm at {building_name}. Call {emergency_number} if there is a fire or someone is hurt. Please reply \"I'm safe\" or \"I need help\" so we can account for you."
+      "whatsapp": "Reminder: fire alert at {building_name}. Call emergency services at {emergency_number} if anyone is in danger. Reply SAFE or HELP so we can account for you."
     },
     "resident_ack": {
       "whatsapp": "Thanks, your \"{answer}\" reply is recorded. We have marked you safe. Keep clear of the building until the all-clear."
@@ -15,7 +15,7 @@
       "whatsapp": "Thanks, we recorded your HELP request and have notified building security. If you are in danger, call emergency services at {emergency_number} now."
     },
     "security_rollcall": {
-      "whatsapp": "Roll call for {building_name}. Confirm you are accounted for and report anyone still inside. Reply \"accounted\" when your floor is clear."
+      "whatsapp": "Roll call for {building_name}. Confirm your area is clear and report anyone needing help. Follow instructions from responders."
     },
     "security_reminder": {
       "whatsapp": "Reminder: roll call for {building_name} is open. Reply \"accounted\" when your floor is clear."
@@ -39,7 +39,7 @@
       "whatsapp": "Update on the {building_name} alert: {status}. Next step: {next_step}. No action is needed from you."
     },
     "all_clear": {
-      "whatsapp": "All clear at {building_name}. Everyone is accounted for and the alarm is cleared. Thank you for responding."
+      "whatsapp": "The fire alert at {building_name} is over. Everyone is accounted for. Please continue to follow instructions from building staff."
     },
     "all_clear_security": {
       "whatsapp": "All clear at {building_name}. Every resident is accounted for and the alarm is cleared."

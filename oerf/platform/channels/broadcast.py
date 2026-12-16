@@ -58,12 +58,18 @@ class RollCall:
 
     @property
     def needs_help(self) -> bool:
-        """Whether any recorded response is a help request (B1)."""
+        """Whether any reply was a help request (B1, S1).
 
-        return any(
-            isinstance(response, dict) and response.get("intent") == "need_help"
-            for response in self.responses.values()
-        )
+        S1: this is sticky over the whole history. A later "I'm safe" replaces
+        the current reply but does not clear an earlier HELP; the desk keeps
+        showing it until a person clears it. ``history`` keeps every reply, so
+        a help that was later overridden is still visible here.
+        """
+
+        for entry in (*self.responses.values(), *self.history):
+            if isinstance(entry, dict) and entry.get("intent") == "need_help":
+                return True
+        return False
 
     @property
     def status(self) -> str:

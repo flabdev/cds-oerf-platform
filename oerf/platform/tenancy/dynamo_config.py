@@ -103,6 +103,41 @@ class DynamoConfigRepository:
             return None
         return _document(item)
 
+    def shipment_countries(self, tenant_id: str) -> set[str]:
+        """Every country any entity (building/shipment) row names, upper-cased.
+
+        M2: a fire tenant must not be publishable when a building it covers has
+        no emergency number entry. The country lives on the entity row under
+        ``country`` (or ``country_code``). A row with neither contributes
+        nothing.
+        """
+
+        context = TenantContext(tenant_id=tenant_id)
+        countries: set[str] = set()
+        start: dict[str, Any] | None = None
+        while True:
+            request: dict[str, Any] = {
+                "TableName": self._table,
+                "KeyConditionExpression": "#pk = :pk AND begins_with(#sk, :prefix)",
+                "ExpressionAttributeNames": {"#pk": "pk", "#sk": "sk"},
+                "ExpressionAttributeValues": {
+                    ":pk": s(f"TENANT#{context.tenant_id}"),
+                    ":prefix": s("SHIPMENT#"),
+                },
+            }
+            if start is not None:
+                request["ExclusiveStartKey"] = start
+            response = self._client.query(**request)
+            for item in response.get("Items", []):
+                for name in ("country", "country_code"):
+                    value = item.get(name)
+                    raw = value.get("S") if isinstance(value, Mapping) else None
+                    if isinstance(raw, str) and raw.strip():
+                        countries.add(raw.strip().upper())
+            start = response.get("LastEvaluatedKey")
+            if not start:
+                return countries
+
     def _load(self, pk: str, sk: str) -> Item | None:
         loaded = self._client.get_item(TableName=self._table, Key=key(pk, sk))
         item = loaded.get("Item")

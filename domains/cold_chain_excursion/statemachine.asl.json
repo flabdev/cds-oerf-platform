@@ -596,7 +596,8 @@
             "shipment.$": "$.workflow.context.shipment",
             "action.$": "$.workflow.action"
           },
-          "dedupe_key.$": "States.Format('{}:decision', $.incident_id)"
+          "dedupe_key.$": "States.Format('{}:decision', $.incident_id)",
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": null,
@@ -643,7 +644,8 @@
             "action.$": "$.workflow.action",
             "facilities.$": "$.workflow.context.facilities"
           },
-          "dedupe_key.$": "States.Format('{}:decision', $.incident_id)"
+          "dedupe_key.$": "States.Format('{}:decision', $.incident_id)",
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": null,
@@ -953,7 +955,8 @@
           "message.$": "$.workflow.escalation.notify.message",
           "channel": "whatsapp",
           "facts.$": "$.workflow.escalation.notify.facts",
-          "dedupe_key.$": "States.Format('{}:supervisor_escalation', $.incident_id)"
+          "dedupe_key.$": "States.Format('{}:supervisor_escalation', $.incident_id)",
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": null,
@@ -1892,7 +1895,8 @@
             "facilities.$": "$.workflow.context.facilities",
             "shipment.$": "$.workflow.context.shipment"
           },
-          "dedupe_key.$": "States.Format('{}:reopen:{}:driver', $.incident_id, $.workflow.reopen_cycle)"
+          "dedupe_key.$": "States.Format('{}:reopen:{}:driver', $.incident_id, $.workflow.reopen_cycle)",
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": null,
@@ -1939,7 +1943,8 @@
             "action.$": "$.workflow.action",
             "facilities.$": "$.workflow.context.facilities"
           },
-          "dedupe_key.$": "States.Format('{}:reopen:{}:qa', $.incident_id, $.workflow.reopen_cycle)"
+          "dedupe_key.$": "States.Format('{}:reopen:{}:qa', $.incident_id, $.workflow.reopen_cycle)",
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": null,

@@ -52,7 +52,24 @@ Full Git-history secret scan completed on a non-shallow clone (738 total commits
 - `gitleaks detect --source . --config .gitleaks.toml --log-opts="--all" --redact`: **0 leaks found**.
 - `gitleaks detect --source . --log-opts="--all" --redact` (default rules, no allowlist): **0 leaks found**.
 - `gitleaks detect --no-git --source . --config .gitleaks.toml --redact` (working tree): **0 leaks found**.
-- Secondary history audit across diffs and historical `DELETE-ME/*.docx` artifacts confirmed **no live credentials, passwords, API keys, private keys, or real phone numbers** were committed; no credential revocation or rotation is required.
+- Secondary history audit across diffs and historical `DELETE-ME/*.docx` artifacts confirmed **no live credentials, passwords, API keys, or private keys** were committed; no credential revocation or rotation is required.
+- **Correction (M3, 2026-12-15):** the scan did not catch a real-looking Indian mobile number written as plain prose. `+919654555042` was committed in `tests/unit/inbound/test_roll_call_correlation_inbound.py` (#139/#140). It has been replaced with the placeholder `+910000000201`; the old value is on the release runbook's history-purge list. Gitleaks matches secret shapes, not phone numbers, so the release checklist now checks for it by hand.
+
+### Hackathon judge login (V2)
+
+The K24 scan found no *secret-shaped* credential, which is not the same as "no login exists". A hackathon judge login created in Cognito can carry a plainly-written password. Gitleaks does not reliably catch that. Before the repository is tagged for public release, confirm on every deployed stage that the judge login is **disabled** or its password **rotated** (invalidating the old value), and record the confirmation here. This is a repository-admin/operator step, not a code change.
+
+### Widened write permissions (S9)
+
+Three grants are wider than read-only and are justified by a route the handler
+serves. They are listed here so a reviewer does not have to re-derive them from
+the stacks (#134, #135, #136).
+
+| Function | Grant | Why it is needed | Constraint |
+| --- | --- | --- | --- |
+| `DashboardQueryFunction` (api) | `grant_read_write_data` on the tenant and routing tables | The desk Settings page publishes tenant config (DRAFT/ACTIVE/version rows), registers tenants, edits contacts/facilities/faultcodes, and manages the driver roster and audience `PHONE#` rows. | Incident table stays read-only. Every write is behind a Cognito JWT with `tenant_admin`/`platform_admin` and is audited. |
+| `InboundFunction` (compute) | `grant_read_write_data` on the tenant table | Audience `JOIN DRIVER`, sandbox `JOIN`, and contact opt-in/out write `AUDIENCE#`, `CONTACT#`, and `SHIPMENT#` driver rows. | Also read-write on the routing table (dedupe, `ADDR#`, engagement `ENG#`). No `Scan`. |
+| State-machine / router invoke grants | `lambda:InvokeFunction` on `arn:...:function:<name>` and `:<name>:*` | Step Functions and the router invoke a function by name; the `:*` qualifier covers a version/alias the same function may be published under. | Scoped to the exact named functions, never `*`. See [iam-exceptions.md](iam-exceptions.md) for the `Resource: *` grants that remain (X-Ray and the WABA resource id). |
 
 ### K24 checklist status and handoffs
 

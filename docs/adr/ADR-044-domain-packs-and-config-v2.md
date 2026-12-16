@@ -129,3 +129,7 @@ The desk generates settings forms from the pack's schema. This completes the int
 Tracker items K2–K26 and J6–J9 carry the work, starting with K3 (domain registry), K4 (remove domain constants) and K5 (config schema registry).
 
 The ADR-042 amendment of 2026-12-04 and interface v1.73 are that gate. Question content and per-question proposer settings are in place. J8 and J9 stay separate.
+
+### Cold-chain pack API routes (S6)
+
+`GET /drivers`, `POST /shipments/{shipment_id}/driver`, and `DELETE /drivers/{contact_id}` (interface v1.77) name the cold-chain pack's nouns (driver, shipment) in the core REST API. They are a cold-chain pack API, recorded here as a follow-up rather than generalised now. The general route someone else's pack would want is `/parties?role=`; generalising is later work and is not required for the fire pack, which resolves residents from contacts. This is the same boundary K28 draws for runtime literals: a pack's vocabulary should not leak into core.

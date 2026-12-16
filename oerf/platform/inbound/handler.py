@@ -1355,11 +1355,16 @@ def _record_roll_call_reply(
         return None
     resolution = dependencies.registry.resolve_sender(message.sender)
     correlation = dependencies.roll_calls.lookup(context_id) if context_id else None
+    # S2: the pack declares the answer role and the message names on the
+    # correlation row. Fall back to the fire defaults when a row predates it.
+    reply = correlation.get("reply") if isinstance(correlation, dict) else None
+    reply = reply if isinstance(reply, dict) else {}
+    answer_role = str(reply.get("answer_role") or "resident")
     if correlation is not None:
         owns_recipient = any(
             match.tenant_id == correlation["tenant_id"]
             and match.contact_id == correlation["recipient_id"]
-            and match.role == "resident"
+            and match.role == answer_role
             for match in resolution.matches
         )
         if not owns_recipient:
@@ -1368,7 +1373,7 @@ def _record_roll_call_reply(
         residents = {
             (match.tenant_id, match.contact_id)
             for match in resolution.matches
-            if match.role == "resident"
+            if match.role == answer_role
         }
         if len(residents) != 1:
             # No registered resident owner: keep existing correlation paths
@@ -1386,6 +1391,8 @@ def _record_roll_call_reply(
         if not candidates:
             return None
         correlation = candidates[0]
+        reply = correlation.get("reply") if isinstance(correlation, dict) else None
+        reply = reply if isinstance(reply, dict) else {}
 
     intent = safety_intent(getattr(message, "text", None))
     recorded = dependencies.roll_calls.record_response(
@@ -1396,9 +1403,9 @@ def _record_roll_call_reply(
         {"intent": intent},
     )
     if recorded and intent in {"im_safe", "need_help"}:
-        _acknowledge_resident_reply(correlation, intent, dependencies)
+        _acknowledge_resident_reply(correlation, intent, dependencies, reply)
     if intent == "need_help" and recorded:
-        _alert_security_on_help(correlation, message, dependencies)
+        _alert_security_on_help(correlation, message, dependencies, reply)
     if intent == "unclear":
         return "roll_call_unclear"
     return "roll_call" if recorded else "roll_call_duplicate"
@@ -1452,21 +1459,30 @@ def _one_way_notify(
 
 
 def _acknowledge_resident_reply(
-    correlation: dict[str, Any], intent: str, dependencies: InboundDependencies
+    correlation: dict[str, Any],
+    intent: str,
+    dependencies: InboundDependencies,
+    reply: dict[str, Any] | None = None,
 ) -> None:
-    """Reply to the resident on WhatsApp after a recorded SAFE/HELP answer."""
+    """Reply to the resident on WhatsApp after a recorded SAFE/HELP answer.
 
+    The answer role and the logical message names come from the pack's reply
+    block (S2), falling back to the fire defaults when the row predates it.
+    """
+
+    reply = reply or {}
     building_name = correlation.get("building_name", "")
     domain = correlation.get("domain", "")
+    role = str(reply.get("answer_role") or "resident")
     if intent == "need_help":
-        message = "resident_help_ack"
+        message = str(reply.get("help_ack_message") or "resident_help_ack")
         facts: dict[str, Any] = {
             "contact_id": correlation["recipient_id"],
             "emergency_number": correlation.get("emergency_number", ""),
             "building_name": building_name,
         }
     else:
-        message = "resident_ack"
+        message = str(reply.get("ack_message") or "resident_ack")
         facts = {
             "contact_id": correlation["recipient_id"],
             "answer": "safe",
@@ -1476,7 +1492,7 @@ def _acknowledge_resident_reply(
         dependencies,
         tenant_id=correlation["tenant_id"],
         incident_id=correlation["incident_id"],
-        role="resident",
+        role=role,
         message=message,
         facts=facts,
         dedupe_key=(
@@ -1652,15 +1668,23 @@ def _send_audience_join_ack(
 
 
 def _alert_security_on_help(
-    correlation: dict[str, Any], message: Any, dependencies: InboundDependencies
+    correlation: dict[str, Any],
+    message: Any,
+    dependencies: InboundDependencies,
+    reply: dict[str, Any] | None = None,
 ) -> None:
-    """Send a one-way ``security_help`` as soon as a resident asks for help.
+    """Send a one-way help notice as soon as a resident asks for help.
 
     Best-effort: a missing router or a send error never fails the inbound
     record. No task token is created; this is a one-way notice to security.
-    The resident's contact id is included so security knows who needs help.
+    The notify role and the message name come from the pack's reply block (S2),
+    falling back to the fire defaults. The resident's label is included so
+    security knows who needs help.
     """
 
+    reply = reply or {}
+    role = str(reply.get("notify_role") or "security")
+    message_name = str(reply.get("help_message") or "security_help")
     resident = (
         str(correlation.get("resident_label") or "").strip()
         or str(correlation.get("recipient_id") or "a resident")
@@ -1669,8 +1693,8 @@ def _alert_security_on_help(
         dependencies,
         tenant_id=correlation["tenant_id"],
         incident_id=correlation["incident_id"],
-        role="security",
-        message="security_help",
+        role=role,
+        message=message_name,
         facts={
             "answer": "need_help",
             "building_name": correlation.get("building_name", ""),

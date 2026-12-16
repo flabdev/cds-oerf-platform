@@ -130,7 +130,8 @@
             "building_name.$": "$.workflow.context.building_name",
             "emergency_number.$": "$.workflow.context.safety.emergency",
             "fire_number.$": "$.workflow.context.safety.fire"
-          }
+          },
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": "$.workflow.roll_call.send",
@@ -394,7 +395,8 @@
           "facts": {
             "building_name.$": "$.workflow.context.building_name",
             "emergency_number.$": "$.workflow.context.safety.emergency"
-          }
+          },
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": "$.workflow.all_clear",
@@ -439,7 +441,8 @@
           "facts": {
             "building_name.$": "$.workflow.context.building_name"
           },
-          "dedupe_key.$": "States.Format('{}:allclear:security', $.incident_id)"
+          "dedupe_key.$": "States.Format('{}:allclear:security', $.incident_id)",
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": "$.workflow.all_clear_security",
@@ -691,7 +694,8 @@
             "building_name.$": "$.workflow.context.building_name",
             "pending.$": "$.workflow.no_response.pending"
           },
-          "dedupe_key.$": "States.Format('{}:noresponse:security', $.incident_id)"
+          "dedupe_key.$": "States.Format('{}:noresponse:security', $.incident_id)",
+          "published_versions.$": "$.workflow.published_versions"
         }
       },
       "ResultPath": "$.workflow.security_escalation",

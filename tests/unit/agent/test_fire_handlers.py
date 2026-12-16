@@ -267,7 +267,6 @@ def test_fire_context_resolves_emergency_numbers_from_the_building_country() -> 
             "version": 1,
             "safety": {
                 "emergency_numbers": {
-                    "default": {"emergency": "112", "fire": "101"},
                     "IN": {"emergency": "112", "fire": "101"},
                     "US": {"emergency": "911", "fire": "911"},
                 }
@@ -294,11 +293,16 @@ def test_fire_context_resolves_emergency_numbers_from_the_building_country() -> 
     )
 
     safety = result.workflow["context"]["safety"]
-    assert safety == {"emergency": "112", "fire": "101", "country": "IN"}
+    assert safety["emergency"] == "112" and safety["fire"] == "101"
+    assert safety["country"] == "IN" and safety["has_numbers"] is True
 
 
-def test_fire_context_falls_back_to_the_default_country_numbers() -> None:
-    """An unknown building country uses the pack's ``default`` entry."""
+def test_fire_context_uses_a_no_number_phrase_for_a_missing_country() -> None:
+    """M2: a country with no entry never gets another country's number.
+
+    ``ZZ`` is not ``IN``, so the context must not carry ``101``. It carries the
+    no-number phrase instead, and ``has_numbers`` is false.
+    """
 
     incidents = IncidentRepository(clock=lambda: NOW)
     incidents.create(
@@ -309,9 +313,7 @@ def test_fire_context_falls_back_to_the_default_country_numbers() -> None:
         config_snapshot={
             "domain": "building_fire_alert",
             "version": 1,
-            "safety": {
-                "emergency_numbers": {"default": {"emergency": "112", "fire": "101"}}
-            },
+            "safety": {"emergency_numbers": {"IN": {"emergency": "112", "fire": "101"}}},
         },
         domain="building_fire_alert",
     )
@@ -326,14 +328,18 @@ def test_fire_context_falls_back_to_the_default_country_numbers() -> None:
     workflow = {
         "domain": "building_fire_alert",
         "trigger": {"metric": "smoke_alarm", "value": 1},
-        "shipment": {"building_id": BUILDING, "country": "ZZ"},
+        "shipment": {"building_id": BUILDING, "country": "GB"},
     }
     result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
     result = HANDLERS["FireContext"](
         result.model_copy(update={"step": "FireContext"}), dependencies
     )
 
-    assert result.workflow["context"]["safety"]["emergency"] == "112"
+    safety = result.workflow["context"]["safety"]
+    assert safety["has_numbers"] is False
+    assert safety["emergency"] == "your local emergency number"
+    assert "101" not in safety["emergency"]
+    assert "101" not in safety["fire"]
 
 
 def test_a_later_help_reply_escalates_the_roll_call() -> None:
@@ -361,6 +367,50 @@ def test_a_later_help_reply_escalates_the_roll_call() -> None:
         "C-1": {"intent": "need_help"},
         "C-2": {"intent": "im_safe"},
     }
+    result = result.model_copy(update={"workflow": {**result.workflow, "roll_call": roll_call}})
+    result = HANDLERS["FireVerify"](result.model_copy(update={"step": "FireVerify"}), dependencies)
+
+    verification = result.workflow["verification"]
+    assert verification["accounted_for"] is True
+    assert verification["needs_help"] is True
+    assert verification["help_count"] == 1
+
+
+def test_an_earlier_help_survives_a_later_safe_reply() -> None:
+    """S1: a HELP stays on the desk until a person clears it.
+
+    C-1 asks for help, then later says safe. The current response is "safe"
+    (accounted for) but the help is still in the history, so ``needs_help`` and
+    ``help_count`` keep it.
+    """
+
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1, "latitude": 17.46, "longitude": 78.41},
+        "shipment": {"building_id": BUILDING},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    for step in (
+        "FireContext",
+        "FireBroadcast",
+        "FireAssess",
+        "FireCoordinate",
+        "FireAct",
+    ):
+        result = HANDLERS[step](result.model_copy(update={"step": step}), dependencies)
+
+    roll_call = dict(result.workflow["roll_call"])
+    # The current response is safe; the history keeps the earlier help.
+    roll_call["responses"] = {
+        "C-1": {"intent": "im_safe"},
+        "C-2": {"intent": "im_safe"},
+    }
+    roll_call["history"] = [
+        {"recipient_id": "C-1", "intent": "need_help"},
+        {"recipient_id": "C-1", "intent": "im_safe"},
+        {"recipient_id": "C-2", "intent": "im_safe"},
+    ]
     result = result.model_copy(update={"workflow": {**result.workflow, "roll_call": roll_call}})
     result = HANDLERS["FireVerify"](result.model_copy(update={"step": "FireVerify"}), dependencies)
 

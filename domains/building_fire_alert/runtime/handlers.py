@@ -176,6 +176,11 @@ def fire_context(envelope: StepEnvelope, dependencies: StepDependencies) -> Step
     config = _fire_config(envelope, dependencies)
     building = mapping(workflow, "shipment") or mapping(envelope.context, "shipment") or {}
     safety = _safety_numbers(config, building, envelope.tenant_id) or {}
+    # M2: with no entry for the building's country there is no number to name.
+    # The message must not carry another country's number, so a no-number phrase
+    # ("your local emergency number") is used instead. The pack may override it
+    # through ``safety.no_numbers``.
+    no_numbers = _no_numbers_phrase(config)
     context = {
         "building": building,
         "building_name": _building_name(building, envelope.shipment_id),
@@ -184,12 +189,13 @@ def fire_context(envelope: StepEnvelope, dependencies: StepDependencies) -> Step
         "questions": _section(config, "questions", {}),
         "resources": _ranked_resources(envelope, dependencies, config),
         "domain": FIRE_DOMAIN,
-        # Always present so the ASL fact path resolves; empty when the pack
-        # ships no numbers for the incident's country.
+        # Always present so the ASL fact path resolves. A missing number is the
+        # no-number phrase, never an empty slot and never another country's code.
         "safety": {
-            "emergency": safety.get("emergency", ""),
-            "fire": safety.get("fire", ""),
+            "emergency": safety.get("emergency") or no_numbers,
+            "fire": safety.get("fire") or no_numbers,
             "country": safety.get("country", ""),
+            "has_numbers": bool(safety.get("emergency") or safety.get("fire")),
         },
     }
     workflow["context"] = context
@@ -317,10 +323,12 @@ def _safety_numbers(
 ) -> dict[str, str] | None:
     """Resolve the incident's emergency and fire numbers (K20 life-safety).
 
-    The pack's ``safety.emergency_numbers`` maps a country to its numbers, with
-    a ``default`` entry. The country comes from the building entity, then the
-    tenant profile. The numbers land on the workflow context so a message can
-    name ``{emergency_number}`` and ``{fire_number}``.
+    The pack's ``safety.emergency_numbers`` maps a country to its numbers. The
+    country comes from the building entity, then the tenant profile. M2: there
+    is no ``default`` entry, so a country the pack does not cover carries no
+    number. The numbers land on the workflow context so a message can name
+    ``{emergency_number}`` and ``{fire_number}``; an empty value is replaced by
+    a no-number phrase at send time.
     """
 
     safety = _section(config, "safety", None)
@@ -332,8 +340,7 @@ def _safety_numbers(
     country = _incident_country(building, tenant_id)
     chosen = numbers.get(country) if country else None
     if not isinstance(chosen, Mapping):
-        chosen = numbers.get("default")
-    if not isinstance(chosen, Mapping):
+        # M2: no silent fallback to another country's numbers.
         return None
     resolved: dict[str, str] = {}
     for name in ("emergency", "fire"):
@@ -345,6 +352,26 @@ def _safety_numbers(
     if country:
         resolved["country"] = country
     return resolved
+
+
+#: Used when the building's country has no entry in the pack's numbers (M2).
+#: Wording without a number, so a non-Indian building never reads "101".
+DEFAULT_NO_NUMBERS_PHRASE = "your local emergency number"
+
+
+def _no_numbers_phrase(config: Any) -> str:
+    """The phrase a life-safety message uses when the country has no number.
+
+    The pack may override it through ``safety.no_numbers``. The default is
+    wording with no country-specific number in it.
+    """
+
+    safety = _section(config, "safety", None)
+    if isinstance(safety, Mapping):
+        phrase = safety.get("no_numbers")
+        if isinstance(phrase, str) and phrase.strip():
+            return phrase.strip()
+    return DEFAULT_NO_NUMBERS_PHRASE
 
 
 def _roll_call_recipients(
@@ -378,6 +405,7 @@ def _roll_call_recipients(
             ]
         return []
     recipients: list[dict[str, str]] = []
+    reply = _roll_call_reply_block(config)
     for row in rows:
         contact_id = row.get("contact_id") or row.get("id")
         if not contact_id:
@@ -391,9 +419,33 @@ def _roll_call_recipients(
                 "role": role,
                 "contact_id": str(contact_id),
                 "label": str(row.get("label") or contact_id),
+                "reply": reply,
             }
         )
     return recipients
+
+
+def _roll_call_reply_block(config: Any) -> dict[str, str]:
+    """The pack's roles and message names for the reply path (S2).
+
+    Read from ``closure`` on the pack config; the broadcast carries it to the
+    router, which stores it on the correlation row so inbound does not hard-code
+    a domain's roles or message names.
+    """
+
+    closure = _section(config, "closure", {}) or {}
+    block: dict[str, str] = {}
+    for name in (
+        "answer_role",
+        "notify_role",
+        "ack_message",
+        "help_ack_message",
+        "help_message",
+    ):
+        value = closure.get(name) if isinstance(closure, Mapping) else None
+        if isinstance(value, str) and value.strip():
+            block[name] = value.strip()
+    return block
 
 
 def _roll_call_roles(config: Any) -> set[str] | None:
@@ -545,10 +597,12 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
         )
         if durable is not None:
             roll_call["responses"] = dict(durable.responses)
+            roll_call["history"] = list(durable.history)
             roll_call["accounted_for"] = durable.accounted_for
             durable_help = durable.needs_help
             workflow["roll_call"] = roll_call
     responses = roll_call.get("responses") if isinstance(roll_call, Mapping) else None
+    history = roll_call.get("history") if isinstance(roll_call, Mapping) else None
     recipients = roll_call.get("recipients") if isinstance(roll_call, Mapping) else None
     accounted = _accounted_for(responses, recipients)
     deadline = roll_call.get("deadline")
@@ -559,9 +613,16 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
             timed_out = not accounted and dependencies.now() >= deadline_at
         except ValueError:
             timed_out = not accounted
+    # S1: a HELP anywhere in the reply history is kept, even if a later "I'm
+    # safe" replaced the current response. Count over both.
+    counted: list[Any] = []
+    if isinstance(responses, Mapping):
+        counted.extend(responses.values())
+    if isinstance(history, list):
+        counted.extend(history)
     help_count = sum(
         isinstance(reply, Mapping) and reply.get("intent") == "need_help"
-        for reply in (responses.values() if isinstance(responses, Mapping) else [])
+        for reply in counted
     )
     workflow["verification"] = {
         "accounted_for": accounted,

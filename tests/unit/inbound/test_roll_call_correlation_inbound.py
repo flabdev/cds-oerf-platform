@@ -124,7 +124,7 @@ def test_unmapped_quote_falls_through_when_sender_has_one_pending_roll_call() ->
         "recipient_id": "C-T3-RES",
     }]
     deps = _dependencies(pending=pending)
-    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+    message = SimpleNamespace(sender="+910000000201", text="SAFE")
 
     disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
 
@@ -150,7 +150,7 @@ def test_unmapped_quote_with_shared_number_and_two_residents_fails_closed() -> N
         },
     ]
     deps = _dependencies(registry_contact=("C-T3-RES", "C-T3-RES2"), pending=pending)
-    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+    message = SimpleNamespace(sender="+910000000201", text="SAFE")
 
     disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
 
@@ -174,7 +174,7 @@ def test_unmapped_quote_with_multiple_incidents_fails_closed() -> None:
         },
     ]
     deps = _dependencies(pending=pending)
-    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+    message = SimpleNamespace(sender="+910000000201", text="SAFE")
 
     disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
 
@@ -197,7 +197,7 @@ def _router_for(monkeypatch) -> _Router:
 def test_safe_reply_acknowledges_the_resident(monkeypatch) -> None:
     router = _router_for(monkeypatch)
     deps = _dependencies(router=router)
-    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+    message = SimpleNamespace(sender="+910000000201", text="SAFE")
 
     disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
 
@@ -214,7 +214,7 @@ def test_safe_reply_acknowledges_the_resident(monkeypatch) -> None:
 def test_help_reply_acknowledges_the_resident_and_alerts_security(monkeypatch) -> None:
     router = _router_for(monkeypatch)
     deps = _dependencies(router=router)
-    message = SimpleNamespace(sender="+919654555042", text="HELP")
+    message = SimpleNamespace(sender="+910000000201", text="HELP")
 
     disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
 

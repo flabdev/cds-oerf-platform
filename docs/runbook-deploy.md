@@ -124,6 +124,36 @@ python -m scripts.migrate_tenant_domains --stage dev --profile <profile> --apply
 
 Main is the same command with `--stage main` and `ALLOW_MAIN=1`.
 
+## Before deploying the reason-code pattern (B7/V1)
+
+`GenericTriggerConfig.reason_code` must match `^[A-Z][A-Z0-9_]+$` (B7). A
+hyphenated audit id such as `HC-014` no longer matches, although a note once
+claimed it did. The validator also runs when an in-flight `config_snapshot` is
+loaded, so a stored `CONFIG#` trigger or an open incident whose snapshot carries
+an `HC-0xx` reason code fails its next validation.
+
+Before deploying the change, list any such rows on the stage you are about to
+deploy and migrate them to a pack-style code:
+
+```bash
+# Stored CONFIG# generic triggers with a hyphenated reason code (one stage).
+aws dynamodb scan --profile <profile> --region us-east-1 \
+  --table-name <tenant-table> \
+  --filter-expression "contains(#s, :hc)" \
+  --expression-attribute-names '{"#s":"document"}' \
+  --expression-attribute-values '{":hc":{"S":"reason_code\": \"HC-"}}'
+
+# Open incidents whose pinned snapshot carries one.
+aws dynamodb scan --profile <profile> --region us-east-1 \
+  --table-name <incident-table> \
+  --filter-expression "attribute_exists(config_snapshot) AND contains(config_snapshot, :hc)" \
+  --expression-attribute-values '{":hc":{"S":"\"reason_code\": \"HC-"}}'
+```
+
+An empty result is the expected state. A non-empty result must be republished
+(new `CONFIG#` version) or the incident left to re-open with fresh config. The
+cold-chain pack ships `generic_triggers: []`, so a default tenant has none.
+
 ## Dev stage
 
 Main and dev share the account and `us-east-1`. Dev stacks are `OerfDataStack-dev`, `OerfComputeStack-dev`, `OerfApiStack-dev`, `OerfObservabilityStack-dev`, and `OerfCiStack-dev`. Physical names insert `dev` (`oerf-dev-cold-chain`, `/oerf/dev/...` SSM paths, Cognito and APIs on the same account). Every `cdk` command needs `-c stage=dev` and `-c account=<account-id>`.

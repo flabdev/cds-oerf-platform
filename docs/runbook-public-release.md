@@ -25,6 +25,15 @@ repository admin.
       `HANDOFF_OERF_MULTI_TENANT.md`, `task_exports/`,
       `DELETE-ME/`, `boundary-check.txt`, `handler-check.txt`, and early
       commits carrying the internal AWS account id.
+- [ ] The hackathon judge login is disabled or rotated (V2). gitleaks does not
+      reliably catch a password written in plain prose, so confirm it by hand:
+      the Cognito user is disabled (or its password rotated and the old value
+      invalidated) on every deployed stage before the tag. Record the
+      confirmation in `docs/security/findings.md`.
+- [ ] A real-looking demo phone number left in test fixtures is purged or
+      replaced (M3): `+919654555042` (a 96…042 Indian mobile) was replaced by
+      `+910000000201` in `tests/unit/inbound/test_roll_call_correlation_inbound.py`.
+      Confirm no other real number remains: `git grep -I '+9196' $(git rev-list --all)`.
 - [ ] No open PR targets `develop` that is not yet merged.
 
 ## 2. Backup (repository admin)
