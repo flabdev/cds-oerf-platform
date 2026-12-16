@@ -78,6 +78,23 @@ test("desk metadata comes from the tenant-scoped endpoint", async () => {
   assert.deepEqual(result, expected);
 });
 
+test("a selected domain is passed to the desk metadata endpoint", async () => {
+  let url;
+  await loadDeskMetadata(
+    "https://api.example.com",
+    "token",
+    async (callUrl) => {
+      url = callUrl;
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+    "building_fire_alert",
+  );
+  assert.equal(
+    url,
+    "https://api.example.com/desk/metadata?domain=building_fire_alert",
+  );
+});
+
 test("missing Cognito settings use demo mode", () => {
   assert.equal(liveConfig({}).mode, "demo");
   assert.equal(liveConfig({ apiUrl: "https://api.example.com" }).mode, "demo");

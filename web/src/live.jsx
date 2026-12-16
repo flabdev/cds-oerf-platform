@@ -45,6 +45,7 @@ export function LiveDesk({ config }) {
   const [principal, setPrincipal] = useState(() => principalFromIdToken(tokenFromStorage()));
   const [incidents, setIncidents] = useState(null);
   const [metadata, setMetadata] = useState(null);
+  const [selectedDomain, setSelectedDomain] = useState("");
   const [drivers, setDrivers] = useState([]);
   const [watchId, setWatchId] = useState("");
   const [presence, setPresence] = useState("");
@@ -118,7 +119,7 @@ export function LiveDesk({ config }) {
     setIncidents(null);
     Promise.all([
       loadIncidents(config.apiUrl, idToken),
-      loadDeskMetadata(config.apiUrl, idToken),
+      loadDeskMetadata(config.apiUrl, idToken, fetch, selectedDomain),
       loadDrivers(config.apiUrl, idToken).catch(() => []),
     ])
       .then(([rows, value, roster]) => {
@@ -141,7 +142,7 @@ export function LiveDesk({ config }) {
     return () => {
       cancel = true;
     };
-  }, [config.apiUrl, expireSession, principal.authenticated, idToken]);
+  }, [config.apiUrl, expireSession, principal.authenticated, idToken, selectedDomain]);
 
   useEffect(() => {
     function onPageShow(event) {
@@ -495,6 +496,9 @@ export function LiveDesk({ config }) {
       principal={principal}
       incidents={incidents}
       metadata={metadata}
+      domains={metadata?.domains || []}
+      selectedDomain={selectedDomain || metadata?.domain || ""}
+      onSelectDomain={setSelectedDomain}
       drivers={drivers}
       onSubmit={submit}
       onSelect={select}
