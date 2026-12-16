@@ -1417,9 +1417,11 @@ def _one_way_notify(
 ) -> None:
     """Best-effort one-way WhatsApp send through the channel router.
 
-    Used for roll-call acknowledgements and notifications that are session text
-    (no Meta template). A missing router or a send error is logged and never
-    fails the inbound record.
+    Used for roll-call acknowledgements and notices. Resident acknowledgements
+    (``resident_ack``, ``resident_help_ack``) go as session text; the security
+    notices (``security_help``, ``security_escalation``, ``all_clear_security``)
+    use their approved Meta templates. A missing router or a send error is
+    logged and never fails the inbound record.
     """
 
     if dependencies.channel_router is None:
