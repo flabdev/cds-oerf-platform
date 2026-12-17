@@ -293,8 +293,15 @@ legacy whole-document `schema.json` is no longer required; the cold-chain pack
 still ships one for older callers, but it is not read on the publish path.
 
 The fire pack ships only `domain_schema.json` and publishes normally. Its
-`safety.emergency_numbers` must cover every country its buildings name, or
+`safety.emergency_numbers` must cover every known building/profile country, or
 `validate_publish` refuses the publish (see below).
+
+The fire pack also ships a no-number alert template and message for countries
+without an emergency-number entry. The direct `SendRollCall` state selects it
+when `context.safety.has_numbers` is false. A no-number reminder variant is in
+the catalog but is not selected by the current fire ASL because reminder
+scheduling is not launched there; do not rely on it until cadence scheduling is
+wired to the same flag.
 
 ## Publish-time checks (`validate_publish`)
 

@@ -129,9 +129,11 @@ Before the next dev fire walk, complete these in order:
 1. Run `python -m scripts.audit_reason_codes --profile <profile> --stage dev` now;
    repeat with `--stage main` before the main deploy.
 2. Run `python -m scripts.whatsapp.templates status --stage dev --profile <profile>`
-   and confirm `oerf_security_help`, `oerf_security_escalation`,
-   `oerf_all_clear_security`, `oerf_resident_alert_no_numbers`, and
-   `oerf_resident_reminder_no_numbers` are `APPROVED` before live sends.
+   and confirm the five review-added templates are `APPROVED` on the WABA:
+   `oerf_security_help`, `oerf_security_escalation`, `oerf_all_clear_security`,
+   `oerf_resident_alert_no_numbers`, and `oerf_resident_reminder_no_numbers`.
+   If a no-number resident template is not approved, do not run the uncovered-country
+   live path; it must not fall back to a numbered template.
 3. Run the dev fire walk: verify security HELP delivery after a closed session,
    all-clear delivery, no-number wording on a non-IN building, and the no-reply
    notification. Record outcomes and the WABA status in the tracker/run log.
@@ -142,6 +144,32 @@ Before the next dev fire walk, complete these in order:
 python -m scripts.audit_reason_codes --profile <profile> --stage dev
 python -m scripts.whatsapp.templates status --stage dev --profile <profile>
 ```
+
+## Before the next fire walk (review #141–#143 gates)
+
+1. Run `python -m scripts.audit_reason_codes --profile <profile> --stage dev`
+   now; do not proceed if it reports any `HC-0xx`. Repeat on main before the
+   main deploy.
+2. Run the WABA status check and verify all five templates added for fire/
+   no-number sends are `APPROVED`: `oerf_security_help`,
+   `oerf_security_escalation`, `oerf_all_clear_security`,
+   `oerf_resident_alert_no_numbers`, and `oerf_resident_reminder_no_numbers`.
+3. List RUNNING executions on dev for `oerf-dev-cold-chain` and
+   `oerf-dev-building-fire-alert` that started before the `published_versions`
+   default fix. Let them finish or stop them before deploying.
+4. Walk the fire scenario on dev: HELP reaches security after the session
+   closes; all-clear reaches security; an uncovered-country building gets only
+   the no-number wording; and no-reply alerts security.
+
+```bash
+python -m scripts.audit_reason_codes --profile <profile> --stage dev
+python -m scripts.whatsapp.templates status --stage dev --profile <profile>
+aws stepfunctions list-executions --state-machine-arn <dev-machine-arn> --status-filter RUNNING --profile <profile> --region us-east-1
+```
+
+`FireNoResponse`/notification behavior and template approval are operational
+checks, not established by unit tests. Record command outputs and the live walk
+result before closing the tracker items.
 
 ## Before deploying the reason-code pattern (B7/V1)
 

@@ -92,11 +92,55 @@ def test_each_router_task_passes_published_versions(domain: str, path: Path) -> 
         (label, payload)
         for label, payload in tasks
         if payload.get("step_name") == "EngagementBroadcast"
-        and payload.get("message") == "resident_alert"
+        and payload.get("message.$") == "$.workflow.roll_call.message"
     ]
     for label, payload in recipient_payloads:
         assert payload.get("reply.$") == "$.workflow.roll_call.reply", label
         assert payload.get("recipients.$") == "$.workflow.roll_call.recipients", label
+
+
+def test_fire_broadcast_stores_reply_once_not_per_recipient() -> None:
+    """S-e: recipient rows stay small; one reply block lives on the roll call."""
+
+    from oerf.platform.agent.handlers import HANDLERS
+    from tests.unit.agent.test_fire_handlers import _dependencies, _envelope
+
+    deps = _dependencies(
+        {
+            "domain": "building_fire_alert",
+            "version": 1,
+            "closure": {
+                "accounted_for_role": "security",
+                "dispositions": ["safe"],
+                "answer_role": "resident",
+                "notify_role": "security",
+                "ack_message": "resident_ack",
+                "help_ack_message": "resident_help_ack",
+                "help_message": "security_help",
+                "safe_words": ["Area clear"],
+            },
+        }
+    )
+    opened = HANDLERS["FireOpen"](
+        _envelope(
+            "FireOpen",
+            domain="building_fire_alert",
+            trigger={"metric": "smoke_alarm", "value": 1},
+            shipment={"building_id": "BLD-1", "country": "IN"},
+        ),
+        deps,
+    )
+    contextual = HANDLERS["FireContext"](
+        opened.model_copy(update={"step": "FireContext"}), deps
+    )
+    broadcast = HANDLERS["FireBroadcast"](
+        contextual.model_copy(update={"step": "FireBroadcast"}), deps
+    )
+    roll_call = broadcast.workflow["roll_call"]
+    assert roll_call["reply"]["answer_role"] == "resident"
+    assert roll_call["reply"]["safe_words"] == ["Area clear"]
+    assert roll_call["recipients"]
+    assert all("reply" not in recipient for recipient in roll_call["recipients"])
 
 
 def test_fire_roll_call_recipients_do_not_duplicate_reply_block() -> None:

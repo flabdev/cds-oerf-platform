@@ -227,7 +227,7 @@ def _reply_document(attribute: Any) -> dict[str, str]:
 
 #: The closed vocabulary a resident reply maps onto. B1: ``ok``/``okay`` are
 #: acknowledgements, not a safety answer, so they are not "safe".
-SAFE_WORDS = frozenset({"im safe", "i'm safe", "i am safe", "safe", "area clear"})
+SAFE_WORDS = frozenset({"im safe", "i'm safe", "i am safe", "safe"})
 HELP_WORDS = frozenset({"help", "i need help", "need help", "sos", "trapped"})
 
 

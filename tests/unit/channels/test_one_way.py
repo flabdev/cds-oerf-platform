@@ -333,8 +333,8 @@ def test_fire_security_notices_use_the_approved_templates() -> None:
         assert parameters == expected_parameters, message
 
 
-def test_security_notice_uses_session_text_when_window_is_open() -> None:
-    """A valid open WhatsApp window may use text instead of a template."""
+def test_security_notice_always_uses_approved_template() -> None:
+    """R5: session fallback was unwired; security notices always use templates."""
 
     probe = _Probe()
     ports = _ports(probe, MemoryOutbox(clock=lambda: NOW))
@@ -346,14 +346,14 @@ def test_security_notice_uses_session_text_when_window_is_open() -> None:
         building_name="Meridian Tower",
     )
     event["role"] = "security"
-    event["session_open"] = True
+    event["session_open"] = True  # ignored: no caller can prove the session
 
     result = send_one_way(event, ports=ports)
 
     assert result["status"] == "simulated"
     _recipient, _body, template_id, parameters = probe.calls[0]
-    assert template_id == ""
-    assert parameters == ()
+    assert template_id == "security_help"
+    assert parameters == ("Resident A", "Meridian Tower")
 
 
 def test_all_clear_resident_notice_uses_the_approved_template() -> None:

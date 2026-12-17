@@ -437,7 +437,7 @@ def _roll_call_recipients(
     return recipients
 
 
-def _roll_call_reply_block(config: Any) -> dict[str, str]:
+def _roll_call_reply_block(config: Any) -> dict[str, Any]:
     """The pack's roles and message names for the reply path (S2).
 
     Read from ``closure`` on the pack config; the broadcast carries it to the
@@ -453,9 +453,14 @@ def _roll_call_reply_block(config: Any) -> dict[str, str]:
         "ack_message",
         "help_ack_message",
         "help_message",
+        "safe_words",
     ):
         value = closure.get(name) if isinstance(closure, Mapping) else None
-        if isinstance(value, str) and value.strip():
+        if name == "safe_words" and isinstance(value, list):
+            words = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+            if words:
+                block[name] = words
+        elif isinstance(value, str) and value.strip():
             block[name] = value.strip()
     return block
 

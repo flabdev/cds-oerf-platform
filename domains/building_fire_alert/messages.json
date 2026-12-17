@@ -25,7 +25,7 @@
       "whatsapp": "Roll call for {building_name}. Confirm your area is clear and report anyone needing help. Follow instructions from responders."
     },
     "security_reminder": {
-      "whatsapp": "Reminder: roll call for {building_name} is open. Reply \"Area clear\" when your area is clear. The desk still needs each resident to reply SAFE or HELP."
+      "whatsapp": "Reminder: roll call for {building_name} is open. Please check your area and report concerns directly to the fire response team. This message does not record resident accountability."
     },
     "security_ack": {
       "whatsapp": "Thank you. Your \"{answer}\" response has been recorded."

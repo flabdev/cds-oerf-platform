@@ -63,14 +63,14 @@ def _resources() -> MemoryResourceCatalog:
     )
 
 
-def _dependencies() -> StepDependencies:
+def _dependencies(config_snapshot: dict | None = None) -> StepDependencies:
     incidents = IncidentRepository(clock=lambda: NOW)
     incidents.create(
         tenant_id=TENANT,
         shipment_id=BUILDING,
         reason="SMOKE_DETECTED",
         config_version=1,
-        config_snapshot={"domain": "building_fire_alert", "version": 1},
+        config_snapshot=config_snapshot or {"domain": "building_fire_alert", "version": 1},
         domain="building_fire_alert",
     )
     return StepDependencies(
