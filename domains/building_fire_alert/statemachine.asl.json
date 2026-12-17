@@ -159,6 +159,68 @@
           "Next": "CancelAfterBroadcast?"
         }
       ],
+      "Next": "SecurityRollCallDue?"
+    },
+    "SecurityRollCallDue?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.workflow.roll_call.security_recipients[0]",
+          "IsPresent": true,
+          "Next": "SendSecurityRollCall"
+        }
+      ],
+      "Default": "CancelAfterBroadcast?"
+    },
+    "SendSecurityRollCall": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__CHANNEL_ROUTER_ARN__",
+        "Payload": {
+          "step_name": "EngagementBroadcast",
+          "tenant_id.$": "$.tenant_id",
+          "incident_id.$": "$.incident_id",
+          "domain": "building_fire_alert",
+          "message.$": "$.workflow.roll_call.security_message",
+          "channel": "whatsapp",
+          "broadcast_id": "security-roll-call",
+          "dedupe_key.$": "States.Format('{}:security-rollcall', $.incident_id)",
+          "recipients.$": "$.workflow.roll_call.security_recipients",
+          "reply.$": "$.workflow.roll_call.security_reply",
+          "facts": {
+            "building_id.$": "$.shipment_id",
+            "building_name.$": "$.workflow.context.building_name",
+            "emergency_number.$": "$.workflow.context.safety.emergency",
+            "fire_number.$": "$.workflow.context.safety.fire"
+          },
+          "published_versions.$": "$.workflow.published_versions"
+        }
+      },
+      "ResultPath": "$.workflow.roll_call.security_send",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.workflow.roll_call.security_send",
+          "Next": "CancelAfterBroadcast?"
+        }
+      ],
       "Next": "CancelAfterBroadcast?"
     },
     "CancelAfterBroadcast?": {

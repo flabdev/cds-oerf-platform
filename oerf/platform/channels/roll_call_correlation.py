@@ -184,6 +184,7 @@ def _recipient_sk(incident_id: str, broadcast_id: str) -> str:
 #: the role that answers, the roles to notify on help, and the logical message
 #: names inbound uses for the acknowledgement and the security alert.
 _REPLY_KEYS = (
+    "kind",
     "answer_role",
     "notify_role",
     "ack_message",
@@ -230,6 +231,11 @@ def _reply_document(attribute: Any) -> dict[str, str]:
 SAFE_WORDS = frozenset({"im safe", "i'm safe", "i am safe", "safe"})
 HELP_WORDS = frozenset({"help", "i need help", "need help", "sos", "trapped"})
 
+#: Security roll-call button labels (K29). The approved template buttons are
+#: "Area clear" and "Need help", which the resident vocabulary does not carry.
+SECURITY_SAFE_WORDS = frozenset({"area clear", "clear", "accounted"})
+SECURITY_HELP_WORDS = frozenset({"need help", "help"})
+
 
 def safety_intent(text_value: str | None) -> str:
     """Map a resident reply onto ``im_safe`` / ``need_help`` / ``unclear``."""
@@ -240,5 +246,23 @@ def safety_intent(text_value: str | None) -> str:
     if folded in SAFE_WORDS:
         return "im_safe"
     if folded in HELP_WORDS:
+        return "need_help"
+    return "unclear"
+
+
+def security_intent(text_value: str | None) -> str:
+    """Map a security roll-call reply onto ``im_safe`` / ``need_help`` / ``unclear``.
+
+    The approved ``oerf_security_rollcall`` buttons are "Area clear" and
+    "Need help". This is a separate vocabulary from the resident one so a
+    security reply can never satisfy resident accountability (K29).
+    """
+
+    if not isinstance(text_value, str):
+        return "unclear"
+    folded = " ".join(text_value.strip().casefold().replace("_", " ").split())
+    if folded in SECURITY_SAFE_WORDS:
+        return "im_safe"
+    if folded in SECURITY_HELP_WORDS:
         return "need_help"
     return "unclear"

@@ -1359,6 +1359,19 @@ def _record_roll_call_reply(
     # correlation row. Fall back to the fire defaults when a row predates it.
     reply = correlation.get("reply") if isinstance(correlation, dict) else None
     reply = reply if isinstance(reply, dict) else {}
+    raw_text = getattr(message, "text", None)
+    if correlation is not None and reply.get("kind") == "security":
+        # K29: a security roll-call reply is recorded on the timeline and, on
+        # "Need help", escalated. It never touches the resident aggregate.
+        addressed = any(
+            match.tenant_id == correlation["tenant_id"]
+            and match.contact_id == correlation["recipient_id"]
+            and match.role == str(reply.get("answer_role") or "security")
+            for match in resolution.matches
+        )
+        if not addressed:
+            return "ignored"
+        return _record_security_reply(correlation, raw_text, dependencies, reply)
     answer_role = str(reply.get("answer_role") or "resident")
     if correlation is not None:
         owns_recipient = any(
@@ -1676,6 +1689,72 @@ def _send_audience_join_ack(
             count=1,
             error_type=type(exc).__name__,
         )
+
+
+def _record_security_reply(
+    correlation: dict[str, Any],
+    raw_text: Any,
+    dependencies: InboundDependencies,
+    reply: dict[str, Any],
+) -> str:
+    """Record a security roll-call reply on the incident timeline (K29).
+
+    A security "Need help" escalates to the pack's security-help role via a
+    one-way notice; an "Area clear" is logged as an acknowledgement. The reply
+    is never written to the resident roll-call aggregate, so it cannot satisfy
+    resident accountability.
+    """
+
+    from oerf.platform.channels.roll_call_correlation import security_intent
+
+    intent = security_intent(raw_text if isinstance(raw_text, str) else None)
+    if intent == "unclear":
+        return "roll_call_unclear"
+    incident_id = str(correlation.get("incident_id") or "")
+    tenant_id = str(correlation.get("tenant_id") or "")
+    guard = (
+        str(correlation.get("resident_label") or "").strip()
+        or str(correlation.get("recipient_id") or "a guard")
+    )
+    if intent == "need_help":
+        _note_incident(
+            dependencies, tenant_id, incident_id, f"security roll call: {guard} asked for help"
+        )
+        _one_way_notify(
+            dependencies,
+            tenant_id=tenant_id,
+            incident_id=incident_id,
+            role=str(reply.get("notify_role") or "facility_manager"),
+            message=str(reply.get("help_message") or "security_help"),
+            facts={
+                "answer": "need_help",
+                "building_name": correlation.get("building_name", ""),
+                "resident": guard,
+            },
+            dedupe_key=f"{incident_id}:security-help:{correlation.get('recipient_id', '')}",
+            domain=correlation.get("domain", ""),
+        )
+        return "roll_call"
+    _note_incident(
+        dependencies, tenant_id, incident_id, f"security roll call: {guard} reported area clear"
+    )
+    return "roll_call"
+
+
+def _note_incident(
+    dependencies: InboundDependencies, tenant_id: str, incident_id: str, reason: str
+) -> None:
+    """Best-effort incident-timeline note. A missing store is not fatal."""
+
+    if dependencies.incidents is None or not tenant_id or not incident_id:
+        return
+    note = getattr(dependencies.incidents, "note", None)
+    if not callable(note):
+        return
+    try:
+        note(tenant_id, incident_id, reason)
+    except Exception:  # noqa: BLE001 - the reply is proven; a note is audit
+        log(logger, logging.WARNING, "incident note failed", outcome="error")
 
 
 def _alert_security_on_help(

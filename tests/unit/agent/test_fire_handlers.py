@@ -452,6 +452,49 @@ def test_fire_no_response_names_the_residents_still_pending() -> None:
     assert expired.workflow["no_response"]["pending"] == "C-2"
 
 
+def test_fire_broadcast_prepares_a_security_roll_call() -> None:
+    """K29: the broadcast also prepares the security roll call and its reply block."""
+
+    deps = _dependencies(
+        {
+            "domain": "building_fire_alert",
+            "version": 1,
+            "closure": {
+                "accounted_for_role": "security",
+                "dispositions": ["safe"],
+                "security_role": "security",
+                "security_rollcall_message": "security_rollcall",
+                "security_ack_message": "security_ack",
+                "security_help_message": "security_help",
+            },
+        },
+        contacts=[
+            {"tenant_id": TENANT, "contact_id": "C-1", "role": "resident"},
+            {"tenant_id": TENANT, "contact_id": "C-T3-SEC", "role": "security"},
+        ],
+    )
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), deps)
+    result = HANDLERS["FireContext"](
+        result.model_copy(update={"step": "FireContext"}), deps
+    )
+    result = HANDLERS["FireBroadcast"](
+        result.model_copy(update={"step": "FireBroadcast"}), deps
+    )
+
+    roll_call = result.workflow["roll_call"]
+    assert [row["recipient_id"] for row in roll_call["security_recipients"]] == ["C-T3-SEC"]
+    assert roll_call["security_reply"]["kind"] == "security"
+    assert roll_call["security_reply"]["answer_role"] == "security"
+    assert roll_call["security_message"] == "security_rollcall"
+    # The resident roll call is unaffected.
+    assert [row["recipient_id"] for row in roll_call["recipients"]] == ["C-1"]
+
+
 def test_roll_call_recipients_carry_a_human_label() -> None:
     """The security notice names the resident, not the raw contact id."""
 

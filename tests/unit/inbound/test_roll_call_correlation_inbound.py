@@ -42,6 +42,24 @@ class _RollCalls:
         self.recorded: list[tuple] = []
 
     def lookup(self, provider_msg_id: str) -> dict | None:
+        if provider_msg_id == "wamid-security-1":
+            return {
+                "tenant_id": "t3",
+                "incident_id": "INC-000001",
+                "broadcast_id": "security-roll-call",
+                "recipient_id": "C-T3-SEC",
+                "building_name": "Meridian Tower",
+                "domain": "building_fire_alert",
+                "resident_label": "Security desk (T3)",
+                "reply": {
+                    "kind": "security",
+                    "answer_role": "security",
+                    "notify_role": "facility_manager",
+                    "ack_message": "security_ack",
+                    "help_message": "security_help",
+                    "safe_words": ["Area clear"],
+                },
+            }
         if provider_msg_id != "wamid-roll-call-1":
             return None
         return {
@@ -92,6 +110,7 @@ def _dependencies(
     *,
     router: _Router | None = None,
     role: str = "resident",
+    incidents: object | None = None,
 ) -> InboundDependencies:
     # The reply path returns before these unrelated stores are used.
     return InboundDependencies(
@@ -101,7 +120,68 @@ def _dependencies(
         registry=_Registry(registry_contact, role),
         roll_calls=_RollCalls(pending=pending),
         channel_router=router,
+        incidents=incidents,
     )
+
+
+class _Notes:
+    def __init__(self) -> None:
+        self.notes: list[tuple[str, str, str]] = []
+
+    def note(self, tenant_id: str, incident_id: str, reason: str) -> None:
+        self.notes.append((tenant_id, incident_id, reason))
+
+
+def test_security_area_clear_is_logged_on_the_timeline() -> None:
+    """K29: a guard 'Area clear' is recorded; it is not resident accountability."""
+
+    notes = _Notes()
+    deps = _dependencies(
+        registry_contact="C-T3-SEC", role="security", incidents=notes
+    )
+    message = SimpleNamespace(sender="+15550100022", text="Area clear")
+
+    disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
+
+    assert disposition == "roll_call"
+    assert len(notes.notes) == 1
+    assert "area clear" in notes.notes[0][2].lower()
+    # The resident aggregate is untouched by a security reply.
+    assert deps.roll_calls.recorded == []
+
+
+def test_security_need_help_escalates_and_logs(monkeypatch) -> None:
+    """K29: a guard 'Need help' logs and notifies the escalation role."""
+
+    notes = _Notes()
+    router = _router_for(monkeypatch)
+    deps = _dependencies(
+        registry_contact="C-T3-SEC", role="security", incidents=notes, router=router
+    )
+    message = SimpleNamespace(sender="+15550100022", text="Need help")
+
+    disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
+
+    assert disposition == "roll_call"
+    assert notes.notes and "help" in notes.notes[0][2].lower()
+    assert router.calls
+    assert router.calls[-1]["role"] == "facility_manager"
+    assert router.calls[-1]["message"] == "security_help"
+    assert deps.roll_calls.recorded == []
+
+
+def test_security_unclear_reply_is_not_logged() -> None:
+    """K29: an unrecognised security reply changes nothing."""
+
+    notes = _Notes()
+    deps = _dependencies(registry_contact="C-T3-SEC", role="security", incidents=notes)
+    message = SimpleNamespace(sender="+15550100022", text="what?")
+
+    disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
+
+    assert disposition == "roll_call_unclear"
+    assert notes.notes == []
+    assert deps.roll_calls.recorded == []
 
 
 def test_quoted_resident_reply_records_safe_intent_without_task_token() -> None:

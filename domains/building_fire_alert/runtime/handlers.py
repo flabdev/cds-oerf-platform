@@ -42,6 +42,8 @@ from oerf.platform.rules.geo import GeoPoint, rank_by_distance
 FIRE_DOMAIN = "building_fire_alert"
 #: The roll-call broadcast id is stable per incident so a retry replays it.
 BROADCAST_ID = "roll-call"
+#: The security roll-call broadcast id (K29); distinct from the resident one.
+SECURITY_BROADCAST_ID = "security-roll-call"
 
 
 def _fire_config(envelope: StepEnvelope, dependencies: StepDependencies) -> Any:
@@ -260,10 +262,17 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
     context = mapping(workflow, "context") or {}
     safety_context = mapping(context, "safety") or {}
     has_numbers = safety_context.get("has_numbers") is True
+    security_recipients = _contacts_for_roles(
+        envelope, dependencies, _security_roles(config)
+    )
     workflow["roll_call"] = {
         "broadcast_id": BROADCAST_ID,
         "recipients": [dict(item) for item in recipients],
         "reply": _roll_call_reply_block(config),
+        "security_recipients": [dict(item) for item in security_recipients],
+        "security_broadcast_id": SECURITY_BROADCAST_ID,
+        "security_message": _security_rollcall_message(config),
+        "security_reply": _security_reply_block(config),
         "deadline": deadline_at.isoformat(),
         "message": "resident_alert" if has_numbers else "resident_alert_no_numbers",
         "reminder_message": (
@@ -486,6 +495,47 @@ def _roll_call_roles(config: Any) -> set[str] | None:
     if isinstance(roles, list) and roles:
         return {str(role) for role in roles}
     return {"resident"}
+
+
+def _security_roles(config: Any) -> set[str] | None:
+    """The roles the security roll call asks to answer (K29)."""
+
+    closure = _section(config, "closure", {}) or {}
+    role = closure.get("security_role") if isinstance(closure, Mapping) else None
+    if isinstance(role, str) and role.strip():
+        return {role.strip()}
+    return {"security"}
+
+
+def _security_rollcall_message(config: Any) -> str:
+    closure = _section(config, "closure", {}) or {}
+    value = closure.get("security_rollcall_message") if isinstance(closure, Mapping) else None
+    return value.strip() if isinstance(value, str) and value.strip() else "security_rollcall"
+
+
+def _security_reply_block(config: Any) -> dict[str, Any]:
+    """The pack's reply fields for the security roll call (K29)."""
+
+    closure = _section(config, "closure", {}) or {}
+
+    def value(name: str, default: str) -> str:
+        raw = closure.get(name) if isinstance(closure, Mapping) else None
+        return raw.strip() if isinstance(raw, str) and raw.strip() else default
+
+    words = closure.get("safe_words") if isinstance(closure, Mapping) else None
+    safe_words = (
+        [item.strip() for item in words if isinstance(item, str) and item.strip()]
+        if isinstance(words, list)
+        else ["Area clear"]
+    )
+    return {
+        "kind": "security",
+        "answer_role": value("security_role", "security"),
+        "notify_role": value("security_help_role", "facility_manager"),
+        "ack_message": value("security_ack_message", "security_ack"),
+        "help_message": value("security_help_message", "security_help"),
+        "safe_words": safe_words or ["Area clear"],
+    }
 
 
 def _deadline(workflow: Mapping[str, Any], config: Any) -> str:

@@ -37,7 +37,19 @@ unused pack `safe_words` field rather than let a security reply be mistaken for
 resident accountability. The correct fix is a dedicated security-response
 correlation, which is larger than the review follow-up scope.
 
-## Owner
+## Status
 
-Channel/inbound owner per `docs/interfaces.md` §12 (Mudita), with the fire pack
-owner confirming the notify-role target.
+Implemented in `feature/fire-rollcall-followups` (K29, PR pending review):
+
+- The fire ASL sends a security roll call (`SendSecurityRollCall`,
+  `EngagementBroadcast`, `broadcast_id` `security-roll-call`) to the pack's
+  `closure.security_role`, carrying a `reply.kind = security` correlation block.
+- Inbound records a security `Area clear` on the incident timeline and escalates
+  a `Need help` to `closure.security_help_role` (facility manager) with a
+  timeline note. A security reply is never written to the resident roll-call
+  aggregate, so it cannot satisfy resident accountability.
+- `security_intent` is a separate vocabulary ("Area clear"/"Need help"), so the
+  core resident safe-word list is untouched.
+
+Remaining: Meta approval of `oerf_security_rollcall` (already approved) and a
+live dev fire walk.

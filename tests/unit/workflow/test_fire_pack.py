@@ -92,6 +92,24 @@ def test_fire_roll_call_broadcast_passes_its_pack_domain() -> None:
     assert payload["reply.$"] == "$.workflow.roll_call.reply"
 
 
+def test_fire_sends_the_security_roll_call() -> None:
+    """K29: the ASL sends the security roll call to the notify role."""
+
+    workflow = load_workflow("building_fire_alert")
+    states = json.loads(workflow.asl_path().read_text(encoding="utf-8"))["States"]
+
+    assert states["SendRollCall"]["Next"] == "SecurityRollCallDue?"
+    assert states["SecurityRollCallDue?"]["Choices"][0]["Next"] == "SendSecurityRollCall"
+    assert states["SecurityRollCallDue?"]["Default"] == "CancelAfterBroadcast?"
+    payload = states["SendSecurityRollCall"]["Parameters"]["Payload"]
+    assert payload["step_name"] == "EngagementBroadcast"
+    assert payload["broadcast_id"] == "security-roll-call"
+    assert payload["message.$"] == "$.workflow.roll_call.security_message"
+    assert payload["recipients.$"] == "$.workflow.roll_call.security_recipients"
+    assert payload["reply.$"] == "$.workflow.roll_call.security_reply"
+    assert states["SendSecurityRollCall"]["Next"] == "CancelAfterBroadcast?"
+
+
 def test_fire_notifies_security_and_all_clear() -> None:
     """No-reply and accounted paths message the humans (K20 follow-up)."""
 

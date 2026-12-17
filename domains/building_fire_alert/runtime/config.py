@@ -57,7 +57,12 @@ class FireClosure(BaseModel):
     ack_message: str = "resident_ack"
     help_ack_message: str = "resident_help_ack"
     help_message: str = "security_help"
-    safe_words: list[str] = Field(default_factory=list)
+    safe_words: list[str] = Field(default_factory=lambda: ["Area clear"])
+    security_role: str = "security"
+    security_rollcall_message: str = "security_rollcall"
+    security_ack_message: str = "security_ack"
+    security_help_message: str = "security_help"
+    security_help_role: str = "facility_manager"
 
     def reply_block(self) -> dict[str, Any]:
         """The reply fields stored on a roll-call correlation (S2)."""
@@ -68,6 +73,23 @@ class FireClosure(BaseModel):
             "ack_message": self.ack_message,
             "help_ack_message": self.help_ack_message,
             "help_message": self.help_message,
+            "safe_words": list(self.safe_words),
+        }
+
+    def security_block(self) -> dict[str, Any]:
+        """The reply fields for a security roll-call correlation (K29).
+
+        ``answer_role`` is the guard; ``notify_role`` names who receives a
+        security "Need help" (the escalation role), distinct from the resident
+        help path.
+        """
+
+        return {
+            "kind": "security",
+            "answer_role": self.security_role,
+            "notify_role": self.security_help_role,
+            "ack_message": self.security_ack_message,
+            "help_message": self.security_help_message,
             "safe_words": list(self.safe_words),
         }
 

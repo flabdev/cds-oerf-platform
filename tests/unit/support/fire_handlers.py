@@ -61,7 +61,13 @@ def resources() -> MemoryResourceCatalog:
     )
 
 
-def dependencies(config_snapshot: dict | None = None, *, clock=None, roll_calls=None) -> StepDependencies:
+def dependencies(
+    config_snapshot: dict | None = None,
+    *,
+    clock=None,
+    roll_calls=None,
+    contacts: list[dict] | None = None,
+) -> StepDependencies:
     moment = clock or (lambda: NOW)
     incidents = IncidentRepository(clock=moment)
     incidents.create(
@@ -78,7 +84,9 @@ def dependencies(config_snapshot: dict | None = None, *, clock=None, roll_calls=
         resources=resources(),
         reports=Reporter(),
         contacts=Contacts(
-            [
+            contacts
+            if contacts is not None
+            else [
                 {"tenant_id": TENANT, "contact_id": "C-1", "role": "resident"},
                 {"tenant_id": TENANT, "contact_id": "C-2", "role": "resident"},
             ]
