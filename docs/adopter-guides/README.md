@@ -30,7 +30,7 @@ Read these before you promise a demo to anyone:
   simulated send is recorded as `simulated`, never as a delivery.
 - **WhatsApp templates track Meta approval.** The catalog in
   `scripts/whatsapp/templates.json` is the wording to approve; check
-  `python -m scripts.whatsapp.templates status` for which of the 27 are
+  `python -m scripts.whatsapp.templates status` for which of the 29 are
   approved on your WABA. A template Meta has not approved cannot be sent live.
   See [provider-onboarding.md](../provider-onboarding.md).
 - **Packs publish through `domain_schema.json`.** `ConfigPublisher` validates a

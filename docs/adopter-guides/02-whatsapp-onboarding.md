@@ -12,8 +12,8 @@ The channel readiness and secret reference is
 ## What is real today
 
 - The template catalog is `scripts/whatsapp/templates.json`. It is the wording
-  to approve: 27 Utility templates, category `UTILITY`, language `en` (20 were
-  approved first; the seven fire templates are the later addition).
+  to approve: 29 Utility templates, category `UTILITY`, language `en` (20 were
+  approved first; later fire/security and no-number variants were added).
 - **Approved templates are live; the newest fire templates may still be
   pending.** The operator tool lints, submits and reports status
   (`python -m scripts.whatsapp.templates status`). A template that Meta has not
