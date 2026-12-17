@@ -329,7 +329,69 @@
           "Next": "NoResponse"
         }
       ],
+      "Default": "RemindersDue?"
+    },
+    "RemindersDue?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.workflow.verification.reminders_due",
+          "BooleanEquals": true,
+          "Next": "RemindResidents"
+        }
+      ],
       "Default": "WaitBeforeVerify"
+    },
+    "RemindResidents": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__CHANNEL_ROUTER_ARN__",
+        "Payload": {
+          "step_name": "EngagementBroadcast",
+          "tenant_id.$": "$.tenant_id",
+          "incident_id.$": "$.incident_id",
+          "domain": "building_fire_alert",
+          "message.$": "$.workflow.verification.reminder_message",
+          "channel": "whatsapp",
+          "broadcast_id": "roll-call",
+          "dedupe_key.$": "States.Format('{}:rollcall-reminder', $.incident_id)",
+          "recipients.$": "$.workflow.verification.reminder_targets",
+          "reply.$": "$.workflow.roll_call.reply",
+          "facts": {
+            "building_id.$": "$.shipment_id",
+            "building_name.$": "$.workflow.context.building_name",
+            "emergency_number.$": "$.workflow.context.safety.emergency",
+            "fire_number.$": "$.workflow.context.safety.fire"
+          },
+          "published_versions.$": "$.workflow.published_versions"
+        }
+      },
+      "ResultPath": "$.workflow.roll_call.reminder",
+      "TimeoutSeconds": 30,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.AWSLambdaException",
+            "Lambda.SdkClientException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.workflow.roll_call.reminder",
+          "Next": "WaitBeforeVerify"
+        }
+      ],
+      "Next": "WaitBeforeVerify"
     },
     "WaitBeforeVerify": {
       "Type": "Wait",

@@ -266,6 +266,10 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
         "reply": _roll_call_reply_block(config),
         "deadline": deadline_at.isoformat(),
         "message": "resident_alert" if has_numbers else "resident_alert_no_numbers",
+        "reminder_message": (
+            "resident_reminder" if has_numbers else "resident_reminder_no_numbers"
+        ),
+        "reminder_due_at": _reminder_due_at(config, from_at=dependencies.now()),
         "responses": {},
         "status": "WAITING",
         "configured_wait": deadline,
@@ -394,7 +398,14 @@ def _roll_call_recipients(
     manager, fire brigade) are not asked to answer the roll call.
     """
 
-    roles = _roll_call_roles(config)
+    return _contacts_for_roles(envelope, dependencies, _roll_call_roles(config))
+
+
+def _contacts_for_roles(
+    envelope: StepEnvelope, dependencies: StepDependencies, roles: set[str] | None
+) -> list[dict[str, str]]:
+    """Contacts whose party role is in ``roles`` (every contact when ``None``)."""
+
     contacts = getattr(dependencies, "contacts", None)
     rows: list[dict[str, Any]] = []
     if contacts is not None:
@@ -490,6 +501,85 @@ def _deadline_at(dependencies: StepDependencies, config: Any) -> datetime:
 
     seconds = parse_duration(_deadline({}, config)).total_seconds()
     return dependencies.now().astimezone(UTC) + timedelta(seconds=seconds)
+
+
+#: Used when the pack's cadence has no explicit resident reminder rung.
+DEFAULT_REMINDER_AFTER = "PT60S"
+
+
+def _reminder_after(config: Any) -> str:
+    """The resident reminder delay from the pack's ``roll_call`` cadence.
+
+    The first ``send``/``escalate`` rung whose message is a ``resident_reminder``
+    wins; a pack without one uses ``PT60S``. This keeps the reminder timing in
+    the pack's cadence file rather than duplicated in the state machine.
+    """
+
+    from oerf.platform.cadence.policy import load_policies
+
+    try:
+        policies = load_policies(FIRE_DOMAIN)
+    except Exception:  # noqa: BLE001 - a missing cadence keeps the default
+        return DEFAULT_REMINDER_AFTER
+    policy = policies.get("roll_call")
+    if policy is None:
+        return DEFAULT_REMINDER_AFTER
+    for rung in policy.rungs:
+        if str(rung.message).startswith("resident_reminder"):
+            return rung.after
+    return DEFAULT_REMINDER_AFTER
+
+
+def _reminder_due_at(config: Any, *, from_at: datetime) -> str:
+    """The absolute time the first resident reminder is due."""
+
+    from oerf.platform.cadence.policy import parse_duration
+
+    try:
+        seconds = parse_duration(_reminder_after(config)).total_seconds()
+    except Exception:  # noqa: BLE001 - a malformed duration keeps the default
+        seconds = parse_duration(DEFAULT_REMINDER_AFTER).total_seconds()
+    return (from_at.astimezone(UTC) + timedelta(seconds=seconds)).isoformat()
+
+
+def _reminder_recipients(
+    envelope: StepEnvelope,
+    dependencies: StepDependencies,
+    roll_call: Mapping[str, Any],
+    *,
+    accounted: bool,
+    now: datetime,
+) -> list[str]:
+    """Pending residents owed one reminder, or an empty list.
+
+    Fails closed: a missing store, an accounted roll call, a missing or unparsed
+    due time, or a store error all return no recipients so the loop keeps
+    waiting rather than sending a duplicate.
+    """
+
+    if accounted or dependencies.roll_calls is None:
+        return []
+    due = roll_call.get("reminder_due_at")
+    if not isinstance(due, str):
+        return []
+    try:
+        due_at = datetime.fromisoformat(due.replace("Z", "+00:00"))
+    except ValueError:
+        return []
+    matcher = getattr(dependencies.roll_calls, "due_reminders", None)
+    if not callable(matcher):
+        return []
+    try:
+        pending = matcher(
+            envelope.tenant_id,
+            envelope.incident_id,
+            str(roll_call.get("broadcast_id") or BROADCAST_ID),
+            now=now,
+            due_at=due_at,
+        )
+    except Exception:  # noqa: BLE001 - a store error must not block the loop
+        return []
+    return [str(item) for item in pending]
 
 
 @handles("FireAssess")
@@ -631,12 +721,27 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
         except ValueError:
             timed_out = not accounted
     help_count = _help_count(responses, history)
+    reminder_recipients = _reminder_recipients(
+        envelope, dependencies, roll_call, accounted=accounted, now=dependencies.now()
+    )
+    all_recipients = roll_call.get("recipients") if isinstance(roll_call, Mapping) else None
+    targets: list[dict[str, Any]] = []
+    if reminder_recipients and isinstance(all_recipients, list):
+        wanted = set(reminder_recipients)
+        targets = [
+            dict(item)
+            for item in all_recipients
+            if isinstance(item, Mapping) and str(item.get("recipient_id")) in wanted
+        ]
     workflow["verification"] = {
         "accounted_for": accounted,
         "timed_out": timed_out,
         "needs_help": durable_help or help_count > 0,
         "help_count": help_count,
         "checked_at": _now(dependencies),
+        "reminders_due": bool(targets),
+        "reminder_targets": targets,
+        "reminder_message": str(roll_call.get("reminder_message") or "resident_reminder"),
     }
     return apply(
         WorkflowStep(

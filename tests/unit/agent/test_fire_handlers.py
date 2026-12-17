@@ -7,6 +7,8 @@ directly with in-memory ports, the same way the cold-chain handler tests do.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from domains.building_fire_alert.runtime.handlers import _bounded_pending_label, _help_count
 from oerf.platform.agent.context import StepDependencies
 from oerf.platform.agent.handlers import HANDLERS
@@ -469,3 +471,113 @@ def test_roll_call_recipients_carry_a_human_label() -> None:
 
     recipients = result.workflow["roll_call"]["recipients"]
     assert [row["label"] for row in recipients] == ["C-1", "C-2"]
+
+
+class _MutableClock:
+    def __init__(self, start: datetime) -> None:
+        self.current = start
+
+    def __call__(self) -> datetime:
+        return self.current
+
+
+def _broadcast_with_store(clock: _MutableClock):
+    from oerf.platform.channels.roll_call_store import DynamoRollCallStore
+    from tests.unit.support.fake_dynamo import FakeDynamoClient
+
+    store = DynamoRollCallStore(FakeDynamoClient(), "incident", clock=clock)
+    dependencies = _dependencies(
+        {
+            "domain": "building_fire_alert",
+            "version": 1,
+            "safety": {"emergency_numbers": {"IN": {"emergency": "112", "fire": "101"}}},
+        },
+        clock=clock,
+        roll_calls=store,
+    )
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING, "country": "IN"},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    for step in ("FireContext", "FireBroadcast", "FireAssess", "FireCoordinate", "FireAct"):
+        result = HANDLERS[step](result.model_copy(update={"step": step}), dependencies)
+    return result, dependencies, store
+
+
+def test_fire_verify_marks_reminders_due_for_pending_residents() -> None:
+    """K30: after the reminder rung, a silent resident is a reminder target."""
+
+    clock = _MutableClock(NOW)
+    result, dependencies, store = _broadcast_with_store(clock)
+
+    # C-1 replies safe; C-2 stays silent.
+    store.record_response(TENANT, "INC-000001", "roll-call", "C-1", {"intent": "im_safe"})
+
+    advertised = result.model_copy(update={"step": "FireVerify"})
+    early = HANDLERS["FireVerify"](advertised, dependencies)
+    # No deadline passed and before the reminder due time: nothing due yet.
+    assert early.workflow["verification"]["reminders_due"] is False
+
+    clock.current = clock.current + timedelta(seconds=70)
+    later = HANDLERS["FireVerify"](
+        result.model_copy(update={"step": "FireVerify"}), dependencies
+    )
+    assert later.workflow["verification"]["reminders_due"] is True
+    targets = later.workflow["verification"]["reminder_targets"]
+    assert [row["recipient_id"] for row in targets] == ["C-2"]
+    assert later.workflow["verification"]["reminder_message"] == "resident_reminder"
+
+
+def test_fire_reminder_not_repeated_once_sent() -> None:
+    """K30: the reminder is sent once; a second verify does not re-target."""
+
+    clock = _MutableClock(NOW)
+    result, dependencies, store = _broadcast_with_store(clock)
+    store.record_response(TENANT, "INC-000001", "roll-call", "C-1", {"intent": "im_safe"})
+    clock.current = clock.current + timedelta(seconds=70)
+
+    first = HANDLERS["FireVerify"](result.model_copy(update={"step": "FireVerify"}), dependencies)
+    assert first.workflow["verification"]["reminders_due"] is True
+
+    second = HANDLERS["FireVerify"](result.model_copy(update={"step": "FireVerify"}), dependencies)
+    assert second.workflow["verification"]["reminders_due"] is False
+
+
+def test_fire_reminder_uses_no_number_variant_when_country_uncovered() -> None:
+    """K30/S-c: an uncovered-country building reminds with the no-number copy."""
+
+    clock = _MutableClock(NOW)
+    from oerf.platform.channels.roll_call_store import DynamoRollCallStore
+    from tests.unit.support.fake_dynamo import FakeDynamoClient
+
+    store = DynamoRollCallStore(FakeDynamoClient(), "incident", clock=clock)
+    dependencies = _dependencies(clock=clock, roll_calls=store)
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING, "country": "GB"},
+    }
+    result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    for step in ("FireContext", "FireBroadcast", "FireAssess", "FireCoordinate", "FireAct"):
+        result = HANDLERS[step](result.model_copy(update={"step": step}), dependencies)
+
+    assert result.workflow["roll_call"]["message"] == "resident_alert_no_numbers"
+    assert result.workflow["roll_call"]["reminder_message"] == "resident_reminder_no_numbers"
+
+
+def test_fire_verify_does_not_remind_once_accounted() -> None:
+    """K30: an accounted roll call owes no reminder."""
+
+    clock = _MutableClock(NOW)
+    result, dependencies, store = _broadcast_with_store(clock)
+    for contact in ("C-1", "C-2"):
+        store.record_response(TENANT, "INC-000001", "roll-call", contact, {"intent": "im_safe"})
+    clock.current = clock.current + timedelta(seconds=70)
+
+    verified = HANDLERS["FireVerify"](
+        result.model_copy(update={"step": "FireVerify"}), dependencies
+    )
+    assert verified.workflow["verification"]["accounted_for"] is True
+    assert verified.workflow["verification"]["reminders_due"] is False

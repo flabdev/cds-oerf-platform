@@ -74,6 +74,38 @@ class DynamoRollCallStore:
         self._put(roll_call)
         return True
 
+    def due_reminders(
+        self,
+        tenant_id: str,
+        incident_id: str,
+        broadcast_id: str,
+        *,
+        now: datetime,
+        due_at: datetime,
+        max_reminders: int = 1,
+    ) -> tuple[str, ...]:
+        """Pending recipients owed a reminder once ``due_at`` has passed.
+
+        Returns the recipients still unanswered at the first reminder rung and
+        records that one reminder has been sent, so a later loop does not repeat
+        it. An accounted roll call, one past its deadline, or one already
+        reminded returns empty.
+        """
+
+        roll_call = self.get(tenant_id, incident_id, broadcast_id)
+        if roll_call is None:
+            return ()
+        if now < due_at or roll_call.accounted_for or now >= roll_call.deadline:
+            return ()
+        if roll_call.reminders_sent >= max_reminders:
+            return ()
+        pending = roll_call.pending_recipients
+        if not pending:
+            return ()
+        roll_call.reminders_sent += 1
+        self._put(roll_call)
+        return pending
+
     def _put(self, roll_call: RollCall) -> None:
         item = {
             **key(
