@@ -296,26 +296,6 @@ def test_fire_security_notices_use_the_approved_templates() -> None:
             ("Meridian Tower",),
         ),
     ]
-    cases = [
-        (
-            "security_help",
-            "C-T1-SEC",
-            {"resident": "Resident A", "building_name": "Meridian Tower"},
-            ("Resident A", "Meridian Tower"),
-        ),
-        (
-            "security_escalation",
-            "C-T1-SEC",
-            {"pending": "Resident B", "building_name": "Meridian Tower"},
-            ("Meridian Tower", "Resident B"),
-        ),
-        (
-            "all_clear_security",
-            "C-T1-SEC",
-            {"building_name": "Meridian Tower"},
-            ("Meridian Tower",),
-        ),
-    ]
     for message, contact_id, facts, expected_parameters in cases:
         probe = _Probe()
         ports = _ports(probe, MemoryOutbox(clock=lambda: NOW))

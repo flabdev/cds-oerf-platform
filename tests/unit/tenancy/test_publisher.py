@@ -139,6 +139,21 @@ def test_fire_publish_refuses_uncovered_building_country() -> None:
     assert repository.read_version("t3", "building_fire_alert", 1) is None
 
 
+def test_fire_closure_safe_words_are_publishable() -> None:
+    """The pack schema accepts closure.safe_words so a tenant can publish it."""
+
+    repository = DynamoConfigRepository(FakeDynamoClient(), "tenant")
+    repository.register_tenant("t3", ["building_fire_alert"])
+    publisher = ConfigPublisher(repository, clock=_clock)
+    publisher.save_draft(
+        "t3",
+        "building_fire_alert",
+        {"closure": {"safe_words": ["Area clear", "All clear"]}},
+    )
+
+    assert publisher.validate_draft("t3", "building_fire_alert") == []
+
+
 def test_cold_chain_publish_validation_keeps_existing_contract() -> None:
     """S-b: cold-chain defaults pass and invalid ordered ranges still fail."""
 

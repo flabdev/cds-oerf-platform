@@ -103,9 +103,9 @@ def test_fire_broadcast_stores_reply_once_not_per_recipient() -> None:
     """S-e: recipient rows stay small; one reply block lives on the roll call."""
 
     from oerf.platform.agent.handlers import HANDLERS
-    from tests.unit.agent.test_fire_handlers import _dependencies, _envelope
+    from tests.unit.support.fire_handlers import dependencies, envelope
 
-    deps = _dependencies(
+    deps = dependencies(
         {
             "domain": "building_fire_alert",
             "version": 1,
@@ -122,7 +122,7 @@ def test_fire_broadcast_stores_reply_once_not_per_recipient() -> None:
         }
     )
     opened = HANDLERS["FireOpen"](
-        _envelope(
+        envelope(
             "FireOpen",
             domain="building_fire_alert",
             trigger={"metric": "smoke_alarm", "value": 1},
