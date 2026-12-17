@@ -125,6 +125,9 @@ export function App({
   principal,
   incidents,
   metadata,
+  domains = [],
+  selectedDomain = "",
+  onSelectDomain,
   drivers = [],
   onSubmit,
   onSelect,
@@ -602,6 +605,22 @@ export function App({
                   <p className="incident-id">Tenant {selectedTenant}</p>
                   <h2 className="shipment-id">{metadata?.pack?.title || metadata?.domain || "Settings"}</h2>
                 </div>
+                {domains.length > 1 && onSelectDomain ? (
+                  <label className="schema-field">
+                    <span>Domain</span>
+                    <select
+                      aria-label="Domain"
+                      value={selectedDomain || metadata?.domain || ""}
+                      onChange={(event) => onSelectDomain(event.target.value)}
+                    >
+                      {domains.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
               </header>
               <div className="detail-body">
                 <section className="side-panel">

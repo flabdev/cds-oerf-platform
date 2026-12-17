@@ -302,6 +302,7 @@ def test_fire_security_notices_use_the_approved_templates() -> None:
         ports.registry.register_contact("t1", contact_id, "security", OTHER)
         event = _event(message, contact_id=contact_id, **facts)
         event["role"] = "security"
+        event["session_open"] = False
 
         result = send_one_way(event, ports=ports)
 
@@ -310,6 +311,29 @@ def test_fire_security_notices_use_the_approved_templates() -> None:
         assert recipient == OTHER, message
         assert template_id == message, message
         assert parameters == expected_parameters, message
+
+
+def test_security_notice_always_uses_approved_template() -> None:
+    """R5: session fallback was unwired; security notices always use templates."""
+
+    probe = _Probe()
+    ports = _ports(probe, MemoryOutbox(clock=lambda: NOW))
+    ports.registry.register_contact("t1", "C-T1-SEC", "security", OTHER)
+    event = _event(
+        "security_help",
+        contact_id="C-T1-SEC",
+        resident="Resident A",
+        building_name="Meridian Tower",
+    )
+    event["role"] = "security"
+    event["session_open"] = True  # ignored: no caller can prove the session
+
+    result = send_one_way(event, ports=ports)
+
+    assert result["status"] == "simulated"
+    _recipient, _body, template_id, parameters = probe.calls[0]
+    assert template_id == "security_help"
+    assert parameters == ("Resident A", "Meridian Tower")
 
 
 def test_all_clear_resident_notice_uses_the_approved_template() -> None:

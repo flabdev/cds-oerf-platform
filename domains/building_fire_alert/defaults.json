@@ -31,7 +31,6 @@
   },
   "safety": {
     "emergency_numbers": {
-      "default": { "emergency": "112", "fire": "101" },
       "IN": { "emergency": "112", "fire": "101" }
     }
   },
@@ -48,7 +47,12 @@
   "closure": {
     "accounted_for_role": "security",
     "roll_call_roles": ["resident"],
-    "dispositions": ["safe", "false_alarm", "escalated_to_services"]
+    "dispositions": ["safe", "false_alarm", "escalated_to_services"],
+    "answer_role": "resident",
+    "notify_role": "security",
+    "ack_message": "resident_ack",
+    "help_ack_message": "resident_help_ack",
+    "help_message": "security_help"
   },
   "cadence": {
     "resident.safety": "roll_call",

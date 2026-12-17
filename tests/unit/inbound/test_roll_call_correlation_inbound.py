@@ -10,8 +10,9 @@ from oerf.platform.inbound.handler import InboundDependencies, _record_roll_call
 
 
 class _Registry:
-    def __init__(self, contact_id: str | tuple[str, ...]) -> None:
+    def __init__(self, contact_id: str | tuple[str, ...], role: str = "resident") -> None:
         self.contact_ids = (contact_id,) if isinstance(contact_id, str) else contact_id
+        self.role = role
 
     def resolve_sender(self, e164: str) -> SenderResolution:
         return SenderResolution(
@@ -20,7 +21,7 @@ class _Registry:
                 ContactMatch(
                     tenant_id="t3",
                     contact_id=contact_id,
-                    role="resident",
+                    role=self.role,
                     opt_in=True,
                     e164=e164,
                 )
@@ -52,6 +53,14 @@ class _RollCalls:
             "emergency_number": "112",
             "domain": "building_fire_alert",
             "resident_label": "Resident (T3)",
+            "reply": {
+                "answer_role": "resident",
+                "notify_role": "security",
+                "ack_message": "resident_ack",
+                "help_ack_message": "resident_help_ack",
+                "help_message": "security_help",
+                "safe_words": ["Area clear"],
+            },
         }
 
     def pending_matches(self, tenant_id: str, recipient_id: str) -> list[dict]:
@@ -82,13 +91,14 @@ def _dependencies(
     pending: list[dict] | None = None,
     *,
     router: _Router | None = None,
+    role: str = "resident",
 ) -> InboundDependencies:
     # The reply path returns before these unrelated stores are used.
     return InboundDependencies(
         dedupe=SimpleNamespace(),
         engagements=SimpleNamespace(),
         callbacks=SimpleNamespace(),
-        registry=_Registry(registry_contact),
+        registry=_Registry(registry_contact, role),
         roll_calls=_RollCalls(pending=pending),
         channel_router=router,
     )
@@ -103,6 +113,20 @@ def test_quoted_resident_reply_records_safe_intent_without_task_token() -> None:
     assert disposition == "roll_call"
     assert deps.roll_calls.recorded == [
         ("t3", "INC-000001", "roll-call", "C-T3-RES", {"intent": safety_intent("I'm safe")})
+    ]
+
+
+def test_pack_declared_safe_word_maps_to_accounted_for() -> None:
+    """A pack-declared safe answer is honored only for the configured role."""
+
+    deps = _dependencies(registry_contact="C-T3-RES", role="resident")
+    message = SimpleNamespace(sender="+15550100021", text="Area clear")
+
+    disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
+
+    assert disposition == "roll_call"
+    assert deps.roll_calls.recorded == [
+        ("t3", "INC-000001", "roll-call", "C-T3-RES", {"intent": "im_safe"})
     ]
 
 
@@ -124,7 +148,7 @@ def test_unmapped_quote_falls_through_when_sender_has_one_pending_roll_call() ->
         "recipient_id": "C-T3-RES",
     }]
     deps = _dependencies(pending=pending)
-    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+    message = SimpleNamespace(sender="+910000000201", text="SAFE")
 
     disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
 
@@ -150,7 +174,7 @@ def test_unmapped_quote_with_shared_number_and_two_residents_fails_closed() -> N
         },
     ]
     deps = _dependencies(registry_contact=("C-T3-RES", "C-T3-RES2"), pending=pending)
-    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+    message = SimpleNamespace(sender="+910000000201", text="SAFE")
 
     disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
 
@@ -174,7 +198,7 @@ def test_unmapped_quote_with_multiple_incidents_fails_closed() -> None:
         },
     ]
     deps = _dependencies(pending=pending)
-    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+    message = SimpleNamespace(sender="+910000000201", text="SAFE")
 
     disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
 
@@ -197,7 +221,7 @@ def _router_for(monkeypatch) -> _Router:
 def test_safe_reply_acknowledges_the_resident(monkeypatch) -> None:
     router = _router_for(monkeypatch)
     deps = _dependencies(router=router)
-    message = SimpleNamespace(sender="+919654555042", text="SAFE")
+    message = SimpleNamespace(sender="+910000000201", text="SAFE")
 
     disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
 
@@ -214,7 +238,7 @@ def test_safe_reply_acknowledges_the_resident(monkeypatch) -> None:
 def test_help_reply_acknowledges_the_resident_and_alerts_security(monkeypatch) -> None:
     router = _router_for(monkeypatch)
     deps = _dependencies(router=router)
-    message = SimpleNamespace(sender="+919654555042", text="HELP")
+    message = SimpleNamespace(sender="+910000000201", text="HELP")
 
     disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
 

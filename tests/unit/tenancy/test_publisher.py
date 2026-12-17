@@ -116,6 +116,127 @@ def test_publish_is_immutable_and_pins_open_incidents() -> None:
     ).excursion_allowance_min == 45
 
 
+def test_fire_publish_refuses_uncovered_building_country() -> None:
+    """S-b: a GB building cannot publish fire numbers that only cover IN."""
+
+    repository = DynamoConfigRepository(FakeDynamoClient(), "tenant")
+    repository.register_tenant("t3", ["building_fire_alert"])
+    repository._client.put_item(
+        TableName="tenant",
+        Item={
+            **key("TENANT#t3", "SHIPMENT#BLD-GB"),
+            "tenant_id": s("t3"),
+            "country": s("GB"),
+        },
+    )
+    publisher = ConfigPublisher(repository, clock=_clock)
+
+    issues = publisher.validate_draft("t3", "building_fire_alert")
+
+    assert any("building country GB" in issue.message for issue in issues)
+    with pytest.raises(ConfigInvalid, match="building country GB"):
+        publisher.publish("t3", "building_fire_alert", published_by="tenant_admin")
+    assert repository.read_version("t3", "building_fire_alert", 1) is None
+
+
+def test_fire_closure_safe_words_are_publishable() -> None:
+    """The pack schema accepts closure.safe_words so a tenant can publish it."""
+
+    repository = DynamoConfigRepository(FakeDynamoClient(), "tenant")
+    repository.register_tenant("t3", ["building_fire_alert"])
+    publisher = ConfigPublisher(repository, clock=_clock)
+    publisher.save_draft(
+        "t3",
+        "building_fire_alert",
+        {"closure": {"safe_words": ["Area clear", "All clear"]}},
+    )
+
+    assert publisher.validate_draft("t3", "building_fire_alert") == []
+
+
+def test_cold_chain_publish_validation_keeps_existing_contract() -> None:
+    """S-b: cold-chain defaults pass and invalid ordered ranges still fail."""
+
+    publisher, _repository = _publisher()
+    assert publisher.validate_draft("t2", "cold_chain_excursion") == []
+    publisher.save_draft("t2", "cold_chain_excursion", _profiles(45, range_c=[8, 2]))
+    issues = publisher.validate_draft("t2", "cold_chain_excursion")
+    assert issues
+    assert any("range_c" in issue.message for issue in issues)
+
+
+def test_fire_publish_checks_profile_country_fallback() -> None:
+    """S-a: a country-less building inherits PROFILE country at runtime."""
+
+    repository = DynamoConfigRepository(FakeDynamoClient(), "tenant")
+    repository.register_tenant("t3", ["building_fire_alert"])
+    repository._client.put_item(
+        TableName="tenant",
+        Item={
+            **key("TENANT#t3", "PROFILE"),
+            "tenant_id": s("t3"),
+            "document": s(json.dumps({"country": "GB"})),
+        },
+    )
+    repository._client.put_item(
+        TableName="tenant",
+        Item={
+            **key("TENANT#t3", "SHIPMENT#BLD-NO-COUNTRY"),
+            "tenant_id": s("t3"),
+            "building": s("North Tower"),
+        },
+    )
+    publisher = ConfigPublisher(repository, clock=_clock)
+
+    issues = publisher.validate_draft("t3", "building_fire_alert")
+
+    assert any("building country GB" in issue.message for issue in issues)
+
+
+def test_fire_publish_lookup_failure_is_allowed_only_for_safe_runtime_wording() -> None:
+    """S-a: a failed country lookup cannot invent a country/number at runtime."""
+
+    from domains.building_fire_alert.runtime.config import as_fire, validate_publish
+    from oerf.platform.tenancy.config_resolver import (
+        PLATFORM_SCHEMA,
+        FileConfigRepository,
+        PlatformConfig,
+        ResolvedDocument,
+        split_config,
+        validate_config_sections,
+    )
+
+    files = FileConfigRepository()
+    merged = files.read_defaults("building_fire_alert")
+    platform_data, section = split_config(merged)
+    validate_config_sections(
+        platform_data,
+        section,
+        platform_schema=PLATFORM_SCHEMA,
+        domain_schema=files.read_domain_schema("building_fire_alert"),
+        pack_id="building_fire_alert",
+    )
+    document = ResolvedDocument(
+        tenant_id="t3",
+        platform=PlatformConfig.model_validate(platform_data),
+        section=section,
+    )
+    config = as_fire(document)
+    assert validate_publish(
+        config,
+        tenant_id="t3",
+        countries=frozenset(),
+        country_lookup_complete=False,
+    ) == []
+    issues = validate_publish(
+        config,
+        tenant_id="t3",
+        countries=frozenset({"GB"}),
+        country_lookup_complete=True,
+    )
+    assert any("building country GB" in issue for issue in issues)
+
+
 def _publisher() -> tuple[ConfigPublisher, DynamoConfigRepository]:
     repository = DynamoConfigRepository(FakeDynamoClient(), "tenant")
     repository.register_tenant("t2", ["cold_chain_excursion"])

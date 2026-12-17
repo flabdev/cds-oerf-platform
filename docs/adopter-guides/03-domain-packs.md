@@ -34,7 +34,7 @@ must be a plain name (no slashes). Files, using the fire pack as the example:
 | `cadence.json` + `cadence_schema.json` | yes | Reminder/escalation ladders and their schema. |
 | `messages.json` | yes | The message catalog by logical name. |
 | `steps/*.py` | with `workflow.json` | One entry point per step phase. |
-| `schema.json` | see below | The **legacy** whole-document schema. The publisher still needs it. |
+| `schema.json` | no | The **legacy** whole-document schema. Superseded by `domain_schema.json`; a new pack does not need it. |
 
 `domains/__init__.py` makes `domains` an importable package so the JSON ships
 with the install.
@@ -281,21 +281,46 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 - Cold chain keeps `steps/workflow_stub.py` for the offline simulator and unit
   fixtures; no deployed task invokes it.
 
-## What the publisher still needs
+## What the publisher needs
 
 `ConfigPublisher` (`oerf/platform/tenancy/publisher.py`) validates a draft
-against the pack's **legacy** `schema.json` before publishing a version
-(`read_schema` reads `domains/<id>/schema.json`). `schema.json` is the old
-whole-document schema; `domain_schema.json` is the newer section schema that
-`get_config` resolves against.
+against the pack's **section** schema before publishing a version
+(`read_domain_schema` reads the file named by `pack.json` `domain_schema`), then
+runs the pack's config adapter for the typed checks the schema cannot express,
+and finally the pack's optional `validate_publish` hook. A pack therefore needs
+`pack.json` `domain_schema`, `defaults.json`, and its config adapter. The
+legacy whole-document `schema.json` is no longer required; the cold-chain pack
+still ships one for older callers, but it is not read on the publish path.
 
-The cold-chain pack ships both. The **fire pack ships only
-`domain_schema.json`**, so `ConfigPublisher` cannot publish its config and a
-fire tenant's config resolves from the packaged files instead of published
-DynamoDB rows. `scripts/seed_runtime` skips a pack with no `schema.json`
-(`_publisher_has_schema`). If you want published config v2 for a new pack
-today, add a `schema.json` that validates the whole document. This is a known
-gap, not a bug in your pack.
+The fire pack ships only `domain_schema.json` and publishes normally. Its
+`safety.emergency_numbers` must cover every known building/profile country, or
+`validate_publish` refuses the publish (see below).
+
+The fire pack also ships a no-number alert template and message for countries
+without an emergency-number entry. The direct `SendRollCall` state selects it
+when `context.safety.has_numbers` is false. A no-number reminder variant is in
+the catalog but is not selected by the current fire ASL because reminder
+scheduling is not launched there; do not rely on it until cadence scheduling is
+wired to the same flag.
+
+## Publish-time checks (`validate_publish`)
+
+A pack's config-adapter module may define:
+
+```python
+def validate_publish(config, *, tenant_id: str, countries: frozenset[str]) -> list[str]:
+    """Return human-readable reasons the configuration must not be published."""
+```
+
+The publisher calls the hook with the typed pack config, tenant id, and every
+`country` named by the tenant's building/entity rows plus the tenant `PROFILE`
+country used as fallback. A non-empty return blocks publish and is shown to the
+operator.     `country` named by tenant building/entity rows and the tenant `PROFILE`
+    country used as fallback. If this lookup fails, publish is allowed only
+    because runtime emits the safe no-number wording; it does not guess a
+    country or number. The fire
+pack refuses a known building country with no emergency-number entry. A pack
+with no hook publishes unchanged.
 
 ## Checklist for a new pack
 

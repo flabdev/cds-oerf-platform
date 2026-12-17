@@ -121,6 +121,7 @@ def _remember_roll_call_correlations(
     domain = event.get("domain")
     domain = domain.strip() if isinstance(domain, str) else ""
     labels = _recipient_labels(event.get("recipients"))
+    reply = event.get("reply") if isinstance(event.get("reply"), dict) else {}
     try:
         from oerf.platform.channels.roll_call_correlation import DynamoRollCallCorrelation
 
@@ -142,6 +143,7 @@ def _remember_roll_call_correlations(
                 emergency_number=emergency_number,
                 domain=domain,
                 resident_label=labels.get(recipient_id, ""),
+                reply=reply,
             )
     except Exception:  # noqa: BLE001 - correlation is best-effort, never fails the send
         log(logger, logging.WARNING, "roll-call correlation write failed", outcome="error")

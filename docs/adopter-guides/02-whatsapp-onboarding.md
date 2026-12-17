@@ -12,12 +12,14 @@ The channel readiness and secret reference is
 ## What is real today
 
 - The template catalog is `scripts/whatsapp/templates.json`. It is the wording
-  to approve, marked `_source` "Notion page 20". Twenty Utility templates,
-  category `UTILITY`, language `en`.
-- **No template in this repository has been submitted to Meta.** The operator
-  tool exists and lints and submits, but submission is an account-owner step
-  that has not been done. Until Meta approves the names, a live WhatsApp send
-  is not possible.
+  to approve: 29 Utility templates, category `UTILITY`, language `en` (20 were
+  approved first; later fire/security and no-number variants were added).
+- **Approved templates are live; the newest fire templates may still be
+  pending.** The operator tool lints, submits and reports status
+  (`python -m scripts.whatsapp.templates status`). A template that Meta has not
+  yet approved cannot be sent live; check the status command before promising a
+  live send. Session messages (the `audience_join_*`, `judge_welcome`, and
+  `sandbox_full` acknowledgements) are not templates at all.
 - Sender identity is the End User Messaging Social **phone number id**, not an
   E.164. The router and the inbound handler read the SSM parameter
   `/oerf/whatsapp/phone-number-id` (`/oerf/dev/whatsapp/phone-number-id` on

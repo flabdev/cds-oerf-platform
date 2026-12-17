@@ -103,6 +103,47 @@ class DynamoConfigRepository:
             return None
         return _document(item)
 
+    def shipment_countries(self, tenant_id: str) -> set[str]:
+        """Every building country and the fallback tenant-profile country.
+
+        FireContext uses the building country first and falls back to PROFILE.
+        Validate both at publish time so a country-less building cannot evade
+        the emergency-number coverage check (S-a).
+        """
+
+        context = TenantContext(tenant_id=tenant_id)
+        countries: set[str] = set()
+        profile = self._load(f"TENANT#{context.tenant_id}", "PROFILE")
+        if profile is not None:
+            document = _document(profile)
+            if document is not None:
+                country = document.get("country")
+                if isinstance(country, str) and country.strip():
+                    countries.add(country.strip().upper())
+        start: dict[str, Any] | None = None
+        while True:
+            request: dict[str, Any] = {
+                "TableName": self._table,
+                "KeyConditionExpression": "#pk = :pk AND begins_with(#sk, :prefix)",
+                "ExpressionAttributeNames": {"#pk": "pk", "#sk": "sk"},
+                "ExpressionAttributeValues": {
+                    ":pk": s(f"TENANT#{context.tenant_id}"),
+                    ":prefix": s("SHIPMENT#"),
+                },
+            }
+            if start is not None:
+                request["ExclusiveStartKey"] = start
+            response = self._client.query(**request)
+            for item in response.get("Items", []):
+                for name in ("country", "country_code"):
+                    value = item.get(name)
+                    raw = value.get("S") if isinstance(value, Mapping) else None
+                    if isinstance(raw, str) and raw.strip():
+                        countries.add(raw.strip().upper())
+            start = response.get("LastEvaluatedKey")
+            if not start:
+                return countries
+
     def _load(self, pk: str, sk: str) -> Item | None:
         loaded = self._client.get_item(TableName=self._table, Key=key(pk, sk))
         item = loaded.get("Item")

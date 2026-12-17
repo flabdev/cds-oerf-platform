@@ -28,14 +28,15 @@ Read these before you promise a demo to anyone:
 - **Mocked channels work.** A deploy with `channels:live` off sets
   `USE_MOCK_WHATSAPP`, `USE_MOCK_SMS`, and `USE_MOCK_EMAIL` to `true`, and a
   simulated send is recorded as `simulated`, never as a delivery.
-- **WhatsApp templates are not submitted to Meta.** The catalog in
-  `scripts/whatsapp/templates.json` is the wording to approve, but no copy in
-  this repository has been submitted. Live WhatsApp sends need Meta approval
-  first. See [provider-onboarding.md](../provider-onboarding.md).
-- **A new pack still needs the legacy `schema.json`** for `ConfigPublisher` to
-  publish its tenant config. Without it, a tenant's config for that pack
-  resolves from the packaged files instead of published DynamoDB rows. See
-  [Author a domain pack](03-domain-packs.md#what-the-publisher-still-needs).
+- **WhatsApp templates track Meta approval.** The catalog in
+  `scripts/whatsapp/templates.json` is the wording to approve; check
+  `python -m scripts.whatsapp.templates status` for which of the 29 are
+  approved on your WABA. A template Meta has not approved cannot be sent live.
+  See [provider-onboarding.md](../provider-onboarding.md).
+- **Packs publish through `domain_schema.json`.** `ConfigPublisher` validates a
+  tenant's config against the pack's section schema and config adapter, not the
+  legacy whole-document `schema.json`. See
+  [Author a domain pack](03-domain-packs.md#what-the-publisher-needs).
 - **No channel is production-ready.** `channel_readiness` never returns
   `production_ready`; it returns `simulated`, `not_configured`, or
   `external_approval`.

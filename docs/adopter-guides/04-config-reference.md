@@ -76,9 +76,10 @@ packaged files.
 ## Publishing and snapshot
 
 - **Publishing validates against the pack's schema.** `ConfigPublisher` saves a
-  draft, merges it over the pack defaults, validates it against the legacy
-  `schema.json`, and, if clean, writes a new immutable version row and moves
-  the `ACTIVE` pointer. The result is
+  draft, merges it over the pack defaults, validates it against the pack's
+  `domain_schema` (the file named by `pack.json`), runs the pack's config
+  adapter and its optional `validate_publish` hook, and, if clean, writes a new
+  immutable version row and moves the `ACTIVE` pointer. The result is
   `{tenant_id, domain, config_version, status, published_at, published_by,
   previous_version}`.
 - **Opening an incident pins the versions it uses.** The incident stores
@@ -97,9 +98,11 @@ key is never in the model; it is the SSM parameter named by `JEV_API_KEY_PARAM`.
 Jev is asked only when that parameter is set, the question enables Jev, and
 consent is true. AgentCore is asked only when `AGENTCORE_ENABLED` is `true` and
 the question enables it. Proposers run in `proposer_order`. Only
-`critical_field` currently has a closed proposer vocabulary and validator; a
-tenant with no published `decision_model` keeps the deployment flags. See
-[interfaces.md](../interfaces.md) v1.73 and
+`critical_field` currently has a closed proposer vocabulary and validator. A
+tenant that has **not** published `decision_model` keeps the deployment flags
+for AgentCore, but **Jev stays off**: Jev needs recorded egress consent, which
+only a published `decision_model` with `data_egress_consent: true` provides. See
+[interfaces.md](../interfaces.md) v1.75 and
 [ADR-043](../adr/ADR-043-jev-reply-classifier.md).
 
 `QUESTION#{policy}#v{n}` with `QUESTION#{policy}#ACTIVE` holds keywords,
@@ -116,6 +119,7 @@ and Interpret resolves against that pinned version.
   cold-chain literals in the runtime are the K28 work.
 - **`CHANNELS#{country}`** supplies channel order, sender, and template
   language; the router keeps only the channels registered for that country.
-- **A new pack needs a legacy `schema.json`** for `ConfigPublisher` to publish
-  its `CONFIG#` rows. Without it, config resolves from files. See
-  [Author a domain pack](03-domain-packs.md#what-the-publisher-still-needs).
+- **A new pack publishes through `domain_schema.json`.** `ConfigPublisher`
+  validates against the pack's section schema (named by `pack.json`) and its
+  config adapter; the legacy `schema.json` is not required. See
+  [Author a domain pack](03-domain-packs.md#what-the-publisher-needs).

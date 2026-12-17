@@ -42,7 +42,7 @@ from oerf.platform.channels.address import (
     driver_demo_number_name,
 )
 from oerf.platform.storage.dynamo import canonical_e164, contact_sk, key, phone_pk, s, text
-from oerf.platform.tenancy.config_errors import ConfigInvalid
+from oerf.platform.tenancy.config_errors import ConfigInvalid, DomainNotFound
 from oerf.platform.tenancy.dynamo_config import DynamoConfigRepository
 from oerf.platform.tenancy.publisher import ConfigPublisher
 from scripts._stage import add_stage_argument, remember_stage, require_stack, resolve_stage
@@ -569,9 +569,8 @@ def _publish_config(
 ) -> int:
     """Publish each ``domains/*.json`` override this tenant ships.
 
-    Cold-chain tenants publish ``cold_chain_excursion``. A second pack is
-    published the same way when its pack carries the legacy ``schema.json``
-    the publisher validates against; a pack without one is left to the file
+    Every pack is published the same way when it ships a section schema
+    (``pack.json`` ``domain_schema``); a pack without one is left to the file
     repository, which ingest reads. The return value counts the domains that
     changed.
     """
@@ -607,11 +606,16 @@ def _domain_documents(seed: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 
 
 def _publisher_has_schema(repository: DynamoConfigRepository, domain: str) -> bool:
-    """True when the legacy publisher can validate this pack."""
+    """True when the pack has a section schema the publisher can validate.
+
+    The publisher validates against ``read_domain_schema`` (the file named by
+    ``pack.json``), not the legacy ``schema.json``. A pack that ships a section
+    schema publishes; one without is left to the file repository.
+    """
 
     try:
-        repository.read_schema(domain)
-    except ConfigInvalid:
+        repository.read_domain_schema(domain)
+    except (ConfigInvalid, DomainNotFound):
         return False
     return True
 

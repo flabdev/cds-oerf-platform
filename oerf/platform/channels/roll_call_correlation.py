@@ -14,6 +14,8 @@ The row carries only ids and the recipient id: never a phone number or a body.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -40,6 +42,7 @@ class DynamoRollCallCorrelation:
         emergency_number: str = "",
         domain: str = "",
         resident_label: str = "",
+        reply: Mapping[str, Any] | None = None,
     ) -> None:
         now = epoch_seconds(self._clock())
         item: dict[str, Any] = {
@@ -59,6 +62,12 @@ class DynamoRollCallCorrelation:
             item["domain"] = s(domain)
         if resident_label:
             item["resident_label"] = s(resident_label)
+        # S2: the pack declares the answer role and the reply message names, so
+        # inbound does not hard-code "resident"/"security" or the fire message
+        # names. The whole block is one JSON string.
+        reply_document = _clean_reply(reply)
+        if reply_document:
+            item["reply"] = s(json.dumps(reply_document, sort_keys=True))
         self._client.put_item(TableName=self._table, Item=item)
         # A quoted reply carries Meta's wamid, which may not be the EUM
         # messageId used above. Keep a recipient index for the safe, unique
@@ -84,6 +93,8 @@ class DynamoRollCallCorrelation:
                 index["domain"] = s(domain)
             if resident_label:
                 index["resident_label"] = s(resident_label)
+            if reply_document:
+                index["reply"] = s(json.dumps(reply_document, sort_keys=True))
             self._client.put_item(TableName=self._table, Item=index)
         except Exception:
             pass
@@ -109,6 +120,7 @@ class DynamoRollCallCorrelation:
             "resident_label": (
                 text(item["resident_label"]) if item.get("resident_label") else ""
             ),
+            "reply": _reply_document(item.get("reply")),
         }
 
     def pending_for_recipient(self, tenant_id: str, recipient_id: str) -> list[dict[str, str]]:
@@ -153,6 +165,7 @@ class DynamoRollCallCorrelation:
                     "resident_label": (
                         text(item["resident_label"]) if item.get("resident_label") else ""
                     ),
+                    "reply": _reply_document(item.get("reply")),
                 })
             start = response.get("LastEvaluatedKey")
             if not start:
@@ -165,6 +178,51 @@ def _recipient_pk(tenant_id: str, recipient_id: str) -> str:
 
 def _recipient_sk(incident_id: str, broadcast_id: str) -> str:
     return f"INC#{incident_id}#BROADCAST#{broadcast_id}"
+
+
+#: The keys the pack may set on a roll-call correlation's ``reply`` block (S2):
+#: the role that answers, the roles to notify on help, and the logical message
+#: names inbound uses for the acknowledgement and the security alert.
+_REPLY_KEYS = (
+    "answer_role",
+    "notify_role",
+    "ack_message",
+    "help_ack_message",
+    "help_message",
+    "safe_words",
+)
+
+
+def _clean_reply(reply: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Keep only known pack-declared reply fields in safe string shapes."""
+
+    if not isinstance(reply, Mapping):
+        return {}
+    cleaned: dict[str, Any] = {}
+    for name in _REPLY_KEYS:
+        value = reply.get(name)
+        if isinstance(value, str) and value.strip():
+            cleaned[name] = value.strip()
+        elif name == "safe_words" and isinstance(value, list):
+            words = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+            if words:
+                cleaned[name] = words
+    return cleaned
+
+
+def _reply_document(attribute: Any) -> dict[str, str]:
+    """Decode the stored ``reply`` JSON string into the same clean mapping."""
+
+    if not isinstance(attribute, Mapping):
+        return {}
+    raw = attribute.get("S") if "S" in attribute else attribute
+    if not isinstance(raw, str) or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    return _clean_reply(parsed)
 
 
 #: The closed vocabulary a resident reply maps onto. B1: ``ok``/``okay`` are

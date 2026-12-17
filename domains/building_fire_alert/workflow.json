@@ -516,6 +516,12 @@
       }
     },
     "handlers": "domains.building_fire_alert.runtime.handlers",
-    "config_adapter": "domains.building_fire_alert.runtime.config:as_fire"
+    "config_adapter": "domains.building_fire_alert.runtime.config:as_fire",
+    "data_access": {
+      "fire_context": ["query_tenant"],
+      "fire_broadcast": ["query_tenant"],
+      "fire_assess": ["query_tenant"],
+      "fire_no_response": ["query_tenant"]
+    }
   }
 }

@@ -20,9 +20,49 @@ _FACILITY_AND_REOPEN = ("facility_request", "facility_reminder", "reopen_alert")
 _SUPERVISOR_ESCALATION = ("supervisor_escalation",)
 
 
-def test_catalog_has_the_twenty_page_20_templates():
-    assert len(TEMPLATES) == 27
-    assert len({t.name for t in TEMPLATES}) == 27
+def test_catalog_has_29_templates():
+    assert len(TEMPLATES) == 29
+    assert len({t.name for t in TEMPLATES}) == 29
+
+
+_FIRE_TEMPLATE_BACKED = {
+    # logical message -> (approved template name, button labels)
+    "resident_alert": ("oerf_resident_alert", ["Safe", "Help"]),
+    "resident_alert_no_numbers": (
+        "oerf_resident_alert_no_numbers",
+        ["Safe", "Help"],
+    ),
+    "resident_reminder": ("oerf_resident_reminder", ["Safe", "Help"]),
+    "resident_reminder_no_numbers": (
+        "oerf_resident_reminder_no_numbers",
+        ["Safe", "Help"],
+    ),
+    "security_rollcall": ("oerf_security_rollcall", ["Area clear", "Need help"]),
+    "all_clear": ("oerf_all_clear", []),
+}
+
+
+def test_fire_resident_and_security_catalog_matches_the_templates() -> None:
+    """S7: the fire messages the router renders equal their approved templates.
+
+    ``resident_alert``, ``resident_reminder``, ``security_rollcall`` and
+    ``all_clear`` are sent as Meta templates, so their catalog body must
+    byte-for-byte match the approved body with ``{{n}}`` stand-ins. A drift here
+    means the operator approved wording the router does not actually send.
+    """
+
+    fire_messages = json.loads(
+        (find_repo_root() / "domains" / "building_fire_alert" / "messages.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    by_name = {item.name: item for item in TEMPLATES}
+    for logical, (template_name, buttons) in _FIRE_TEMPLATE_BACKED.items():
+        template = by_name[template_name]
+        whatsapp = fire_messages["messages"][logical]["whatsapp"]
+        assert _meta_body(whatsapp) == template.body, logical
+        assert template.category == "UTILITY", logical
+        assert [button["text"] for button in template.buttons] == buttons, logical
 
 
 def test_fire_security_templates_match_the_fire_message_catalog() -> None:

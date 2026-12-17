@@ -25,6 +25,20 @@ repository admin.
       `HANDOFF_OERF_MULTI_TENANT.md`, `task_exports/`,
       `DELETE-ME/`, `boundary-check.txt`, `handler-check.txt`, and early
       commits carrying the internal AWS account id.
+- [ ] The hackathon judge login is disabled or rotated (V2). gitleaks does not
+      reliably catch a password written in plain prose, so confirm it by hand:
+      the Cognito user is disabled (or its password rotated and the old value
+      invalidated) on every deployed stage before the tag. Record the
+      confirmation in `docs/security/findings.md`.
+- [ ] The real-looking test number replaced by #143 is purged from reachable
+      Git history (M3). Its exact value is in the repository administrator's
+      external purge list, not in this repository. Confirm no other real number
+      remains using the external list during the history audit.
+- [ ] The fire-security templates `oerf_security_help`,
+      `oerf_security_escalation`, `oerf_all_clear_security`, and the
+      no-number resident templates are `APPROVED` on the target WABA. Verify with
+      `python -m scripts.whatsapp.templates status --stage dev --profile <profile>`
+      before a dev fire walk; repeat on main before enabling live channels.
 - [ ] No open PR targets `develop` that is not yet merged.
 
 ## 2. Backup (repository admin)

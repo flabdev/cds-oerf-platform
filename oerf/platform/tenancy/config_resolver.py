@@ -57,7 +57,9 @@ class TriggerConfig(BaseModel):
     debounce_readings: int
 
 
-#: A pack-style reason code (``SMOKE_DETECTED``, ``HC-014``). B7.
+#: A pack-style reason code (``SMOKE_DETECTED``, ``HEAT_ALARM``). B7: uppercase
+#: letters, digits and underscores, starting with a letter. A hyphenated audit
+#: id such as ``HC-014`` does not match and is rejected.
 _REASON_CODE = re.compile(r"^[A-Z][A-Z0-9_]+$")
 
 
@@ -76,7 +78,8 @@ class GenericTriggerConfig(BaseModel):
     def supported_reason_code(cls, value: str) -> str:
         # The reason code is opaque routing data the pack supplies; the platform
         # does not enumerate a domain's codes. B7: require a pack-style code
-        # (``SMOKE_DETECTED``, ``HC-014``) rather than free text or an audit row id.
+        # (``SMOKE_DETECTED``) rather than free text or a hyphenated audit row id
+        # (``HC-014``, which the pattern rejects).
         if not isinstance(value, str) or not _REASON_CODE.fullmatch(value.strip()):
             raise ValueError("reason_code must match ^[A-Z][A-Z0-9_]+$")
         return value.strip()

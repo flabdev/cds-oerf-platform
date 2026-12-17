@@ -50,6 +50,26 @@ class FireClosure(BaseModel):
     accounted_for_role: str
     dispositions: list[str]
     roll_call_roles: list[str] = Field(default_factory=lambda: ["resident"])
+    # S2: the roles and logical message names inbound uses for the reply path.
+    # Defaults keep the fire behaviour when a pack omits them.
+    answer_role: str = "resident"
+    notify_role: str = "security"
+    ack_message: str = "resident_ack"
+    help_ack_message: str = "resident_help_ack"
+    help_message: str = "security_help"
+    safe_words: list[str] = Field(default_factory=list)
+
+    def reply_block(self) -> dict[str, Any]:
+        """The reply fields stored on a roll-call correlation (S2)."""
+
+        return {
+            "answer_role": self.answer_role,
+            "notify_role": self.notify_role,
+            "ack_message": self.ack_message,
+            "help_ack_message": self.help_ack_message,
+            "help_message": self.help_message,
+            "safe_words": list(self.safe_words),
+        }
 
 
 class FireEmergencyNumbers(BaseModel):
@@ -62,19 +82,25 @@ class FireEmergencyNumbers(BaseModel):
 
 
 class FireSafety(BaseModel):
-    """The pack's per-country emergency numbers, resolved at FireContext."""
+    """The pack's per-country emergency numbers, resolved at FireContext.
+
+    There is deliberately no ``default`` entry (M2): a missing country must not
+    silently fall back to India's numbers. A life-safety notice for a country
+    the pack does not cover carries no number and says "call your local
+    emergency number" instead.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     emergency_numbers: dict[str, FireEmergencyNumbers]
 
     def for_country(self, country: str | None) -> FireEmergencyNumbers | None:
-        """The numbers for ``country``, else the ``default`` entry, else None."""
+        """The numbers for this country, or ``None`` when the pack has none."""
 
         code = (country or "").strip().upper()
-        if code and code in self.emergency_numbers:
-            return self.emergency_numbers[code]
-        return self.emergency_numbers.get("default")
+        if not code:
+            return None
+        return self.emergency_numbers.get(code)
 
 
 class FireConfig(BaseModel):
@@ -123,3 +149,36 @@ def as_fire(document: ResolvedDocument) -> FireConfig:
         )
     except ValidationError as exc:
         raise ConfigInvalid(str(exc)) from exc
+
+
+def validate_publish(
+    config: FireConfig,
+    *,
+    tenant_id: str,
+    countries: frozenset[str],
+    country_lookup_complete: bool = True,
+) -> list[str]:
+    """M2: refuse publication when a known building country has no number.
+
+    If the country lookup fails, publish is allowed because runtime emits safe
+    generic wording ("your local emergency number") and never guesses a number.
+    """
+
+    if not country_lookup_complete:
+        # Runtime uses the safe no-number wording when country data is absent.
+        return []
+    safety = config.safety
+    if safety is None:
+        return ["fire configuration has no safety.emergency_numbers"]
+    missing = sorted(
+        country
+        for country in countries
+        if safety.for_country(country) is None
+    )
+    if not missing:
+        return []
+    return [
+        "no emergency number for building country "
+        f"{country}: add it to safety.emergency_numbers before publishing"
+        for country in missing
+    ]

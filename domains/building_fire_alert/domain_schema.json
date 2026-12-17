@@ -62,6 +62,7 @@
       "properties": {
         "emergency_numbers": {
           "type": "object",
+          "minProperties": 1,
           "additionalProperties": {
             "type": "object",
             "additionalProperties": false,
@@ -71,7 +72,8 @@
               "fire": { "type": "string", "minLength": 1 }
             }
           }
-        }
+        },
+        "no_numbers": { "type": "string", "minLength": 1 }
       }
     },
     "questions": {
@@ -117,6 +119,15 @@
           "type": "array",
           "minItems": 1,
           "items": { "enum": ["safe", "false_alarm", "escalated_to_services"] }
+        },
+        "answer_role": { "type": "string", "minLength": 1 },
+        "notify_role": { "type": "string", "minLength": 1 },
+        "ack_message": { "type": "string", "minLength": 1 },
+        "help_ack_message": { "type": "string", "minLength": 1 },
+        "help_message": { "type": "string", "minLength": 1 },
+        "safe_words": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
         }
       }
     },

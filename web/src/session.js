@@ -161,8 +161,11 @@ export function exchangeOnce(args) {
   return exchangeFlight.promise;
 }
 
-export async function loadDeskMetadata(apiUrl, token, fetchImpl = fetch) {
-  return apiResult(apiUrl, token, "/desk/metadata", { method: "GET" }, fetchImpl);
+export async function loadDeskMetadata(apiUrl, token, fetchImpl = fetch, domain = "") {
+  // S3: pass ?domain= so a tenant subscribed to more than one domain resolves
+  // the chosen one, not always the first.
+  const query = domain ? `?domain=${encodeURIComponent(domain)}` : "";
+  return apiResult(apiUrl, token, `/desk/metadata${query}`, { method: "GET" }, fetchImpl);
 }
 
 export async function loadDrivers(apiUrl, token, fetchImpl = fetch) {

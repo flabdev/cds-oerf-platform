@@ -124,6 +124,74 @@ python -m scripts.migrate_tenant_domains --stage dev --profile <profile> --apply
 
 Main is the same command with `--stage main` and `ALLOW_MAIN=1`.
 
+Before the next dev fire walk, complete these in order:
+
+1. Run `python -m scripts.audit_reason_codes --profile <profile> --stage dev` now;
+   repeat with `--stage main` before the main deploy.
+2. Run `python -m scripts.whatsapp.templates status --stage dev --profile <profile>`
+   and confirm the five review-added templates are `APPROVED` on the WABA:
+   `oerf_security_help`, `oerf_security_escalation`, `oerf_all_clear_security`,
+   `oerf_resident_alert_no_numbers`, and `oerf_resident_reminder_no_numbers`.
+   If a no-number resident template is not approved, do not run the uncovered-country
+   live path; it must not fall back to a numbered template.
+3. Run the dev fire walk: verify security HELP delivery after a closed session,
+   all-clear delivery, no-number wording on a non-IN building, and the no-reply
+   notification. Record outcomes and the WABA status in the tracker/run log.
+4. Keep V2 (judge-login retirement), S8 (live route/user-path verification),
+   and the repository-admin history purge as public-release gates.
+
+```bash
+python -m scripts.audit_reason_codes --profile <profile> --stage dev
+python -m scripts.whatsapp.templates status --stage dev --profile <profile>
+```
+
+## Before the next fire walk (review #141–#143 gates)
+
+1. Run `python -m scripts.audit_reason_codes --profile <profile> --stage dev`
+   now; do not proceed if it reports any `HC-0xx`. Repeat on main before the
+   main deploy.
+2. Run the WABA status check and verify all five templates added for fire/
+   no-number sends are `APPROVED`: `oerf_security_help`,
+   `oerf_security_escalation`, `oerf_all_clear_security`,
+   `oerf_resident_alert_no_numbers`, and `oerf_resident_reminder_no_numbers`.
+3. List RUNNING executions on dev for `oerf-dev-cold-chain` and
+   `oerf-dev-building-fire-alert` that started before the `published_versions`
+   default fix. Let them finish or stop them before deploying.
+4. Walk the fire scenario on dev: HELP reaches security after the session
+   closes; all-clear reaches security; an uncovered-country building gets only
+   the no-number wording; and no-reply alerts security.
+
+```bash
+python -m scripts.audit_reason_codes --profile <profile> --stage dev
+python -m scripts.whatsapp.templates status --stage dev --profile <profile>
+aws stepfunctions list-executions --state-machine-arn <dev-machine-arn> --status-filter RUNNING --profile <profile> --region us-east-1
+```
+
+`FireNoResponse`/notification behavior and template approval are operational
+checks, not established by unit tests. Record command outputs and the live walk
+result before closing the tracker items.
+
+## Before deploying the reason-code pattern (B7/V1)
+
+`GenericTriggerConfig.reason_code` must match `^[A-Z][A-Z0-9_]+$`; a hyphenated
+audit id such as `HC-014` is rejected. **Run the audit on dev now** (the new
+pattern is already deployed there), and run it on main before the next main
+deploy. The stage-aware `scripts.audit_reason_codes` command loads `CONFIG#`
+documents and incident `config_snapshot` values and inspects them recursively;
+it does not use DynamoDB `contains()` (which misses map attributes) or depend
+on JSON whitespace. It reports tenant/incident ids and JSON paths, not whole
+config documents.
+
+```bash
+python -m scripts.audit_reason_codes --profile <profile> --stage dev
+python -m scripts.audit_reason_codes --profile <profile> --stage main  # ALLOW_MAIN=1
+```
+
+The script reports candidate rows for migration. Republish a bad active config
+with a pack-style reason code. For an open incident snapshot, wait for that
+incident to finish or follow an approved snapshot migration procedure; do not
+deploy while the audit reports any `HC-0xx` reason code.
+
 ## Dev stage
 
 Main and dev share the account and `us-east-1`. Dev stacks are `OerfDataStack-dev`, `OerfComputeStack-dev`, `OerfApiStack-dev`, `OerfObservabilityStack-dev`, and `OerfCiStack-dev`. Physical names insert `dev` (`oerf-dev-cold-chain`, `/oerf/dev/...` SSM paths, Cognito and APIs on the same account). Every `cdk` command needs `-c stage=dev` and `-c account=<account-id>`.

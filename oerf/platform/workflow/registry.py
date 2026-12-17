@@ -122,17 +122,17 @@ class StepRuntime:
 
 @dataclass(frozen=True)
 class PackRuntime:
-    """A pack's runtime metadata: its state graph and per-step positions (B3).
+    """A pack's runtime metadata: its state graph, positions, and table needs (B3/S-g).
 
-    This is what a pack declares so the core holds no domain step names, no
-    domain state graph and no domain stage map. The core merges every pack's
-    positions into one map and looks the incident's domain up for its graph.
+    The core merges positions for routing and uses ``data_access`` only to grant
+    the least table operations required by each pack step.
     """
 
     handlers: str
     config_adapter: str | None
     transitions: dict[str, frozenset[str]]
     positions: dict[str, StepRuntime]
+    data_access: dict[str, frozenset[str]]
 
 
 @dataclass(frozen=True)
@@ -484,6 +484,20 @@ def _runtime(value: Any) -> PackRuntime | None:
     handlers = _required_text(value, "handlers", "runtime")
     config_adapter = _optional_text(value.get("config_adapter"))
     transitions_raw = _required_mapping(value, "transitions")
+    access_raw = value.get("data_access", {})
+    if not isinstance(access_raw, dict):
+        raise ConfigInvalid("runtime data_access must map step phases to operation lists")
+    data_access: dict[str, frozenset[str]] = {}
+    allowed_access = {"query_tenant", "query_incident"}
+    for phase, operations in access_raw.items():
+        if not isinstance(phase, str) or not isinstance(operations, list):
+            raise ConfigInvalid("runtime data_access entries must be lists")
+        unknown = set(operations) - allowed_access
+        if unknown:
+            raise ConfigInvalid(
+                f"runtime data_access has unsupported operations: {sorted(unknown)}"
+            )
+        data_access[phase] = frozenset(str(operation) for operation in operations)
     transitions: dict[str, frozenset[str]] = {}
     for state, hops in transitions_raw.items():
         if not isinstance(state, str) or not isinstance(hops, list):
@@ -521,6 +535,7 @@ def _runtime(value: Any) -> PackRuntime | None:
         config_adapter=config_adapter,
         transitions=transitions,
         positions=positions,
+        data_access=data_access,
     )
 
 

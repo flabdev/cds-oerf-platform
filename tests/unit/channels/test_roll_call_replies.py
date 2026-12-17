@@ -56,6 +56,7 @@ def test_correlation_round_trip() -> None:
         "emergency_number": "112",
         "domain": "building_fire_alert",
         "resident_label": "Resident (T3)",
+        "reply": {},
     }
     assert corr.lookup("wamid-missing") is None
     assert corr.pending_for_recipient("t3", "C-T3-RES") == [
@@ -68,8 +69,49 @@ def test_correlation_round_trip() -> None:
             "emergency_number": "112",
             "domain": "building_fire_alert",
             "resident_label": "Resident (T3)",
+            "reply": {},
         }
     ]
+    assert corr.pending_for_recipient("t3", "C-T3-RES2") == []
+
+
+def test_correlation_round_trips_the_pack_reply_block() -> None:
+    """S2: the pack-declared roles and message names survive the store."""
+
+    client = FakeDynamoClient()
+    corr = DynamoRollCallCorrelation(client, ROUTING, clock=lambda: NOW)
+    reply = {
+        "answer_role": "resident",
+        "notify_role": "security",
+        "ack_message": "resident_ack",
+        "help_ack_message": "resident_help_ack",
+        "help_message": "security_help",
+        "ignored": "dropped",
+    }
+    corr.remember(
+        tenant_id="t3",
+        incident_id="INC-1",
+        broadcast_id="roll-call",
+        recipient_id="C-T3-RES",
+        provider_msg_id="wamid-2",
+        domain="building_fire_alert",
+        reply=reply,
+    )
+
+    found = corr.lookup("wamid-2")
+
+    assert found is not None
+    assert found["reply"] == {
+        "answer_role": "resident",
+        "notify_role": "security",
+        "ack_message": "resident_ack",
+        "help_ack_message": "resident_help_ack",
+        "help_message": "security_help",
+    }
+    assert corr.lookup("wamid-missing") is None
+    pending = corr.pending_for_recipient("t3", "C-T3-RES")
+    assert len(pending) == 1
+    assert pending[0]["reply"]["help_message"] == "security_help"
     assert corr.pending_for_recipient("t3", "C-T3-RES2") == []
 
 

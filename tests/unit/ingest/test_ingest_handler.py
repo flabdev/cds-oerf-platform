@@ -353,6 +353,8 @@ def test_generic_registered_measurement_opens_incident_using_configured_reason()
     assert workflow["trigger"]["metric"] == "generic_metric"
     assert workflow["trigger"]["value"] == 12.5
     assert workflow["trigger"]["reason"] == "GENERIC_HIGH"
+    assert "published_versions" in workflow
+    assert isinstance(workflow["published_versions"], dict)
     readings = deps.incidents.readings("t1", incident.incident_id)
     assert readings[-1]["metric"] == "generic_metric"
     assert readings[-1]["value"] == 12.5
@@ -372,6 +374,8 @@ def test_first_breach_waits_for_configured_threshold_and_second_starts_once() ->
     assert start_input["shipment_id"] == "PH-1"
     assert "cancel_requested" not in start_input
     assert start_input["workflow"]["trigger"]["temperature_c"] == 9
+    assert "published_versions" in start_input["workflow"]
+    assert isinstance(start_input["workflow"]["published_versions"], dict)
     incident = deps.incidents.get("t1", second["incident_id"])
     assert incident.config_snapshot["tenant_id"] == "t1"
     readings = deps.incidents.readings("t1", incident.incident_id)
