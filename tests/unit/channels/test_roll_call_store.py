@@ -84,6 +84,35 @@ def test_another_tenant_cannot_satisfy_the_roll_call() -> None:
     assert store.get("t1", "INC-1", "roll-call") is None
 
 
+def test_reminder_marks_sent_without_clobbering_a_reply() -> None:
+    """P1: marking a reminder sent must not erase a reply stored in between."""
+
+    client = FakeDynamoClient()
+    store = DynamoRollCallStore(client, TABLE)
+    store.create(_roll_call())
+
+    # Simulate the race: a resident reply is stored, then a reminder is marked.
+    assert store.record_response("t3", "INC-1", "roll-call", "C-1", {"intent": "need_help"})
+    due = store.due_reminders(
+        "t3", "INC-1", "roll-call", now=NOW + timedelta(seconds=70),
+        due_at=NOW + timedelta(seconds=60),
+    )
+    assert due == ("C-2",)  # only the silent resident is reminded
+
+    loaded = store.get("t3", "INC-1", "roll-call")
+    assert loaded is not None
+    assert loaded.responses["C-1"] == {"intent": "need_help"}  # the reply survived
+    assert loaded.needs_help is True
+    assert loaded.reminders_sent == 1
+
+    # A second pass does not remind again.
+    again = store.due_reminders(
+        "t3", "INC-1", "roll-call", now=NOW + timedelta(seconds=90),
+        due_at=NOW + timedelta(seconds=60),
+    )
+    assert again == ()
+
+
 def test_all_recipients_accounted_for_completes() -> None:
     store = DynamoRollCallStore(FakeDynamoClient(), TABLE)
     store.create(_roll_call())

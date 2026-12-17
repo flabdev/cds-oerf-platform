@@ -514,7 +514,12 @@ def _security_rollcall_message(config: Any) -> str:
 
 
 def _security_reply_block(config: Any) -> dict[str, Any]:
-    """The pack's reply fields for the security roll call (K29)."""
+    """The pack's reply fields for the security roll call (K29).
+
+    No ``safe_words``: the security vocabulary ("Area clear" / "Need help") is
+    fixed in ``security_intent`` and must not leak into the resident reply path
+    (P2).
+    """
 
     closure = _section(config, "closure", {}) or {}
 
@@ -522,19 +527,12 @@ def _security_reply_block(config: Any) -> dict[str, Any]:
         raw = closure.get(name) if isinstance(closure, Mapping) else None
         return raw.strip() if isinstance(raw, str) and raw.strip() else default
 
-    words = closure.get("safe_words") if isinstance(closure, Mapping) else None
-    safe_words = (
-        [item.strip() for item in words if isinstance(item, str) and item.strip()]
-        if isinstance(words, list)
-        else ["Area clear"]
-    )
     return {
         "kind": "security",
         "answer_role": value("security_role", "security"),
         "notify_role": value("security_help_role", "facility_manager"),
         "ack_message": value("security_ack_message", "security_ack"),
         "help_message": value("security_help_message", "security_help"),
-        "safe_words": safe_words or ["Area clear"],
     }
 
 

@@ -57,7 +57,7 @@ class FireClosure(BaseModel):
     ack_message: str = "resident_ack"
     help_ack_message: str = "resident_help_ack"
     help_message: str = "security_help"
-    safe_words: list[str] = Field(default_factory=lambda: ["Area clear"])
+    safe_words: list[str] = Field(default_factory=list)
     security_role: str = "security"
     security_rollcall_message: str = "security_rollcall"
     security_ack_message: str = "security_ack"
@@ -73,6 +73,8 @@ class FireClosure(BaseModel):
             "ack_message": self.ack_message,
             "help_ack_message": self.help_ack_message,
             "help_message": self.help_message,
+            # Empty by default (P2). A pack may still declare safe words; they
+            # only ever apply to the resident answer role.
             "safe_words": list(self.safe_words),
         }
 
@@ -81,7 +83,8 @@ class FireClosure(BaseModel):
 
         ``answer_role`` is the guard; ``notify_role`` names who receives a
         security "Need help" (the escalation role), distinct from the resident
-        help path.
+        help path. It carries no ``safe_words``; the security vocabulary is
+        fixed in ``security_intent`` (P2).
         """
 
         return {
@@ -90,7 +93,6 @@ class FireClosure(BaseModel):
             "notify_role": self.security_help_role,
             "ack_message": self.security_ack_message,
             "help_message": self.security_help_message,
-            "safe_words": list(self.safe_words),
         }
 
 

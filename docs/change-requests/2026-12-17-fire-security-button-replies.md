@@ -51,5 +51,4 @@ Implemented in `feature/fire-rollcall-followups` (K29, PR pending review):
 - `security_intent` is a separate vocabulary ("Area clear"/"Need help"), so the
   core resident safe-word list is untouched.
 
-Remaining: Meta approval of `oerf_security_rollcall` (already approved) and a
-live dev fire walk.
+Remaining: a live dev fire walk.

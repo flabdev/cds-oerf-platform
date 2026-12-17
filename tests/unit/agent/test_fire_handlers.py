@@ -42,6 +42,21 @@ def test_fire_open_seeds_missing_published_versions() -> None:
     assert result.workflow["published_versions"] == {}
 
 
+def test_fire_security_reply_block_drops_safe_words() -> None:
+    """P2: the security reply block carries no safe_words, so "Area clear"
+    stays a security-only vocabulary and never counts as a resident answer."""
+
+    from domains.building_fire_alert.runtime.config import FireClosure
+
+    closure = FireClosure(
+        accounted_for_role="security",
+        dispositions=["safe"],
+    )
+    assert closure.safe_words == []
+    assert closure.reply_block().get("safe_words") == []
+    assert "safe_words" not in closure.security_block()
+
+
 def test_fire_pack_registers_all_its_steps() -> None:
     assert {
         "FireOpen",

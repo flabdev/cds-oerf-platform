@@ -110,6 +110,30 @@ def test_fire_sends_the_security_roll_call() -> None:
     assert states["SendSecurityRollCall"]["Next"] == "CancelAfterBroadcast?"
 
 
+def test_fire_reminder_branch_targets_pending_residents() -> None:
+    """K30: ContainmentDecision falls through to RemindersDue? -> RemindResidents."""
+
+    workflow = load_workflow("building_fire_alert")
+    states = json.loads(workflow.asl_path().read_text(encoding="utf-8"))["States"]
+
+    decision = states["ContainmentDecision"]
+    assert decision["Default"] == "RemindersDue?"
+    assert states["RemindersDue?"]["Choices"][0]["Variable"] == (
+        "$.workflow.verification.reminders_due"
+    )
+    assert states["RemindersDue?"]["Choices"][0]["Next"] == "RemindResidents"
+    assert states["RemindersDue?"]["Default"] == "WaitBeforeVerify"
+
+    payload = states["RemindResidents"]["Parameters"]["Payload"]
+    assert payload["step_name"] == "EngagementBroadcast"
+    assert payload["message.$"] == "$.workflow.verification.reminder_message"
+    assert payload["recipients.$"] == "$.workflow.verification.reminder_targets"
+    assert payload["reply.$"] == "$.workflow.roll_call.reply"
+    # A send failure still waits and re-verifies; it does not fail the incident.
+    assert states["RemindResidents"]["Catch"][0]["Next"] == "WaitBeforeVerify"
+    assert states["RemindResidents"]["Next"] == "WaitBeforeVerify"
+
+
 def test_fire_notifies_security_and_all_clear() -> None:
     """No-reply and accounted paths message the humans (K20 follow-up)."""
 

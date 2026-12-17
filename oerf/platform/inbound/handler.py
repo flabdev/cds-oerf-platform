@@ -1383,29 +1383,26 @@ def _record_roll_call_reply(
         if not owns_recipient:
             return "ignored"
     else:
-        residents = {
-            (match.tenant_id, match.contact_id)
-            for match in resolution.matches
-            if match.role == answer_role
-        }
-        if len(residents) != 1:
-            # No registered resident owner: keep existing correlation paths
-            # available for ordinary engagement replies.
-            if not residents:
-                return None
-            return "ignored" if context_id else None
-        tenant_id, recipient_id = next(iter(residents))
-        matcher = getattr(dependencies.roll_calls, "pending_matches", None)
-        if not callable(matcher):
-            return None
-        candidates = matcher(tenant_id, recipient_id)
-        if len(candidates) > 1:
+        # Try the resident answer role first, then the security role, so a guard
+        # whose quoted wamid did not match still gets through (P5).
+        status, correlation = _fallback_correlation(
+            resolution, dependencies, answer_role, context_id
+        )
+        if status == "none" and answer_role != "security":
+            status, correlation = _fallback_correlation(
+                resolution, dependencies, "security", context_id
+            )
+        if status == "ignored":
             return "ignored"
-        if not candidates:
+        if status == "none" or correlation is None:
             return None
-        correlation = candidates[0]
         reply = correlation.get("reply") if isinstance(correlation, dict) else None
         reply = reply if isinstance(reply, dict) else {}
+        if reply.get("kind") == "security":
+            return _record_security_reply(
+                correlation, getattr(message, "text", None), dependencies, reply
+            )
+        answer_role = str(reply.get("answer_role") or "resident")
 
     raw_text = getattr(message, "text", None)
     intent = safety_intent(raw_text)
@@ -1691,6 +1688,39 @@ def _send_audience_join_ack(
         )
 
 
+def _fallback_correlation(
+    resolution: Any, dependencies: InboundDependencies, answer_role: str, context_id: str
+) -> tuple[str, dict[str, Any] | None]:
+    """Resolve one active pending roll call for a quoted-but-unindexed reply (P5).
+
+    Mirrors the resident fallback: accept only when the sender maps to exactly
+    one registered ``answer_role`` contact with exactly one active pending roll
+    call. Returns ``("ok", correlation)``, ``("ignored", None)`` for an
+    ambiguous/mismatched sender, or ``("none", None)`` to keep falling through.
+    The security role uses the same rule.
+    """
+
+    owners = {
+        (match.tenant_id, match.contact_id)
+        for match in resolution.matches
+        if match.role == answer_role
+    }
+    if len(owners) != 1:
+        if not owners:
+            return ("none", None)
+        return ("ignored" if context_id else "none", None)
+    matcher = getattr(dependencies.roll_calls, "pending_matches", None)
+    if not callable(matcher):
+        return ("none", None)
+    tenant_id, recipient_id = next(iter(owners))
+    candidates = matcher(tenant_id, recipient_id)
+    if len(candidates) > 1:
+        return ("ignored", None)
+    if not candidates:
+        return ("none", None)
+    return ("ok", candidates[0])
+
+
 def _record_security_reply(
     correlation: dict[str, Any],
     raw_text: Any,
@@ -1715,6 +1745,21 @@ def _record_security_reply(
     guard = (
         str(correlation.get("resident_label") or "").strip()
         or str(correlation.get("recipient_id") or "a guard")
+    )
+    answer = "help" if intent == "need_help" else "clear"
+    _one_way_notify(
+        dependencies,
+        tenant_id=tenant_id,
+        incident_id=incident_id,
+        role=str(reply.get("answer_role") or "security"),
+        message=str(reply.get("ack_message") or "security_ack"),
+        facts={
+            "contact_id": correlation.get("recipient_id", ""),
+            "answer": answer,
+            "building_name": correlation.get("building_name", ""),
+        },
+        dedupe_key=f"{incident_id}:security-ack:{correlation.get('recipient_id', '')}:{intent}",
+        domain=correlation.get("domain", ""),
     )
     if intent == "need_help":
         _note_incident(

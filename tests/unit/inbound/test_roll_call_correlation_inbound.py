@@ -36,10 +36,14 @@ class _RollCalls:
         self,
         recipient_id: str = "C-T3-RES",
         pending: list[dict] | None = None,
+        resident_safe_words: list[str] | None = None,
     ) -> None:
         self.recipient_id = recipient_id
         self.pending = list(pending or [])
         self.recorded: list[tuple] = []
+        self.resident_safe_words = (
+            ["Area clear"] if resident_safe_words is None else resident_safe_words
+        )
 
     def lookup(self, provider_msg_id: str) -> dict | None:
         if provider_msg_id == "wamid-security-1":
@@ -77,7 +81,7 @@ class _RollCalls:
                 "ack_message": "resident_ack",
                 "help_ack_message": "resident_help_ack",
                 "help_message": "security_help",
-                "safe_words": ["Area clear"],
+                "safe_words": list(self.resident_safe_words),
             },
         }
 
@@ -111,6 +115,7 @@ def _dependencies(
     router: _Router | None = None,
     role: str = "resident",
     incidents: object | None = None,
+    resident_safe_words: list[str] | None = None,
 ) -> InboundDependencies:
     # The reply path returns before these unrelated stores are used.
     return InboundDependencies(
@@ -118,7 +123,7 @@ def _dependencies(
         engagements=SimpleNamespace(),
         callbacks=SimpleNamespace(),
         registry=_Registry(registry_contact, role),
-        roll_calls=_RollCalls(pending=pending),
+        roll_calls=_RollCalls(pending=pending, resident_safe_words=resident_safe_words),
         channel_router=router,
         incidents=incidents,
     )
@@ -184,6 +189,75 @@ def test_security_unclear_reply_is_not_logged() -> None:
     assert deps.roll_calls.recorded == []
 
 
+def test_security_area_clear_sends_an_ack(monkeypatch) -> None:
+    """P3: a guard who taps "Area clear" hears back from security_ack."""
+
+    router = _router_for(monkeypatch)
+    notes = _Notes()
+    deps = _dependencies(
+        registry_contact="C-T3-SEC", role="security", incidents=notes, router=router
+    )
+    message = SimpleNamespace(sender="+15550100022", text="Area clear")
+
+    disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
+
+    assert disposition == "roll_call"
+    assert [call["message"] for call in router.calls] == ["security_ack"]
+    ack = router.calls[0]
+    assert ack["role"] == "security"
+    assert ack["facts"]["answer"] == "clear"
+
+
+def test_security_need_help_sends_an_ack_and_the_escalation(monkeypatch) -> None:
+    """P3: a guard who taps "Need help" hears back, and help escalates."""
+
+    router = _router_for(monkeypatch)
+    notes = _Notes()
+    deps = _dependencies(
+        registry_contact="C-T3-SEC", role="security", incidents=notes, router=router
+    )
+    message = SimpleNamespace(sender="+15550100022", text="Need help")
+
+    disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
+
+    assert disposition == "roll_call"
+    messages = {call["message"]: call for call in router.calls}
+    assert set(messages) == {"security_ack", "security_help"}
+    assert messages["security_ack"]["facts"]["answer"] == "help"
+    assert messages["security_help"]["role"] == "facility_manager"
+
+
+def test_unmapped_security_quote_falls_through_to_the_security_roll_call() -> None:
+    """P5: a guard reply whose quoted wamid did not match still records (K29)."""
+
+    pending = [
+        {
+            "tenant_id": "t3",
+            "incident_id": "INC-000002",
+            "broadcast_id": "security-roll-call",
+            "recipient_id": "C-T3-SEC",
+            "reply": {
+                "kind": "security",
+                "answer_role": "security",
+                "notify_role": "facility_manager",
+                "ack_message": "security_ack",
+                "help_message": "security_help",
+            },
+        }
+    ]
+    notes = _Notes()
+    deps = _dependencies(
+        registry_contact="C-T3-SEC", role="security", pending=pending, incidents=notes
+    )
+    message = SimpleNamespace(sender="+15550100022", text="Need help")
+
+    disposition = _record_roll_call_reply(message, "wamid-meta-not-indexed", deps)
+
+    assert disposition == "roll_call"
+    assert notes.notes and "help" in notes.notes[0][2].lower()
+    assert deps.roll_calls.recorded == []
+
+
 def test_quoted_resident_reply_records_safe_intent_without_task_token() -> None:
     deps = _dependencies()
     message = SimpleNamespace(sender="+15550100021", text="I'm safe")
@@ -207,6 +281,24 @@ def test_pack_declared_safe_word_maps_to_accounted_for() -> None:
     assert disposition == "roll_call"
     assert deps.roll_calls.recorded == [
         ("t3", "INC-000001", "roll-call", "C-T3-RES", {"intent": "im_safe"})
+    ]
+
+
+def test_default_config_a_resident_area_clear_is_unclear() -> None:
+    """P2: with no pack safe_words, a resident's "Area clear" stays unclear.
+
+    "Area clear" is the security vocabulary; it must not count as a resident
+    answer again (the default safe_words is []).
+    """
+
+    deps = _dependencies(resident_safe_words=[])
+    message = SimpleNamespace(sender="+15550100021", text="Area clear")
+
+    disposition = _record_roll_call_reply(message, "wamid-roll-call-1", deps)
+
+    assert disposition == "roll_call_unclear"
+    assert deps.roll_calls.recorded == [
+        ("t3", "INC-000001", "roll-call", "C-T3-RES", {"intent": "unclear"})
     ]
 
 
