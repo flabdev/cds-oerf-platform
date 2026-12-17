@@ -41,6 +41,8 @@ DEV_EXTRA_TEMPLATES = (
     "oerf_security_help",
     "oerf_security_escalation",
     "oerf_all_clear_security",
+    "oerf_resident_alert_no_numbers",
+    "oerf_resident_reminder_no_numbers",
 )
 
 NAME_RE = re.compile(r"^[a-z0-9_]{1,512}$")

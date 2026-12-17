@@ -30,10 +30,15 @@ repository admin.
       the Cognito user is disabled (or its password rotated and the old value
       invalidated) on every deployed stage before the tag. Record the
       confirmation in `docs/security/findings.md`.
-- [ ] A real-looking demo phone number left in test fixtures is purged or
-      replaced (M3): `+919654555042` (a 96…042 Indian mobile) was replaced by
-      `+910000000201` in `tests/unit/inbound/test_roll_call_correlation_inbound.py`.
-      Confirm no other real number remains: `git grep -I '+9196' $(git rev-list --all)`.
+- [ ] The real-looking test number replaced by #143 is purged from reachable
+      Git history (M3). Its exact value is in the repository administrator's
+      external purge list, not in this repository. Confirm no other real number
+      remains using the external list during the history audit.
+- [ ] The fire-security templates `oerf_security_help`,
+      `oerf_security_escalation`, `oerf_all_clear_security`, and the
+      no-number resident templates are `APPROVED` on the target WABA. Verify with
+      `python -m scripts.whatsapp.templates status --stage dev --profile <profile>`
+      before a dev fire walk; repeat on main before enabling live channels.
 - [ ] No open PR targets `develop` that is not yet merged.
 
 ## 2. Backup (repository admin)

@@ -305,12 +305,15 @@ def validate_publish(config, *, tenant_id: str, countries: frozenset[str]) -> li
     """Return human-readable reasons the configuration must not be published."""
 ```
 
-The publisher calls it with the typed pack config, the tenant id, and every
-`country` named by the tenant's building/entity rows. A non-empty return blocks
-the publish and the reasons are shown to the operator. The fire pack uses it to
-refuse publishing when a building's country has no emergency-number entry (a
-life-safety alert must not name the wrong country's number). A pack with no
-hook publishes unchanged.
+The publisher calls the hook with the typed pack config, tenant id, and every
+`country` named by the tenant's building/entity rows plus the tenant `PROFILE`
+country used as fallback. A non-empty return blocks publish and is shown to the
+operator.     `country` named by tenant building/entity rows and the tenant `PROFILE`
+    country used as fallback. If this lookup fails, publish is allowed only
+    because runtime emits the safe no-number wording; it does not guess a
+    country or number. The fire
+pack refuses a known building country with no emergency-number entry. A pack
+with no hook publishes unchanged.
 
 ## Checklist for a new pack
 

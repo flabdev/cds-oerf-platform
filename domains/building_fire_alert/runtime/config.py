@@ -57,8 +57,9 @@ class FireClosure(BaseModel):
     ack_message: str = "resident_ack"
     help_ack_message: str = "resident_help_ack"
     help_message: str = "security_help"
+    safe_words: list[str] = Field(default_factory=lambda: ["Area clear"])
 
-    def reply_block(self) -> dict[str, str]:
+    def reply_block(self) -> dict[str, Any]:
         """The reply fields stored on a roll-call correlation (S2)."""
 
         return {
@@ -67,6 +68,7 @@ class FireClosure(BaseModel):
             "ack_message": self.ack_message,
             "help_ack_message": self.help_ack_message,
             "help_message": self.help_message,
+            "safe_words": list(self.safe_words),
         }
 
 
@@ -150,18 +152,21 @@ def as_fire(document: ResolvedDocument) -> FireConfig:
 
 
 def validate_publish(
-    config: FireConfig, *, tenant_id: str, countries: frozenset[str]
+    config: FireConfig,
+    *,
+    tenant_id: str,
+    countries: frozenset[str],
+    country_lookup_complete: bool = True,
 ) -> list[str]:
-    """M2: refuse to publish a fire tenant whose buildings have no numbers.
+    """M2: refuse publication when a known building country has no number.
 
-    A life-safety alert must be able to name the emergency services where the
-    incident is. Publishing is rejected when a building covers a country the
-    pack ships no emergency entry for, because the alert would otherwise send
-    wording the operator did not intend. ``countries`` is every country named by
-    the tenant's building rows; an empty set (no buildings yet, or an unreadable
-    table) is not a reason to block.
+    If the country lookup fails, publish is allowed because runtime emits safe
+    generic wording ("your local emergency number") and never guesses a number.
     """
 
+    if not country_lookup_complete:
+        # Runtime uses the safe no-number wording when country data is absent.
+        return []
     safety = config.safety
     if safety is None:
         return ["fire configuration has no safety.emergency_numbers"]

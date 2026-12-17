@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from domains.building_fire_alert.runtime.handlers import _bounded_pending_label, _help_count
 from oerf.platform.agent.context import StepDependencies
 from oerf.platform.agent.envelope import StepEnvelope
 from oerf.platform.agent.handlers import HANDLERS
@@ -95,6 +96,22 @@ def _envelope(step: str, **workflow) -> StepEnvelope:
         shipment_id=BUILDING,
         workflow=workflow,
     )
+
+
+def test_fire_open_seeds_missing_published_versions() -> None:
+    """N3: legacy/manual fire starts must satisfy later ASL JSONPaths."""
+
+    dependencies = _dependencies()
+    result = HANDLERS["FireOpen"](
+        _envelope(
+            "FireOpen",
+            domain="building_fire_alert",
+            trigger={"metric": "smoke_alarm", "value": 1},
+            shipment={"building_id": BUILDING},
+        ),
+        dependencies,
+    )
+    assert result.workflow["published_versions"] == {}
 
 
 def test_fire_pack_registers_all_its_steps() -> None:
@@ -342,6 +359,23 @@ def test_fire_context_uses_a_no_number_phrase_for_a_missing_country() -> None:
     assert "101" not in safety["fire"]
 
 
+def test_fire_broadcast_uses_no_number_message_when_country_uncovered() -> None:
+    dependencies = _dependencies()
+    workflow = {
+        "domain": "building_fire_alert",
+        "trigger": {"metric": "smoke_alarm", "value": 1},
+        "shipment": {"building_id": BUILDING, "country": "GB"},
+    }
+    opened = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), dependencies)
+    contextual = HANDLERS["FireContext"](
+        opened.model_copy(update={"step": "FireContext"}), dependencies
+    )
+    broadcast = HANDLERS["FireBroadcast"](
+        contextual.model_copy(update={"step": "FireBroadcast"}), dependencies
+    )
+    assert broadcast.workflow["roll_call"]["message"] == "resident_alert_no_numbers"
+
+
 def test_a_later_help_reply_escalates_the_roll_call() -> None:
     """B1: a resident who first said safe then asks for help ends as help."""
 
@@ -418,6 +452,46 @@ def test_an_earlier_help_survives_a_later_safe_reply() -> None:
     assert verification["accounted_for"] is True
     assert verification["needs_help"] is True
     assert verification["help_count"] == 1
+
+
+def test_help_count_deduplicates_current_reply_and_history() -> None:
+    """N2: a durable HELP is present in both responses and history."""
+
+    responses = {
+        "C-1": {"intent": "need_help"},
+        "C-2": {"intent": "im_safe"},
+    }
+    history = [
+        {"recipient_id": "C-1", "intent": "need_help"},
+        {"recipient_id": "C-2", "intent": "im_safe"},
+    ]
+    assert _help_count(responses, history) == 1
+
+
+def test_help_count_counts_distinct_residents_from_history() -> None:
+    responses = {"C-1": {"intent": "im_safe"}, "C-2": {"intent": "im_safe"}}
+    history = [
+        {"recipient_id": "C-1", "intent": "need_help"},
+        {"recipient_id": "C-1", "intent": "need_help"},
+        {"recipient_id": "C-2", "intent": "need_help"},
+    ]
+    assert _help_count(responses, history) == 2
+
+
+def test_later_safe_keeps_the_help_counted_once() -> None:
+    responses = {"C-1": {"intent": "im_safe"}}
+    history = [
+        {"recipient_id": "C-1", "intent": "need_help"},
+        {"recipient_id": "C-1", "intent": "im_safe"},
+    ]
+    assert _help_count(responses, history) == 1
+
+
+def test_security_pending_label_is_capped_for_meta_parameters() -> None:
+    names = [f"Resident {index:03d} with a long display name" for index in range(1000)]
+    label = _bounded_pending_label(names)
+    assert len(label) <= 200
+    assert label.endswith("more")
 
 
 def test_fire_no_response_names_the_residents_still_pending() -> None:

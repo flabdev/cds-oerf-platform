@@ -1394,7 +1394,18 @@ def _record_roll_call_reply(
         reply = correlation.get("reply") if isinstance(correlation, dict) else None
         reply = reply if isinstance(reply, dict) else {}
 
-    intent = safety_intent(getattr(message, "text", None))
+    raw_text = getattr(message, "text", None)
+    intent = safety_intent(raw_text)
+    safe_words = reply.get("safe_words")
+    if intent == "unclear" and isinstance(raw_text, str) and isinstance(safe_words, list):
+        folded = " ".join(raw_text.strip().casefold().replace("_", " ").split())
+        configured = {
+            " ".join(word.strip().casefold().replace("_", " ").split())
+            for word in safe_words
+            if isinstance(word, str) and word.strip()
+        }
+        if folded in configured:
+            intent = "im_safe"
     recorded = dependencies.roll_calls.record_response(
         correlation["tenant_id"],
         correlation["incident_id"],

@@ -53,7 +53,7 @@ Full Git-history secret scan completed on a non-shallow clone (738 total commits
 - `gitleaks detect --source . --log-opts="--all" --redact` (default rules, no allowlist): **0 leaks found**.
 - `gitleaks detect --no-git --source . --config .gitleaks.toml --redact` (working tree): **0 leaks found**.
 - Secondary history audit across diffs and historical `DELETE-ME/*.docx` artifacts confirmed **no live credentials, passwords, API keys, or private keys** were committed; no credential revocation or rotation is required.
-- **Correction (M3, 2026-12-15):** the scan did not catch a real-looking Indian mobile number written as plain prose. `+919654555042` was committed in `tests/unit/inbound/test_roll_call_correlation_inbound.py` (#139/#140). It has been replaced with the placeholder `+910000000201`; the old value is on the release runbook's history-purge list. Gitleaks matches secret shapes, not phone numbers, so the release checklist now checks for it by hand.
+- **Correction (M3, 2026-12-15):** a real-looking Indian mobile number had been committed in `tests/unit/inbound/test_roll_call_correlation_inbound.py` (#139/#140) and was replaced with a placeholder in #143. The exact value is kept on the repository administrator's external history-purge list, not in this repository. Gitleaks matches secret shapes, not phone numbers, so the release checklist uses that external list during the history audit.
 
 ### Hackathon judge login (V2)
 
@@ -69,7 +69,7 @@ the stacks (#134, #135, #136).
 | --- | --- | --- | --- |
 | `DashboardQueryFunction` (api) | `grant_read_write_data` on the tenant and routing tables | The desk Settings page publishes tenant config (DRAFT/ACTIVE/version rows), registers tenants, edits contacts/facilities/faultcodes, and manages the driver roster and audience `PHONE#` rows. | Incident table stays read-only. Every write is behind a Cognito JWT with `tenant_admin`/`platform_admin` and is audited. |
 | `InboundFunction` (compute) | `grant_read_write_data` on the tenant table | Audience `JOIN DRIVER`, sandbox `JOIN`, and contact opt-in/out write `AUDIENCE#`, `CONTACT#`, and `SHIPMENT#` driver rows. | Also read-write on the routing table (dedupe, `ADDR#`, engagement `ENG#`). No `Scan`. |
-| State-machine / router invoke grants | `lambda:InvokeFunction` on `arn:...:function:<name>` and `:<name>:*` | Step Functions and the router invoke a function by name; the `:*` qualifier covers a version/alias the same function may be published under. | Scoped to the exact named functions, never `*`. See [iam-exceptions.md](iam-exceptions.md) for the `Resource: *` grants that remain (X-Ray and the WABA resource id). |
+| Dashboard API integrations | API Gateway Lambda permission uses `scope_permission_to_method=False` | One resource-based permission statement per function avoids Lambda’s 20 KiB resource-policy limit as routes grow. | Proxy integration is tenant/JWT-authorized; route authorization remains in the handler. This is not an IAM role `lambda:InvokeFunction` grant. See #135 and `infra/stacks/api_stack.py`. |
 
 ### K24 checklist status and handoffs
 

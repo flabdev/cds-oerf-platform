@@ -170,6 +170,9 @@ def open_incident(envelope: StepEnvelope, dependencies: StepDependencies) -> Ste
         return replay
 
     workflow = dict(envelope.workflow)
+    # N3: older/manual starts may omit pins. Every execution root must carry
+    # the field before a later ASL router task uses a JSONPath .$ selector.
+    workflow.setdefault("published_versions", {})
     incident = incident_for(envelope, dependencies)
     if incident.state != "OPEN":
         raise StepError(

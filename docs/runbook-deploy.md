@@ -124,35 +124,45 @@ python -m scripts.migrate_tenant_domains --stage dev --profile <profile> --apply
 
 Main is the same command with `--stage main` and `ALLOW_MAIN=1`.
 
-## Before deploying the reason-code pattern (B7/V1)
+Before the next dev fire walk, complete these in order:
 
-`GenericTriggerConfig.reason_code` must match `^[A-Z][A-Z0-9_]+$` (B7). A
-hyphenated audit id such as `HC-014` no longer matches, although a note once
-claimed it did. The validator also runs when an in-flight `config_snapshot` is
-loaded, so a stored `CONFIG#` trigger or an open incident whose snapshot carries
-an `HC-0xx` reason code fails its next validation.
-
-Before deploying the change, list any such rows on the stage you are about to
-deploy and migrate them to a pack-style code:
+1. Run `python -m scripts.audit_reason_codes --profile <profile> --stage dev` now;
+   repeat with `--stage main` before the main deploy.
+2. Run `python -m scripts.whatsapp.templates status --stage dev --profile <profile>`
+   and confirm `oerf_security_help`, `oerf_security_escalation`,
+   `oerf_all_clear_security`, `oerf_resident_alert_no_numbers`, and
+   `oerf_resident_reminder_no_numbers` are `APPROVED` before live sends.
+3. Run the dev fire walk: verify security HELP delivery after a closed session,
+   all-clear delivery, no-number wording on a non-IN building, and the no-reply
+   notification. Record outcomes and the WABA status in the tracker/run log.
+4. Keep V2 (judge-login retirement), S8 (live route/user-path verification),
+   and the repository-admin history purge as public-release gates.
 
 ```bash
-# Stored CONFIG# generic triggers with a hyphenated reason code (one stage).
-aws dynamodb scan --profile <profile> --region us-east-1 \
-  --table-name <tenant-table> \
-  --filter-expression "contains(#s, :hc)" \
-  --expression-attribute-names '{"#s":"document"}' \
-  --expression-attribute-values '{":hc":{"S":"reason_code\": \"HC-"}}'
-
-# Open incidents whose pinned snapshot carries one.
-aws dynamodb scan --profile <profile> --region us-east-1 \
-  --table-name <incident-table> \
-  --filter-expression "attribute_exists(config_snapshot) AND contains(config_snapshot, :hc)" \
-  --expression-attribute-values '{":hc":{"S":"\"reason_code\": \"HC-"}}'
+python -m scripts.audit_reason_codes --profile <profile> --stage dev
+python -m scripts.whatsapp.templates status --stage dev --profile <profile>
 ```
 
-An empty result is the expected state. A non-empty result must be republished
-(new `CONFIG#` version) or the incident left to re-open with fresh config. The
-cold-chain pack ships `generic_triggers: []`, so a default tenant has none.
+## Before deploying the reason-code pattern (B7/V1)
+
+`GenericTriggerConfig.reason_code` must match `^[A-Z][A-Z0-9_]+$`; a hyphenated
+audit id such as `HC-014` is rejected. **Run the audit on dev now** (the new
+pattern is already deployed there), and run it on main before the next main
+deploy. The stage-aware `scripts.audit_reason_codes` command loads `CONFIG#`
+documents and incident `config_snapshot` values and inspects them recursively;
+it does not use DynamoDB `contains()` (which misses map attributes) or depend
+on JSON whitespace. It reports tenant/incident ids and JSON paths, not whole
+config documents.
+
+```bash
+python -m scripts.audit_reason_codes --profile <profile> --stage dev
+python -m scripts.audit_reason_codes --profile <profile> --stage main  # ALLOW_MAIN=1
+```
+
+The script reports candidate rows for migration. Republish a bad active config
+with a pack-style reason code. For an open incident snapshot, wait for that
+incident to finish or follow an approved snapshot migration procedure; do not
+deploy while the audit reports any `HC-0xx` reason code.
 
 ## Dev stage
 

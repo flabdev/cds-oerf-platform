@@ -124,7 +124,8 @@
         "notify_role": { "type": "string", "minLength": 1 },
         "ack_message": { "type": "string", "minLength": 1 },
         "help_ack_message": { "type": "string", "minLength": 1 },
-        "help_message": { "type": "string", "minLength": 1 }
+        "help_message": { "type": "string", "minLength": 1 },
+        "safe_words": { "type": "array", "items": { "type": "string", "minLength": 1 } }
       }
     },
     "cadence": {

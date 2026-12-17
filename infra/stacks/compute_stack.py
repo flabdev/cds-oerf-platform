@@ -968,19 +968,18 @@ class OerfComputeStack(Stack):
                         tenant=False,
                     )
                 else:
+                    access = (
+                        workflow.runtime.data_access.get(step.key, frozenset())
+                        if workflow.runtime is not None
+                        else frozenset()
+                    )
                     self._grant_step_data(
                         function,
                         data_stack,
                         update=phase not in _NO_UPDATE_PHASES,
                         delete=phase == "close",
-                        query_tenant=(
-                            phase == "diagnose"
-                            or (
-                                domain == "building_fire_alert"
-                                and phase in {"context", "broadcast", "assess", "no_response"}
-                            )
-                        ),
-                        query_incident=phase == "verify",
+                        query_tenant=phase == "diagnose" or "query_tenant" in access,
+                        query_incident=phase == "verify" or "query_incident" in access,
                     )
                 if phase == "generate_report":
                     self._grant_report_step(function, data_stack)

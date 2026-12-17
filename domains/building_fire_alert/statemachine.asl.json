@@ -120,11 +120,12 @@
           "tenant_id.$": "$.tenant_id",
           "incident_id.$": "$.incident_id",
           "domain": "building_fire_alert",
-          "message": "resident_alert",
+          "message.$": "$.workflow.roll_call.message",
           "channel": "whatsapp",
           "broadcast_id": "roll-call",
           "dedupe_key.$": "States.Format('{}:rollcall', $.incident_id)",
           "recipients.$": "$.workflow.roll_call.recipients",
+          "reply.$": "$.workflow.roll_call.reply",
           "facts": {
             "building_id.$": "$.shipment_id",
             "building_name.$": "$.workflow.context.building_name",

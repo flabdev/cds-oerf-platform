@@ -540,19 +540,23 @@ def test_step_roles_have_only_the_handler_actions(template: Template) -> None:
 
 @pytest.mark.security
 def test_fire_contact_reading_steps_can_query_the_tenant_table(template: Template) -> None:
-    """Fire steps that read resident contacts hold dynamodb:Query on the tenant table.
+    """Manifest-declared contact queries produce tenant-table Query grants."""
 
-    ``FireBroadcast`` and ``FireNoResponse`` both call
-    ``DynamoContactCatalog.list_contacts`` (a tenant-table Query). A missing
-    grant fails the step at runtime, so every such phase must carry it.
-    """
+    from oerf.platform.workflow.registry import load_workflow
 
-    for name in (
-        "oerf-fire-step-context",
-        "oerf-fire-step-broadcast",
-        "oerf-fire-step-assess",
-        "oerf-fire-step-no-response",
-    ):
+    workflow = load_workflow("building_fire_alert")
+    runtime = workflow.runtime
+    assert runtime is not None
+    declared = {
+        phase
+        for phase, operations in runtime.data_access.items()
+        if "query_tenant" in operations
+    }
+    assert declared == {"fire_context", "fire_broadcast", "fire_assess", "fire_no_response"}
+
+    for phase in declared:
+        step = next(item for item in workflow.steps if item.key == phase)
+        name = workflow.step_function_names()[step.phase]
         props = functions_by_name(template)[name]
         statements = statements_for_role(template, role_logical_id(props))
         queries = [

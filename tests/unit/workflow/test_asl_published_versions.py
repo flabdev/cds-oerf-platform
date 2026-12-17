@@ -76,12 +76,43 @@ def test_every_pack_ships_at_least_one_router_task() -> None:
 @pytest.mark.parametrize(("domain", "path"), _PACKS, ids=[domain for domain, _ in _PACKS])
 def test_each_router_task_passes_published_versions(domain: str, path: Path) -> None:
     machine = json.loads(path.read_text(encoding="utf-8"))
+    tasks = _router_tasks("root", machine)
     problems = [
         label
-        for label, payload in _router_tasks("root", machine)
+        for label, payload in tasks
         if payload.get("published_versions.$") != PINS_PATH
     ]
     assert not problems, (
         f"{domain}: router task(s) without published_versions.$ ({PINS_PATH}): "
         + ", ".join(problems)
     )
+    # A roll-call reply block can be large; pass it once on the broadcast, not
+    # repeated in each recipient object (S-e).
+    recipient_payloads = [
+        (label, payload)
+        for label, payload in tasks
+        if payload.get("step_name") == "EngagementBroadcast"
+        and payload.get("message") == "resident_alert"
+    ]
+    for label, payload in recipient_payloads:
+        assert payload.get("reply.$") == "$.workflow.roll_call.reply", label
+        assert payload.get("recipients.$") == "$.workflow.roll_call.recipients", label
+
+
+def test_fire_roll_call_recipients_do_not_duplicate_reply_block() -> None:
+    """S-e: reply metadata is one broadcast field, not repeated per recipient."""
+
+    workflow = json.loads(
+        (Path(__file__).resolve().parents[3] / "domains/building_fire_alert/workflow.json")
+        .read_text(encoding="utf-8")
+    )
+    # Ensure reply configuration remains a small fixed-size object in the pack
+    # config; runtime attaches it once on workflow.roll_call, not to every row.
+    assert workflow["runtime"]["handlers"] == "domains.building_fire_alert.runtime.handlers"
+    fire_asl = json.loads(
+        (Path(__file__).resolve().parents[3] / "domains/building_fire_alert/statemachine.asl.json")
+        .read_text(encoding="utf-8")
+    )
+    payload = fire_asl["States"]["SendRollCall"]["Parameters"]["Payload"]
+    assert payload["reply.$"] == "$.workflow.roll_call.reply"
+    assert payload["recipients.$"] == "$.workflow.roll_call.recipients"

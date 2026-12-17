@@ -183,19 +183,30 @@ def _recipient_sk(incident_id: str, broadcast_id: str) -> str:
 #: The keys the pack may set on a roll-call correlation's ``reply`` block (S2):
 #: the role that answers, the roles to notify on help, and the logical message
 #: names inbound uses for the acknowledgement and the security alert.
-_REPLY_KEYS = ("answer_role", "notify_role", "ack_message", "help_ack_message", "help_message")
+_REPLY_KEYS = (
+    "answer_role",
+    "notify_role",
+    "ack_message",
+    "help_ack_message",
+    "help_message",
+    "safe_words",
+)
 
 
-def _clean_reply(reply: Mapping[str, Any] | None) -> dict[str, str]:
-    """Keep only the known pack-declared reply fields, all as strings."""
+def _clean_reply(reply: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Keep only known pack-declared reply fields in safe string shapes."""
 
     if not isinstance(reply, Mapping):
         return {}
-    cleaned: dict[str, str] = {}
+    cleaned: dict[str, Any] = {}
     for name in _REPLY_KEYS:
         value = reply.get(name)
         if isinstance(value, str) and value.strip():
             cleaned[name] = value.strip()
+        elif name == "safe_words" and isinstance(value, list):
+            words = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+            if words:
+                cleaned[name] = words
     return cleaned
 
 

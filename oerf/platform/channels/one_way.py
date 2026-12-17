@@ -41,6 +41,9 @@ SESSION_MESSAGES = frozenset(
         "resident_help_ack",
     }
 )
+TEMPLATE_OR_SESSION_MESSAGES = frozenset(
+    {"security_help", "security_escalation", "all_clear_security"}
+)
 CONTINUE_STATUS = "continue to your destination"
 CONTINUE_NEXT = "we're monitoring the temperature"
 
@@ -303,7 +306,9 @@ def _send(event: dict[str, Any], ports: Any, now: datetime) -> dict[str, Any]:
             contact_id=contact_id,
             recipient=recipient,
             channels=(channel,),
-            session_text=message in SESSION_MESSAGES,
+            session_text=message in SESSION_MESSAGES or (
+                message in TEMPLATE_OR_SESSION_MESSAGES and bool(event.get("session_open"))
+            ),
         ),
         registry=ports.registry,
         engagements=getattr(ports, "engagements", None),

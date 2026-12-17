@@ -111,6 +111,9 @@ def fire_open(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnv
     if replay is not None:
         return replay
     workflow = dict(envelope.workflow)
+    # N3: FireOpen may receive legacy/manual starts that predate ingest pins.
+    # Seed the key before any later ASL router task selects it with .$.
+    workflow.setdefault("published_versions", {})
     incident = incident_for(envelope, dependencies)
     if incident.state != "OPEN":
         raise StepError(
@@ -254,11 +257,15 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
             # second broadcast id for the incident.
             if "already exists" not in str(exc):
                 raise
+    context = mapping(workflow, "context") or {}
+    safety_context = mapping(context, "safety") or {}
+    has_numbers = safety_context.get("has_numbers") is True
     workflow["roll_call"] = {
         "broadcast_id": BROADCAST_ID,
         "recipients": [dict(item) for item in recipients],
+        "reply": _roll_call_reply_block(config),
         "deadline": deadline_at.isoformat(),
-        "message": "resident_alert",
+        "message": "resident_alert" if has_numbers else "resident_alert_no_numbers",
         "responses": {},
         "status": "WAITING",
         "configured_wait": deadline,
@@ -338,9 +345,12 @@ def _safety_numbers(
     if not isinstance(numbers, Mapping):
         return None
     country = _incident_country(building, tenant_id)
-    chosen = numbers.get(country) if country else None
+    # When country lookup fails, never assume India or another pack entry.
+    # Missing country returns safe wording at message rendering time.
+    if not country:
+        return None
+    chosen = numbers.get(country)
     if not isinstance(chosen, Mapping):
-        # M2: no silent fallback to another country's numbers.
         return None
     resolved: dict[str, str] = {}
     for name in ("emergency", "fire"):
@@ -399,13 +409,16 @@ def _roll_call_recipients(
                 {
                     "recipient_id": str(item.get("recipient_id") or item.get("id")),
                     "role": str(item.get("role", "resident")),
+                    "contact_id": str(item.get("contact_id") or item.get("id") or ""),
+                    "label": str(
+                        item.get("label") or item.get("recipient_id") or item.get("id") or ""
+                    ),
                 }
                 for item in carried
                 if isinstance(item, Mapping)
             ]
         return []
     recipients: list[dict[str, str]] = []
-    reply = _roll_call_reply_block(config)
     for row in rows:
         contact_id = row.get("contact_id") or row.get("id")
         if not contact_id:
@@ -419,7 +432,6 @@ def _roll_call_recipients(
                 "role": role,
                 "contact_id": str(contact_id),
                 "label": str(row.get("label") or contact_id),
-                "reply": reply,
             }
         )
     return recipients
@@ -613,17 +625,7 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
             timed_out = not accounted and dependencies.now() >= deadline_at
         except ValueError:
             timed_out = not accounted
-    # S1: a HELP anywhere in the reply history is kept, even if a later "I'm
-    # safe" replaced the current response. Count over both.
-    counted: list[Any] = []
-    if isinstance(responses, Mapping):
-        counted.extend(responses.values())
-    if isinstance(history, list):
-        counted.extend(history)
-    help_count = sum(
-        isinstance(reply, Mapping) and reply.get("intent") == "need_help"
-        for reply in counted
-    )
+    help_count = _help_count(responses, history)
     workflow["verification"] = {
         "accounted_for": accounted,
         "timed_out": timed_out,
@@ -643,6 +645,30 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
         dependencies,
         remember=False,
     )
+
+
+def _help_count(responses: Any, history: Any) -> int:
+    """Distinct recipients who requested help, across current replies and history.
+
+    The latest HELP appears in both ``responses`` and ``history`` when the
+    durable roll call is loaded. Count recipients, not stored events (N2).
+    """
+
+    recipients: set[str] = set()
+    if isinstance(responses, Mapping):
+        for recipient_id, reply in responses.items():
+            if isinstance(reply, Mapping) and reply.get("intent") == "need_help":
+                recipients.add(str(recipient_id))
+    if isinstance(history, list):
+        for index, reply in enumerate(history):
+            if not isinstance(reply, Mapping) or reply.get("intent") != "need_help":
+                continue
+            recipient_id = reply.get("recipient_id")
+            if isinstance(recipient_id, str) and recipient_id.strip():
+                recipients.add(recipient_id.strip())
+            else:
+                recipients.add(f"legacy:{index}")
+    return len(recipients)
 
 
 def _accounted_for(responses: Any, recipients: Any) -> bool:
@@ -835,7 +861,30 @@ def _pending_resident_labels(
             contact_id = str((item or {}).get("recipient_id") or "")
             if contact_id and contact_id not in answered:
                 pending.append(labels.get(contact_id, contact_id))
-    return ", ".join(pending)
+    return _bounded_pending_label(pending)
+
+
+def _bounded_pending_label(names: list[str], *, max_chars: int = 200) -> str:
+    """Keep the WhatsApp template parameter below Meta's length limits (S-d)."""
+
+    clean = [str(name).strip() for name in names if str(name).strip()]
+    if not clean:
+        return "residents"
+    shown: list[str] = []
+    for index, name in enumerate(clean):
+        remaining = len(clean) - index - 1
+        suffix = f" and {remaining} more" if remaining else ""
+        candidate = ", ".join([*shown, name]) + suffix
+        if len(candidate) > max_chars:
+            omitted = len(clean) - len(shown)
+            candidate = (
+                ", ".join(shown) + f" and {omitted} more"
+                if shown
+                else f"{len(clean)} residents"
+            )
+            return candidate[:max_chars]
+        shown.append(name)
+    return ", ".join(shown)[:max_chars]
 
 
 @handles("FireRecordFailure")

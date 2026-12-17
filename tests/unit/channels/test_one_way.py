@@ -296,12 +296,33 @@ def test_fire_security_notices_use_the_approved_templates() -> None:
             ("Meridian Tower",),
         ),
     ]
+    cases = [
+        (
+            "security_help",
+            "C-T1-SEC",
+            {"resident": "Resident A", "building_name": "Meridian Tower"},
+            ("Resident A", "Meridian Tower"),
+        ),
+        (
+            "security_escalation",
+            "C-T1-SEC",
+            {"pending": "Resident B", "building_name": "Meridian Tower"},
+            ("Meridian Tower", "Resident B"),
+        ),
+        (
+            "all_clear_security",
+            "C-T1-SEC",
+            {"building_name": "Meridian Tower"},
+            ("Meridian Tower",),
+        ),
+    ]
     for message, contact_id, facts, expected_parameters in cases:
         probe = _Probe()
         ports = _ports(probe, MemoryOutbox(clock=lambda: NOW))
         ports.registry.register_contact("t1", contact_id, "security", OTHER)
         event = _event(message, contact_id=contact_id, **facts)
         event["role"] = "security"
+        event["session_open"] = False
 
         result = send_one_way(event, ports=ports)
 
@@ -310,6 +331,29 @@ def test_fire_security_notices_use_the_approved_templates() -> None:
         assert recipient == OTHER, message
         assert template_id == message, message
         assert parameters == expected_parameters, message
+
+
+def test_security_notice_uses_session_text_when_window_is_open() -> None:
+    """A valid open WhatsApp window may use text instead of a template."""
+
+    probe = _Probe()
+    ports = _ports(probe, MemoryOutbox(clock=lambda: NOW))
+    ports.registry.register_contact("t1", "C-T1-SEC", "security", OTHER)
+    event = _event(
+        "security_help",
+        contact_id="C-T1-SEC",
+        resident="Resident A",
+        building_name="Meridian Tower",
+    )
+    event["role"] = "security"
+    event["session_open"] = True
+
+    result = send_one_way(event, ports=ports)
+
+    assert result["status"] == "simulated"
+    _recipient, _body, template_id, parameters = probe.calls[0]
+    assert template_id == ""
+    assert parameters == ()
 
 
 def test_all_clear_resident_notice_uses_the_approved_template() -> None:

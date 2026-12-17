@@ -121,7 +121,7 @@ def _remember_roll_call_correlations(
     domain = event.get("domain")
     domain = domain.strip() if isinstance(domain, str) else ""
     labels = _recipient_labels(event.get("recipients"))
-    reply = _recipient_reply(event.get("recipients"))
+    reply = event.get("reply") if isinstance(event.get("reply"), dict) else {}
     try:
         from oerf.platform.channels.roll_call_correlation import DynamoRollCallCorrelation
 
@@ -164,27 +164,6 @@ def _recipient_labels(recipients: Any) -> dict[str, str]:
             if isinstance(label, str) and label.strip():
                 labels[recipient_id.strip()] = label.strip()
     return labels
-
-
-def _recipient_reply(recipients: Any) -> dict[str, str]:
-    """The pack-declared reply block, taken from the broadcast recipients (S2).
-
-    The pack's roll-call step puts the answer role, the notify role, and the
-    logical message names on each recipient. The router stores that block on the
-    correlation row so inbound does not hard-code a domain's roles or message
-    names. Keys are read from the first recipient that carries a ``reply``
-    mapping; every recipient of one broadcast shares it.
-    """
-
-    if not isinstance(recipients, list):
-        return {}
-    for item in recipients:
-        if not isinstance(item, dict):
-            continue
-        reply = item.get("reply")
-        if isinstance(reply, dict) and reply:
-            return {str(key): str(value) for key, value in reply.items() if str(key)}
-    return {}
 
 
 def record_outbound_message(

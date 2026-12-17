@@ -88,7 +88,8 @@ def test_fire_roll_call_broadcast_passes_its_pack_domain() -> None:
 
     assert payload["step_name"] == "EngagementBroadcast"
     assert payload["domain"] == "building_fire_alert"
-    assert payload["message"] == "resident_alert"
+    assert payload["message.$"] == "$.workflow.roll_call.message"
+    assert payload["reply.$"] == "$.workflow.roll_call.reply"
 
 
 def test_fire_notifies_security_and_all_clear() -> None:

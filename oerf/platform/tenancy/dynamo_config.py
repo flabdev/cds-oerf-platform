@@ -104,16 +104,22 @@ class DynamoConfigRepository:
         return _document(item)
 
     def shipment_countries(self, tenant_id: str) -> set[str]:
-        """Every country any entity (building/shipment) row names, upper-cased.
+        """Every building country and the fallback tenant-profile country.
 
-        M2: a fire tenant must not be publishable when a building it covers has
-        no emergency number entry. The country lives on the entity row under
-        ``country`` (or ``country_code``). A row with neither contributes
-        nothing.
+        FireContext uses the building country first and falls back to PROFILE.
+        Validate both at publish time so a country-less building cannot evade
+        the emergency-number coverage check (S-a).
         """
 
         context = TenantContext(tenant_id=tenant_id)
         countries: set[str] = set()
+        profile = self._load(f"TENANT#{context.tenant_id}", "PROFILE")
+        if profile is not None:
+            document = _document(profile)
+            if document is not None:
+                country = document.get("country")
+                if isinstance(country, str) and country.strip():
+                    countries.add(country.strip().upper())
         start: dict[str, Any] | None = None
         while True:
             request: dict[str, Any] = {

@@ -273,15 +273,22 @@ def _publish_hook_issues(
     if not callable(hook):
         return []
     countries: frozenset[str] = frozenset()
+    country_lookup_complete = False
     if repository is not None:
         reader = getattr(repository, "shipment_countries", None)
         if callable(reader):
             try:
                 countries = frozenset(reader(tenant_id))
-            except Exception:  # noqa: BLE001 - an unreadable table is no countries
+                country_lookup_complete = True
+            except Exception:  # noqa: BLE001 - runtime falls back to safe wording
                 countries = frozenset()
     try:
-        reasons = hook(typed, tenant_id=tenant_id, countries=countries)
+        reasons = hook(
+            typed,
+            tenant_id=tenant_id,
+            countries=countries,
+            country_lookup_complete=country_lookup_complete,
+        )
     except Exception as exc:  # noqa: BLE001 - a broken hook must not publish
         return [ConfigIssue(path="$", message=f"publish validation failed: {exc}")]
     return [ConfigIssue(path="$", message=str(reason)) for reason in reasons if str(reason).strip()]

@@ -20,15 +20,23 @@ _FACILITY_AND_REOPEN = ("facility_request", "facility_reminder", "reopen_alert")
 _SUPERVISOR_ESCALATION = ("supervisor_escalation",)
 
 
-def test_catalog_has_the_twenty_page_20_templates():
-    assert len(TEMPLATES) == 27
-    assert len({t.name for t in TEMPLATES}) == 27
+def test_catalog_has_29_templates():
+    assert len(TEMPLATES) == 29
+    assert len({t.name for t in TEMPLATES}) == 29
 
 
 _FIRE_TEMPLATE_BACKED = {
     # logical message -> (approved template name, button labels)
     "resident_alert": ("oerf_resident_alert", ["Safe", "Help"]),
+    "resident_alert_no_numbers": (
+        "oerf_resident_alert_no_numbers",
+        ["Safe", "Help"],
+    ),
     "resident_reminder": ("oerf_resident_reminder", ["Safe", "Help"]),
+    "resident_reminder_no_numbers": (
+        "oerf_resident_reminder_no_numbers",
+        ["Safe", "Help"],
+    ),
     "security_rollcall": ("oerf_security_rollcall", ["Area clear", "Need help"]),
     "all_clear": ("oerf_all_clear", []),
 }
