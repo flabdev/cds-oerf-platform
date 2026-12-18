@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11-10
-**Decider:** Mudita
+**Decider:** Platform team
 
 ## Context
 

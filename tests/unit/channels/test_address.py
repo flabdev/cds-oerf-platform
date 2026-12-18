@@ -62,23 +62,23 @@ def test_live_driver_address_is_contact_specific(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("DEMO_NUMBERS_PREFIX", "/oerf/dev/demo-numbers")
     parameters = _Parameters(
         {
-            "/oerf/dev/demo-numbers/t1/driver/C-T1-ANANDA": "+15550100901",
-            "/oerf/dev/demo-numbers/t1/driver/C-T1-MUDITA": "+15550100902",
+            "/oerf/dev/demo-numbers/t1/driver/C-T1-DRIVER-002": "+15550100901",
+            "/oerf/dev/demo-numbers/t1/driver/C-T1-DRIVER-001": "+15550100902",
         }
     )
 
     first = resolve_party_address(
-        "t1", "driver", "C-T1-ANANDA", registry=None, parameters=parameters, live=True
+        "t1", "driver", "C-T1-DRIVER-002", registry=None, parameters=parameters, live=True
     )
     second = resolve_party_address(
-        "t1", "driver", "C-T1-MUDITA", registry=None, parameters=parameters, live=True
+        "t1", "driver", "C-T1-DRIVER-001", registry=None, parameters=parameters, live=True
     )
 
     assert first == "+15550100901"
     assert second == "+15550100902"
     assert parameters.names == [
-        "/oerf/dev/demo-numbers/t1/driver/C-T1-ANANDA",
-        "/oerf/dev/demo-numbers/t1/driver/C-T1-MUDITA",
+        "/oerf/dev/demo-numbers/t1/driver/C-T1-DRIVER-002",
+        "/oerf/dev/demo-numbers/t1/driver/C-T1-DRIVER-001",
     ]
 
 

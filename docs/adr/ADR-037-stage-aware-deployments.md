@@ -2,7 +2,6 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-11
-- **Tracker:** A1, A2, A3, A6, G4
 
 ## Context
 
@@ -25,11 +24,11 @@ A separate AWS account was not available in the time frame, and the WhatsApp Bus
 
 - Dev can be rebuilt, rehearsed on and broken without touching main; main's templates are unchanged (checked by tests comparing synthesized templates).
 - Both stages share account quotas (Lambda concurrency, Bedrock throughput, SES/SNS sandbox status, WhatsApp messaging limits).
-- Within one account IAM can only narrow the boundary between stages; ADR-041 records how. The full boundary is a separate dev account (tracker E8).
+- Within one account IAM can only narrow the boundary between stages; ADR-041 records how. The full boundary is a separate dev account.
 - `main` and `develop` diverge until main is unfrozen; the first main deploy after the freeze needs a strict `cdk diff` (F8).
 
 ## Alternatives considered
 
-- **Separate dev account:** the cleanest boundary, but blocked by the single WABA and its one event destination; tracked as E8.
+- **Separate dev account:** the cleanest boundary, but blocked by the single WABA and its one event destination.
 - **Deploy branches to the same stacks:** overwrites main; rejected.
 - **CDK stage prefixes without a naming helper:** would rename main's resources and replace stateful ones; rejected.

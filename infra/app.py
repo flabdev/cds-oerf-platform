@@ -128,7 +128,7 @@ compute_stack = OerfComputeStack(
 stacks = [data_stack, compute_stack]
 scopes = [data_stack, compute_stack]
 if _dashboard_enabled(app):
-    # Mudita owns api_stack.py. It stays out of the default synth until
+    # The API stack stays out of the default synth until
     # dashboard:enabled=true. Actions use the compute inbound queue, and the
     # dashboard publishes that stack's WebSocket endpoint.
     api_stack = OerfApiStack(

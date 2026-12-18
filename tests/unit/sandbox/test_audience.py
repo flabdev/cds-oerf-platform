@@ -68,7 +68,7 @@ def test_the_audience_pool_is_twenty_shipments_and_leaves_the_stories() -> None:
 
 def test_names_and_links_do_not_carry_a_full_number() -> None:
     assert mask_number("+155500019001") == "•••01"
-    assert public_driver_name("Mudita") == "Mudita"
+    assert public_driver_name("Driver A") == "Driver A"
     assert public_driver_name("+155500019001") == ""
     link = audience_join_link("+155500019001")
     assert link == "https://wa.me/155500019001?text=JOIN%20DRIVER"

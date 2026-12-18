@@ -457,7 +457,7 @@ def test_admin_lists_assigns_and_removes_drivers_without_showing_e164() -> None:
     removed = dispatch("DELETE", "/drivers/AUD-ABCD", admin, None, services)
 
     assert listed[0] == 200
-    assert listed[1]["drivers"][0]["name"] == "Mudita"
+    assert listed[1]["drivers"][0]["name"] == "Driver A"
     assert listed[1]["drivers"][0]["number"].startswith("•••")
     assert "+91" not in json.dumps(listed[1])
     assert assigned == (200, {"shipment_id": "PH-2841", "contact_id": "C-T1-DRV"})
@@ -543,7 +543,7 @@ def _services() -> DashboardServices:
                     "tenant_id": "t1",
                     "contact_id": "C-T1-DRV",
                     "party_role": "driver",
-                    "label": "Mudita",
+                    "label": "Driver A",
                     "e164": "910000000001",
                 },
                 {
