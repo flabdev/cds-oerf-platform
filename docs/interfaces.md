@@ -393,7 +393,7 @@ Connection items stay on the routing table: `PK=WS#{connection_id}` / `SK=METADA
 
 ### 7.3 Dashboard events
 
-Shared by  and . Times are UTC `YYYY-MM-DDTHH:MM:SSZ`.
+Shared by ingest and the step handlers. Times are UTC `YYYY-MM-DDTHH:MM:SSZ`.
 
 `version` is the integer `version` on incident META when that attribute exists, otherwise `event_seq`, otherwise `1`. `stage` is `stage` when that attribute is set, otherwise `current_stage`, otherwise `state`. `emitted_at` is the time the broadcaster built the message.
 

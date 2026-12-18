@@ -2,7 +2,7 @@
 
 This runbook is the OERF-311 checklist. It names the secret ids and the checks
 a demo can run without credentials. It does not create Secrets Manager
-resources or IAM. That is OERF-301 and OERF-310. It does not mark any
+resources or IAM. It does not mark any
 channel production-ready. The AWS account owner finishes the external
 approvals and fills the secret values outside this repository.
 
@@ -116,7 +116,7 @@ be exactly an email on the tenant's opted-in contacts whose role is `qa` or
 `qa_lead`. Another role, another tenant's address, a display name, and an
 empty list are rejected. Rejection happens before correlation.
 
-`oerf/ses/qa_allowlist` is the secret OERF-301 should create for the same
+`oerf/ses/qa_allowlist` is the secret that should hold the same
 addresses. The receipt rule should accept only those addresses. The
 application check still runs. Passing the check does not mean SES delivered
 anything.
@@ -126,7 +126,7 @@ report goes through the channel router.
 
 ## Secret access
 
-OERF-301 creates the secrets named above and grants the channel-router role
+Create the secrets named above and grant the channel-router role
 `secretsmanager:GetSecretValue` on those names only. The inbound role does not
 read Secrets Manager for WhatsApp media. Neither role gets `PutSecretValue`.
 Runtime values are written by the account owner. This repository does not
