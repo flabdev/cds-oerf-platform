@@ -2,11 +2,11 @@
 
 Interpret may ask Bedrock AgentCore for an advisory on free-text driver replies. The runtime does not choose the intent, write the incident, send a channel message, or hold a task token ([ADR-007](adr/ADR-007-agent-advisory.md), interfaces § AgentCore).
 
-This page is the operator runbook (sheet G2). To use the Jev decision model as the free-text proposer instead, see [jev.md](jev.md). Image build and IAM are OERF-312. Live invocation smoke is C11 and waits on the first **dev** deploy (A6).
+This page is the operator runbook. To use the Jev decision model as the free-text proposer instead, see [jev.md](jev.md). Live invocation is validated on the first **dev** deploy.
 
 ## Adopted approach note
 
-[AgentCore implementation approach](agentcore-implementation-approach.md) is retained as a planning reference under OERF-215. Its source is preserved verbatim with provenance and a reconciliation note: it predates the accepted OERF-209/ADR-042 free-text contract and is not authoritative where it conflicts with current behavior. Current acceptance status and operator guidance remain on this page and in [ADR-042](adr/ADR-042-driver-reply-classification.md).
+This page summarizes the AgentCore implementation and its current acceptance status. For the reply-classification contract, see [ADR-042](adr/ADR-042-driver-reply-classification.md).
 
 ## What deploys
 
@@ -31,7 +31,7 @@ Dev laptop and GitHub deploys currently pass `-c agentcore:enabled=true` (see [i
 4. Free text may invoke the runtime. The advisory is attached; the rule result stands.
 5. If the runtime is unset, times out, or errors, Interpret continues without the model.
 
-### Free-text driver classification (`task=interpret`, OERF-211)
+### Free-text driver classification (`task=interpret`)
 
 A free-text driver reply that matches no button or keyword may be offered to the
 runtime with `task=interpret` and `inputs.reply_text` only (the 4,000-character
@@ -89,7 +89,7 @@ Values outside the ranges above are ignored and the defaults are used, so an
 override cannot grow past this budget. The runtime idle timeout stays 60
 seconds and the max lifetime stays 5 minutes.
 
-## OERF-214 dev acceptance and operator checklist
+## Dev acceptance and operator checklist
 
 ### Configuration and enablement
 

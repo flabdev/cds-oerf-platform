@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10-21
-**Decider:** Ananda (architect)
+**Decider:** Platform architecture
 
 ## Decision
 

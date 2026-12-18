@@ -2,7 +2,7 @@
 
 This runbook is the OERF-311 checklist. It names the secret ids and the checks
 a demo can run without credentials. It does not create Secrets Manager
-resources or IAM. That is OERF-301 (Ananda) and OERF-310. It does not mark any
+resources or IAM. That is OERF-301 and OERF-310. It does not mark any
 channel production-ready. The AWS account owner finishes the external
 approvals and fills the secret values outside this repository.
 

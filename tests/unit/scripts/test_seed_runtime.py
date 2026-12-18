@@ -80,7 +80,7 @@ def test_seed_round_trip_matches_the_workflow_readers() -> None:
     reroute_shipment = DynamoShipmentReader(client, TABLE).get("t1", "PH-2842")
     assert reroute_shipment is not None
     assert reroute_shipment["device"] == "RF-7783"
-    assert reroute_shipment["driver"] == "C-T1-DRV-ANANDA"
+    assert reroute_shipment["driver"] == "C-T1-DRV-002"
     assert reroute_shipment["eta_min_at_excursion"] == 60
     assert isinstance(shipment["eta_min_at_excursion"], int)
     assert not isinstance(shipment["eta_min_at_excursion"], bool)
@@ -187,7 +187,7 @@ def test_main_dry_run_prints_counts(
     client = _RejectWrites()
     monkeypatch.setattr("boto3.Session", _session(client))
 
-    assert main(["--profile", "Fission-OERF", "--tenant", "t1"]) == 0
+    assert main(["--profile", "oerf-demo", "--tenant", "t1"]) == 0
 
     out = capsys.readouterr().out
     assert "would change t1 meta 1" in out
@@ -294,7 +294,7 @@ def test_written_numbers_stay_in_the_fictional_range() -> None:
     assert all(re.fullmatch(r"\+15550100\d{3}", number) for number in numbers)
     qa = client.get_item(TableName=TABLE, Key=key("TENANT#t1", "CONTACT#C-T1-QA"))["Item"]
     driver = client.get_item(TableName=TABLE, Key=key("TENANT#t1", "CONTACT#C-T1-DRV"))["Item"]
-    assert driver["label"]["S"] == "Mudita"
+    assert driver["label"]["S"] == "Driver A"
     assert "e164" not in driver["label"]["S"]
     assert qa["email"]["S"] == "qa@example.com"
     assert qa["opt_in"]["S"] == "true"
@@ -341,7 +341,7 @@ def _session(client: _RejectWrites, *, ssm_raises: bool = False) -> type:
 
 _LIVE = {
     "/oerf/demo-numbers/t1/driver/C-T1-DRV": "+15550100901",
-    "/oerf/demo-numbers/t1/driver/C-T1-DRV-ANANDA": "+15550100921",
+    "/oerf/demo-numbers/t1/driver/C-T1-DRV-002": "+15550100921",
     "/oerf/demo-numbers/t1/ops_manager": "15550100902",
     "/oerf/demo-numbers/t1/qa": "+15550100904",
     "/oerf/demo-numbers/t1/facility": "+15550100903",
@@ -380,7 +380,7 @@ def test_live_contacts_point_the_ssm_number_at_the_seeded_contact() -> None:
     assert client.writes == written + 6
     assert ssm.calls == [
         ("/oerf/demo-numbers/t1/driver/C-T1-DRV", True),
-        ("/oerf/demo-numbers/t1/driver/C-T1-DRV-ANANDA", True),
+        ("/oerf/demo-numbers/t1/driver/C-T1-DRV-002", True),
         ("/oerf/demo-numbers/t1/ops_manager", True),
         ("/oerf/demo-numbers/t1/qa", True),
         ("/oerf/demo-numbers/t1/facility", True),
@@ -414,7 +414,7 @@ def test_live_contacts_excludes_seeded_opt_out_contacts(monkeypatch: pytest.Monk
     assert counts == {"driver": 2}
     assert ssm.calls == [
         ("/oerf/demo-numbers/t1/driver/C-T1-DRV", True),
-        ("/oerf/demo-numbers/t1/driver/C-T1-DRV-ANANDA", True),
+        ("/oerf/demo-numbers/t1/driver/C-T1-DRV-002", True),
     ]
     assert client.writes == 2
 
@@ -444,15 +444,15 @@ def test_live_contacts_point_each_driver_parameter_at_its_own_contact(
             "contact_id": contact_id,
             "label": label,
         }
-        for contact_id, label in (("C-T1-ANANDA", "Ananda"), ("C-T1-MUDITA", "Mudita"))
+        for contact_id, label in (("C-T1-DRIVER-002", "Driver B"), ("C-T1-DRIVER-001", "Driver A"))
     )
     monkeypatch.setattr("scripts.seed_runtime.load_seed", lambda _tenant: seed)
     client = FakeDynamoClient()
     numbers = {
         driver_demo_number_name("t1", "C-T1-DRV"): "+15550100901",
-        driver_demo_number_name("t1", "C-T1-DRV-ANANDA"): "+15550100921",
-        driver_demo_number_name("t1", "C-T1-ANANDA"): "+15550100911",
-        driver_demo_number_name("t1", "C-T1-MUDITA"): "+15550100912",
+        driver_demo_number_name("t1", "C-T1-DRV-002"): "+15550100921",
+        driver_demo_number_name("t1", "C-T1-DRIVER-002"): "+15550100911",
+        driver_demo_number_name("t1", "C-T1-DRIVER-001"): "+15550100912",
     }
     ssm = _Ssm(numbers)
 
@@ -462,8 +462,8 @@ def test_live_contacts_point_each_driver_parameter_at_its_own_contact(
     assert [name for name, decrypted in ssm.calls] == list(numbers)
     registry = DynamoPhoneRegistry(client, "routing", TABLE)
     assert registry.resolve_sender("+15550100901").matches[0].contact_id == "C-T1-DRV"
-    assert registry.resolve_sender("+15550100911").matches[0].contact_id == "C-T1-ANANDA"
-    assert registry.resolve_sender("+15550100912").matches[0].contact_id == "C-T1-MUDITA"
+    assert registry.resolve_sender("+15550100911").matches[0].contact_id == "C-T1-DRIVER-002"
+    assert registry.resolve_sender("+15550100912").matches[0].contact_id == "C-T1-DRIVER-001"
     assert registry.resolve_sender("+15550100911").matches[0].tenant_id == "t1"
 
 
@@ -474,7 +474,7 @@ def test_live_contacts_flag_prints_role_and_count_only(
     ssm = _Ssm(_LIVE)
     monkeypatch.setattr("boto3.Session", _live_session(client, ssm))
 
-    assert main(["--profile", "Fission-OERF", "--tenant", "t1", "--live-contacts"]) == 0
+    assert main(["--profile", "oerf-demo", "--tenant", "t1", "--live-contacts"]) == 0
 
     out = capsys.readouterr().out
     assert "would change t1 phones 7" in out
@@ -489,7 +489,7 @@ def test_live_contacts_flag_prints_role_and_count_only(
 def test_default_run_does_not_read_ssm(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("boto3.Session", _session(_RejectWrites(), ssm_raises=True))
 
-    assert main(["--profile", "Fission-OERF", "--tenant", "t1"]) == 0
+    assert main(["--profile", "oerf-demo", "--tenant", "t1"]) == 0
 
 
 def test_unreadable_demo_number_does_not_echo_the_value() -> None:
@@ -542,7 +542,7 @@ def test_missing_parameter_is_skipped(
     assert counts == {"driver": 1, "ops_manager": 1, "facility": 2}
     assert "qa" not in counts
     assert client.writes == 4
-    assert "skipped t1 live-contacts driver/C-T1-DRV-ANANDA (no parameter)" in out
+    assert "skipped t1 live-contacts driver/C-T1-DRV-002 (no parameter)" in out
     assert "skipped t1 live-contacts qa (no parameter)" in out
     for value in present.values():
         assert value not in out
@@ -572,7 +572,7 @@ def test_roles_filter_reads_only_the_named_roles(
         main(
             [
                 "--profile",
-                "Fission-OERF",
+                "oerf-demo",
                 "--tenant",
                 "t1",
                 "--yes",
@@ -586,7 +586,7 @@ def test_roles_filter_reads_only_the_named_roles(
 
     assert [name for name, decrypted in ssm.calls] == [
         "/oerf/demo-numbers/t1/driver/C-T1-DRV",
-        "/oerf/demo-numbers/t1/driver/C-T1-DRV-ANANDA",
+        "/oerf/demo-numbers/t1/driver/C-T1-DRV-002",
         "/oerf/demo-numbers/t1/ops_manager",
     ]
     assert all(decrypted for _, decrypted in ssm.calls)
@@ -616,7 +616,7 @@ def test_unknown_role_is_refused_before_ssm() -> None:
 
 def test_roles_without_live_contacts_is_refused() -> None:
     with pytest.raises(SystemExit, match="--roles needs --live-contacts"):
-        main(["--profile", "Fission-OERF", "--tenant", "t1", "--roles", "driver"])
+        main(["--profile", "oerf-demo", "--tenant", "t1", "--roles", "driver"])
 
 
 class _MissingParameter(Exception):

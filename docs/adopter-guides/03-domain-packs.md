@@ -207,8 +207,7 @@ The ASL files do not contain real ARNs. They use placeholders that
 
 `OerfDataStack` builds one Standard state machine per registered pack, with its
 own role and log group. Cold-chain construct ids, names, and outputs are
-unchanged. See
-[docs/change-requests/2026-12-06-k20-second-domain-deploy.md](../change-requests/2026-12-06-k20-second-domain-deploy.md).
+unchanged. See the [architecture overview](../architecture.md) for the deployed multi-pack design.
 
 ## `domain_schema.json` and `defaults.json`
 

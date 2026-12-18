@@ -136,7 +136,7 @@ Before the next dev fire walk, complete these in order:
    live path; it must not fall back to a numbered template.
 3. Run the dev fire walk: verify security HELP delivery after a closed session,
    all-clear delivery, no-number wording on a non-IN building, and the no-reply
-   notification. Record outcomes and the WABA status in the tracker/run log.
+   notification. Record the outcomes and the WABA status in the run log.
 4. Keep V2 (judge-login retirement), S8 (live route/user-path verification),
    and the repository-admin history purge as public-release gates.
 
@@ -169,7 +169,7 @@ aws stepfunctions list-executions --state-machine-arn <dev-machine-arn> --status
 
 `FireNoResponse`/notification behavior and template approval are operational
 checks, not established by unit tests. Record command outputs and the live walk
-result before closing the tracker items.
+result before closing the work items.
 
 ## Before deploying the reason-code pattern (B7/V1)
 
@@ -196,7 +196,7 @@ deploy while the audit reports any `HC-0xx` reason code.
 
 Main and dev share the account and `us-east-1`. Dev stacks are `OerfDataStack-dev`, `OerfComputeStack-dev`, `OerfApiStack-dev`, `OerfObservabilityStack-dev`, and `OerfCiStack-dev`. Physical names insert `dev` (`oerf-dev-cold-chain`, `/oerf/dev/...` SSM paths, Cognito and APIs on the same account). Every `cdk` command needs `-c stage=dev` and `-c account=<account-id>`.
 
-Laptop bootstrap, the CI role stack, the first full deploy flags, and IAM simulations live in [infra/bootstrap/README.md](../infra/bootstrap/README.md). That file is the operator procedure for Ananda’s A6 work. This section is the desk-facing summary.
+Laptop bootstrap, the CI role stack, the first full deploy flags, and IAM simulations live in [infra/bootstrap/README.md](../infra/bootstrap/README.md). That file is the operator procedure for the A6 bootstrap work. This section is the desk-facing summary.
 
 ### GitHub
 

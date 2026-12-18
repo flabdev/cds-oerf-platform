@@ -1,7 +1,7 @@
 """GitHub deploy role for the dev stage.
 
 Created only when stage is dev and context ``ci:deployRoleStack`` is true.
-Ananda deploys this stack, and the dev toolkit stack, from a laptop. The dev
+This stack, and the dev toolkit stack, are deployed from a laptop. The dev
 bootstrap deploy role denies CloudFormation on ``OerfCiStack-dev`` and denies
 writes on ``CDKToolkit-dev``.
 """
