@@ -16,6 +16,7 @@ from oerf.platform.inbound.handler import (
     configure_dependencies,
     handler,
 )
+from oerf.platform.incidents.dynamo import DynamoIncidentStore
 from tests.unit.support.fake_dynamo import FakeDynamoClient
 
 INCIDENT_TABLE = "incident"
@@ -91,6 +92,7 @@ def test_build_dependencies_injects_clock_into_qa_review_store(
     )["Item"]
     assert int(item["expires_at"]["N"]) == int(NOW.timestamp()) + QA_REVIEW_TTL_SECONDS
     assert deps.clock is fixed_clock
+    assert isinstance(deps.incidents, DynamoIncidentStore)
 
 
 def _record(body: dict[str, Any], message_id: str = "sqs-1") -> dict[str, str]:

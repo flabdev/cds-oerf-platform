@@ -1111,6 +1111,7 @@ def _failed_fire_send(workflow: Mapping[str, Any]) -> str | None:
             has_failed_recipient = True
         failed = (
             isinstance(result.get("Error"), str)
+            or isinstance(result.get("Cause"), str)
             or result.get("status") in {"failed", "partial"}
             or has_failed_recipient
         )
@@ -1159,6 +1160,9 @@ def fire_note_send_issue(envelope: StepEnvelope, dependencies: StepDependencies)
             step=envelope.step,
             workflow=workflow,
             result={"status": "noted", "timeline_note_recorded": note_recorded},
+            context=envelope.context,
+            incident_state=envelope.incident_state,
+            current_stage=envelope.current_stage or envelope.incident_state,
             hold=True,
         ),
         envelope,

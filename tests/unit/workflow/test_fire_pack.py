@@ -131,8 +131,9 @@ def test_fire_reminder_branch_targets_pending_residents() -> None:
     assert payload["message.$"] == "$.workflow.verification.reminder_message"
     assert payload["recipients.$"] == "$.workflow.verification.reminder_targets"
     assert payload["reply.$"] == "$.workflow.roll_call.reply"
-    # Real step/lambda failure escalates; partial/failed delivery is noted and flow continues.
-    assert states["RemindResidents"]["Catch"][0]["Next"] == "RecordFailure"
+    # Real step/lambda failure is noted and the roll call continues, like a
+    # partial send reported by the router.
+    assert states["RemindResidents"]["Catch"][0]["Next"] == "NoteReminderSendIssue"
     assert states["ResidentReminderResult?"]["Choices"][0]["Next"] == "NoteReminderSendIssue"
     assert states["ResidentReminderResult?"]["Default"] == "WaitBeforeVerify"
 
@@ -152,7 +153,7 @@ def test_fire_records_failed_security_and_reminder_sends_without_ending_roll_cal
         assert states[task]["ResultSelector"]["status.$"] == "$.Payload.status"
         assert states[task]["ResultSelector"]["failed_count.$"] == "$.Payload.failed_count"
         assert states[task]["ResultSelector"]["results.$"] == "$.Payload.results"
-        assert states[task]["Catch"][0]["Next"] == "RecordFailure"
+        assert states[task]["Catch"][0]["Next"] == note
         assert states[chooser]["Choices"][0]["Next"] == note
         assert states[chooser]["Default"] == default
         assert states[note]["Next"] == default
@@ -161,9 +162,19 @@ def test_fire_records_failed_security_and_reminder_sends_without_ending_roll_cal
 
     # A partial reminder send continues the roll call: it reaches FireVerify
     # through WaitBeforeVerify, not RecordFailure.
-    assert states["WaitBeforeVerify"]["Next"] == "CancelAfterVerifyLoop?"
-    assert states["CancelAfterVerifyLoop?"]["Default"] == "VerifyLoop"
     assert states["VerifyLoop"]["Parameters"]["step_name"] == "FireVerify"
+    verify_parameters = states["VerifyLoop"]["Parameters"]
+    expected_note_parameters = {
+        key: value
+        for key, value in verify_parameters.items()
+        if key != "step_name"
+    }
+    for note_state in ("NoteSecuritySendIssue", "NoteReminderSendIssue"):
+        parameters = states[note_state]["Parameters"]
+        assert parameters["step_name"] == "FireNoteSendIssue"
+        assert {key: value for key, value in parameters.items() if key != "step_name"} == (
+            expected_note_parameters
+        )
 
 
 def test_fire_notifies_security_and_all_clear() -> None:

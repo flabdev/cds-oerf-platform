@@ -218,7 +218,7 @@
             "States.ALL"
           ],
           "ResultPath": "$.workflow.roll_call.security_send",
-          "Next": "RecordFailure"
+          "Next": "NoteSecuritySendIssue"
         }
       ],
       "Next": "SecurityRollCallResult?",
@@ -455,7 +455,7 @@
             "States.ALL"
           ],
           "ResultPath": "$.workflow.roll_call.reminder",
-          "Next": "RecordFailure"
+          "Next": "NoteReminderSendIssue"
         }
       ],
       "Next": "ResidentReminderResult?",

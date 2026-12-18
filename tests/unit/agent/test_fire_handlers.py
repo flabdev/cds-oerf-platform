@@ -133,6 +133,105 @@ def test_fire_note_send_issue_handles_security_partial_and_continues() -> None:
     assert record.result["status"] == "noted"
 
 
+def test_fire_note_send_issue_records_router_error_cause() -> None:
+    """Router Lambda failure is recorded by the Catch-to-note path."""
+
+    from dataclasses import replace
+
+    class _NotesRepo:
+        def __init__(self, inner):
+            self._inner = inner
+            self.reasons = []
+
+        def get(self, *args, **kwargs):
+            return self._inner.get(*args, **kwargs)
+
+        def transition(self, *args, **kwargs):
+            return self._inner.transition(*args, **kwargs)
+
+        def record_note(self, tenant_id, incident_id, reason):
+            self.reasons.append((tenant_id, incident_id, reason))
+            return True
+
+    base = _dependencies()
+    deps = replace(base, incidents=_NotesRepo(base.incidents))
+    envelope = _envelope(
+        "FireNoteSendIssue",
+        roll_call={"reminder": {"Error": "Lambda.ServiceException", "Cause": "router timeout"}},
+    )
+
+    result = HANDLERS["FireNoteSendIssue"](envelope, deps)
+
+    assert deps.incidents.reasons == [
+        (TENANT, "INC-000001", "fire alert: resident reminder send failed")
+    ]
+    assert result.workflow["send_issue_note"]["recorded"] is True
+
+
+def test_fire_note_send_issue_preserves_verification_stage_on_reminder_failure() -> None:
+    """H4: noting a reminder failure never changes the incident's current stage."""
+
+    from dataclasses import replace
+
+    base = _dependencies()
+    incidents = IncidentRepository(clock=lambda: NOW)
+    incidents.create(
+        tenant_id=TENANT,
+        shipment_id=BUILDING,
+        reason="SMOKE_DETECTED",
+        config_version=1,
+        config_snapshot={"domain": "building_fire_alert", "version": 1},
+        domain="building_fire_alert",
+    )
+    incidents.transition(
+        TENANT,
+        "INC-000001",
+        from_state="OPEN",
+        to_state="ALERTING",
+    )
+    incidents.transition(
+        TENANT,
+        "INC-000001",
+        from_state="ALERTING",
+        to_state="ROLL_CALL",
+    )
+    incidents.transition(
+        TENANT,
+        "INC-000001",
+        from_state="ROLL_CALL",
+        to_state="ASSESSING",
+    )
+    incidents.transition(
+        TENANT,
+        "INC-000001",
+        from_state="ASSESSING",
+        to_state="DISPATCHING",
+    )
+    incidents.transition(
+        TENANT,
+        "INC-000001",
+        from_state="DISPATCHING",
+        to_state="RESPONDING",
+    )
+    incidents.transition(
+        TENANT,
+        "INC-000001",
+        from_state="RESPONDING",
+        to_state="VERIFYING",
+    )
+    deps = replace(base, incidents=incidents)
+    envelope = _envelope(
+        "FireNoteSendIssue",
+        roll_call={"reminder": {"status": "partial", "failed_count": 1, "results": []}},
+    ).model_copy(update={"incident_state": "VERIFYING", "current_stage": "VERIFYING"})
+
+    result = HANDLERS["FireNoteSendIssue"](envelope, deps)
+
+    assert result.incident_state == "VERIFYING"
+    assert result.current_stage == "VERIFYING"
+    assert incidents.get(TENANT, "INC-000001").state == "VERIFYING"
+
+
 def test_fire_record_failure_notes_failed_security_rollcall() -> None:
     """F3: a caught security-broadcast failure is recorded on the incident."""
 
