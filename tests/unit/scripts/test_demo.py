@@ -232,13 +232,13 @@ def test_preflight_live_checks_the_driver_parameter_without_printing_it(
         "get_parameter",
         {
             "Parameter": {
-                "Name": "/oerf/demo-numbers/t1/driver/C-T1-DRV-ANANDA",
+                "Name": "/oerf/demo-numbers/t1/driver/C-T1-DRV-002",
                 "Value": PHONE,
                 "Type": "SecureString",
             }
         },
         {
-            "Name": "/oerf/demo-numbers/t1/driver/C-T1-DRV-ANANDA",
+            "Name": "/oerf/demo-numbers/t1/driver/C-T1-DRV-002",
             "WithDecryption": True,
         },
     )

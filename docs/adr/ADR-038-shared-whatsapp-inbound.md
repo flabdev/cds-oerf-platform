@@ -2,7 +2,6 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-11
-- **Tracker:** A5, F4, D1, D7, G4
 
 ## Context
 

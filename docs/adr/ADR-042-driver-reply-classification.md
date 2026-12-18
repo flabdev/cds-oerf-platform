@@ -3,7 +3,6 @@
 - **Status:** Accepted
 - **Date:** 2026-11-17
 - **Amended:** 2026-12-04
-- **Tracker:** OERF-209
 
 ## Amendment (2026-12-04)
 

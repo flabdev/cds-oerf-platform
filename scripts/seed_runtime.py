@@ -71,8 +71,8 @@ SYNTHETIC_E164 = {
 }
 #: Extra t1 drivers. Live numbers stay in SSM, never in this map.
 SYNTHETIC_E164_BY_CONTACT = {
-    "C-T1-DRV-ANANDA": "+15550100011",
-    "C-T1-DRV-VIVEK": "+15550100012",
+    "C-T1-DRV-002": "+15550100011",
+    "C-T1-DRV-003": "+15550100012",
     # Second t3 resident so the roll call has two distinct numbers.
     "C-T3-RES2": "+15550100025",
 }

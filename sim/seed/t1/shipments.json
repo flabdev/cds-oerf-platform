@@ -21,7 +21,7 @@
     "product_profile": "PP-2-8-45",
     "truck": "TRK-02",
     "device": "RF-7783",
-    "driver": "C-T1-DRV-ANANDA",
+    "driver": "C-T1-DRV-002",
     "destination": "Sample receiving depot 2",
     "eta_min_at_excursion": 60,
     "value_usd": 240000,

@@ -65,6 +65,25 @@ Unit tests do not prove the deployed table. After a deploy with `demo:seedDevice
 
 Simulator readings must be published with `aws events put-events` (a new EventBridge id per event). A direct Lambda invoke of the same JSON is deduped by `INGEST#` for 7 days, and reset does not clear those rows.
 
+## t1 demo driver contact rename (dev migration)
+
+This PR renames the two t1 demo driver contact IDs to `C-T1-DRV-002` and
+`C-T1-DRV-003`, and the matching seed placeholders to `PHONE_T1_DRIVER_002` /
+`PHONE_T1_DRIVER_003`. Dev may still contain the pre-rename `CONTACT#` /
+`PHONE#` rows and SSM demo-number parameter names. Before relying on dev after
+deploy/reseed:
+
+- wait for open t1 incidents to close;
+- delete the pre-rename t1 driver `CONTACT#` rows and their `PHONE#` index rows
+  (the two IDs replaced by `C-T1-DRV-002` / `C-T1-DRV-003`);
+- copy the existing SSM demo-number parameter values to the new parameter names,
+  then delete the old parameter names;
+- update local `.env` files to `PHONE_T1_DRIVER_002` / `PHONE_T1_DRIVER_003`.
+
+Do not run a t1 reseed against a live tenant until the old rows are removed;
+otherwise one number can resolve to two contacts and reply fallback will treat
+it as ambiguous.
+
 ## Demo reset
 
 `python -m scripts.reset` clears one demo tenant so the cold-chain walk can be run again. It is an operator tool. It is not a Lambda and it is not part of CI. `--profile` is required. `--tenant` is `t1`, `t2`, or `sbx`. `--tenant all` is refused, including on a dry run, unless `--yes-all` is also set, and that refusal happens before any AWS call. The default is a dry run. `--yes` deletes. `--reseed` rewrites that tenant's demo devices and, when `PP-2-8-45` is not 45 minutes, publishes the seed cold-chain config for that tenant only.
@@ -136,9 +155,10 @@ Before the next dev fire walk, complete these in order:
    live path; it must not fall back to a numbered template.
 3. Run the dev fire walk: verify security HELP delivery after a closed session,
    all-clear delivery, no-number wording on a non-IN building, and the no-reply
-   notification. Record outcomes and the WABA status in the tracker/run log.
-4. Keep V2 (judge-login retirement), S8 (live route/user-path verification),
-   and the repository-admin history purge as public-release gates.
+   notification. Record the outcomes and the WABA status in the run log.
+4. Keep judge-login retirement, live route/user-path verification, and the
+   repository-admin history purge in the private release tracker (not in this
+   public repo) before any public release.
 
 ```bash
 python -m scripts.audit_reason_codes --profile <profile> --stage dev
@@ -169,7 +189,7 @@ aws stepfunctions list-executions --state-machine-arn <dev-machine-arn> --status
 
 `FireNoResponse`/notification behavior and template approval are operational
 checks, not established by unit tests. Record command outputs and the live walk
-result before closing the tracker items.
+result before closing the work items.
 
 ## Before deploying the reason-code pattern (B7/V1)
 
@@ -196,7 +216,7 @@ deploy while the audit reports any `HC-0xx` reason code.
 
 Main and dev share the account and `us-east-1`. Dev stacks are `OerfDataStack-dev`, `OerfComputeStack-dev`, `OerfApiStack-dev`, `OerfObservabilityStack-dev`, and `OerfCiStack-dev`. Physical names insert `dev` (`oerf-dev-cold-chain`, `/oerf/dev/...` SSM paths, Cognito and APIs on the same account). Every `cdk` command needs `-c stage=dev` and `-c account=<account-id>`.
 
-Laptop bootstrap, the CI role stack, the first full deploy flags, and IAM simulations live in [infra/bootstrap/README.md](../infra/bootstrap/README.md). That file is the operator procedure for Ananda’s A6 work. This section is the desk-facing summary.
+Laptop bootstrap, the CI role stack, the first full deploy flags, and IAM simulations live in [infra/bootstrap/README.md](../infra/bootstrap/README.md). That file is the operator procedure for the A6 bootstrap work. This section is the desk-facing summary.
 
 ### GitHub
 

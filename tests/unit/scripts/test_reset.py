@@ -303,7 +303,7 @@ def test_reset_clears_audience_drivers_and_keeps_the_seeded_contact() -> None:
         Item={
             **key("TENANT#t1", "CONTACT#C-T1-DRV"),
             "tenant_id": s("t1"),
-            "label": s("Mudita"),
+            "label": s("Driver A"),
         },
     )
     dynamo.put_item(
