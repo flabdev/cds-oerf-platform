@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 
 from oerf.platform.channels.broadcast import RollCall
@@ -82,6 +83,79 @@ def test_another_tenant_cannot_satisfy_the_roll_call() -> None:
     store.create(_roll_call(tenant="t3"))
 
     assert store.get("t1", "INC-1", "roll-call") is None
+
+
+def test_reminder_marks_sent_without_clobbering_a_reply() -> None:
+    """P1: marking a reminder sent must not erase a reply stored in between."""
+
+    client = FakeDynamoClient()
+    store = DynamoRollCallStore(client, TABLE)
+    store.create(_roll_call())
+
+    # Simulate the race: a resident reply is stored, then a reminder is marked.
+    assert store.record_response("t3", "INC-1", "roll-call", "C-1", {"intent": "need_help"})
+    due = store.due_reminders(
+        "t3", "INC-1", "roll-call", now=NOW + timedelta(seconds=70),
+        due_at=NOW + timedelta(seconds=60),
+    )
+    assert due == ("C-2",)  # only the silent resident is reminded
+
+    loaded = store.get("t3", "INC-1", "roll-call")
+    assert loaded is not None
+    assert loaded.responses["C-1"] == {"intent": "need_help"}  # the reply survived
+    assert loaded.needs_help is True
+    assert loaded.reminders_sent == 1
+
+    # A second pass does not remind again.
+    again = store.due_reminders(
+        "t3", "INC-1", "roll-call", now=NOW + timedelta(seconds=90),
+        due_at=NOW + timedelta(seconds=60),
+    )
+    assert again == ()
+
+
+def test_concurrent_resident_replies_merge_without_resetting_reminder_counter() -> None:
+    """F1: concurrent SAFE/HELP updates retry on version and preserve both."""
+
+    class RacingClient(FakeDynamoClient):
+        armed = False
+        injected = False
+
+        def update_item(self, **kwargs):
+            condition = kwargs.get("ConditionExpression", "")
+            if self.armed and not self.injected and "#ver = :expected" in condition:
+                self.injected = True
+                item_key = kwargs["Key"]
+                storage_key = (kwargs["TableName"], item_key["pk"]["S"], item_key["sk"]["S"])
+                with self._guard:
+                    current = self._items[storage_key]
+                    # Simulate a second resident winning after this caller read.
+                    current_doc = json.loads(current["document"]["S"])
+                    current_doc["responses"]["C-2"] = {"intent": "need_help"}
+                    current_doc["history"].append({"recipient_id": "C-2", "intent": "need_help"})
+                    current["document"] = {
+                        "S": json.dumps(current_doc, sort_keys=True)
+                    }
+                    current["version"] = {"N": str(int(current["version"]["N"]) + 1)}
+                return super().update_item(**kwargs)
+            return super().update_item(**kwargs)
+
+    client = RacingClient()
+    store = DynamoRollCallStore(client, TABLE)
+    store.create(_roll_call())
+    # Advance the reminder rung before arming the lost-update race.
+    assert store.due_reminders(
+        "t3", "INC-1", "roll-call", now=NOW + timedelta(seconds=70),
+        due_at=NOW + timedelta(seconds=60),
+    ) == ("C-1", "C-2")
+    client.armed = True
+
+    assert store.record_response("t3", "INC-1", "roll-call", "C-1", {"intent": "im_safe"})
+
+    loaded = store.get("t3", "INC-1", "roll-call")
+    assert loaded is not None
+    assert loaded.responses == {"C-1": {"intent": "im_safe"}, "C-2": {"intent": "need_help"}}
+    assert loaded.reminders_sent == 1
 
 
 def test_all_recipients_accounted_for_completes() -> None:

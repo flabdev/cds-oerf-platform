@@ -264,6 +264,14 @@
       "timeout_seconds": 30,
       "step": "FireCancel",
       "runtime_phase": "fire_cancel"
+    },
+    {
+      "phase": "note_send_issue",
+      "function": "oerf-fire-step-note-send-issue",
+      "handler": "domains.building_fire_alert.steps.fire_note_send_issue.handler",
+      "timeout_seconds": 30,
+      "step": "FireNoteSendIssue",
+      "runtime_phase": "fire_note_send_issue"
     }
   ],
   "engagement": {
@@ -513,6 +521,22 @@
           "VERIFYING"
         ],
         "target": "CANCELLED"
+      },
+      "FireNoteSendIssue": {
+        "stage": "ROLL_CALL",
+        "accepts": [
+          "ALERTING",
+          "ROLL_CALL",
+          "ASSESSING",
+          "DISPATCHING",
+          "RESPONDING",
+          "VERIFYING",
+          "ACCOUNTED",
+          "AWAITING_DISPOSITION",
+          "ESCALATED",
+          "OPEN"
+        ],
+        "target": null
       }
     },
     "handlers": "domains.building_fire_alert.runtime.handlers",

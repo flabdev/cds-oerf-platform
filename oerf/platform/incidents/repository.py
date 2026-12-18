@@ -128,6 +128,9 @@ class IncidentStore(Protocol):
     def events(self, tenant_id: str, incident_id: str) -> list[TimelineEvent]:
         """Return timeline rows in sort-key order."""
 
+    def record_note(self, tenant_id: str, incident_id: str, reason: str) -> bool:
+        """Append a same-state audit note to the incident timeline."""
+
     def readings(self, tenant_id: str, incident_id: str) -> list[dict[str, Any]]:
         """Return persisted temperature readings in sort-key order."""
 
@@ -292,6 +295,27 @@ class IncidentRepository:
         key = (incident.pk, incident.sk)
         with self._guard:
             return list(self._readings.get(key, {}).values())
+
+    def record_note(self, tenant_id: str, incident_id: str, reason: str) -> bool:
+        """Append an audit note without changing state."""
+
+        context = TenantContext(tenant_id=tenant_id)
+        with self._guard:
+            key = _meta_key(context.tenant_id, _required(incident_id, "incident_id"))
+            incident = self._incidents.get(key)
+            if incident is None:
+                raise IncidentNotFound(f"incident {incident_id!r} does not exist")
+            sequence = self._event_seq[key] + 1
+            self._event_seq[key] = sequence
+            self._events[key].append(
+                TimelineEvent(
+                    sk=f"EVT#{_iso_z(self._clock())}#{sequence:04d}",
+                    previous_state=incident.state,
+                    state=incident.state,
+                    reason=_required(reason, "reason"),
+                )
+            )
+        return True
 
     def transition(
         self,

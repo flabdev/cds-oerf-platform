@@ -45,7 +45,14 @@ reminder scheduling, so switching the message alone would have no effect. Wiring
 reminder scheduling is a workflow change owned by the pack/infra owner, tracked
 here as a follow-up.
 
-## Owner
+## Status
 
-Fire pack/infra owner (Vivek, per the K20 work), with channel router owner for
-the reminder send path.
+Implemented in `feature/fire-rollcall-followups` (K30, PR pending review):
+
+- `FireBroadcast` records `reminder_message` (numbered or no-number) and
+  `reminder_due_at` from the pack `roll_call` cadence.
+- `FireVerify` marks the pending residents owed one reminder.
+- The ASL sends it once (`RemindResidents`, `EngagementBroadcast`) before
+  waiting again; an accounted roll call or a store error fails closed.
+
+Remaining: a live dev fire walk with a silent resident.

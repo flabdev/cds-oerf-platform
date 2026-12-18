@@ -115,6 +115,41 @@ def test_correlation_round_trips_the_pack_reply_block() -> None:
     assert corr.pending_for_recipient("t3", "C-T3-RES2") == []
 
 
+def test_security_reply_without_quote_resolves_created_security_roll_call() -> None:
+    """F2: the no-quote fallback sees a durable security aggregate and index."""
+
+    client = FakeDynamoClient()
+    correlation = DynamoRollCallCorrelation(client, "routing", clock=lambda: NOW)
+    store = DynamoRollCallStore(client, "incident", correlation, clock=lambda: NOW)
+    security = RollCall(
+        tenant_id="t3",
+        incident_id="INC-000001",
+        broadcast_id="security-roll-call",
+        recipients=("C-T3-SEC",),
+        deadline=NOW + timedelta(minutes=5),
+    )
+    store.create(security)
+    correlation.remember(
+        tenant_id="t3",
+        incident_id="INC-000001",
+        broadcast_id="security-roll-call",
+        recipient_id="C-T3-SEC",
+        provider_msg_id="eum-security-id",
+        reply={"kind": "security", "answer_role": "security"},
+    )
+
+    candidates = store.pending_matches("t3", "C-T3-SEC")
+    assert len(candidates) == 1
+    assert candidates[0]["broadcast_id"] == "security-roll-call"
+    assert candidates[0]["reply"]["kind"] == "security"
+    assert store.record_response(
+        "t3", "INC-000001", "security-roll-call", "C-T3-SEC", {"intent": "need_help"}
+    )
+    loaded = store.get("t3", "INC-000001", "security-roll-call")
+    assert loaded is not None
+    assert loaded.responses["C-T3-SEC"]["intent"] == "need_help"
+
+
 def test_a_quoted_reply_records_against_the_roll_call() -> None:
     client = FakeDynamoClient()
     corr = DynamoRollCallCorrelation(client, ROUTING, clock=lambda: NOW)

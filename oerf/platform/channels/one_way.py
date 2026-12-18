@@ -35,6 +35,7 @@ SESSION_MESSAGES = frozenset(
         "audience_join_pool_full",
         "resident_ack",
         "resident_help_ack",
+        "security_ack",
     }
 )
 CONTINUE_STATUS = "continue to your destination"

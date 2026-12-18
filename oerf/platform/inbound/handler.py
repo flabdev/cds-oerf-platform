@@ -1359,6 +1359,19 @@ def _record_roll_call_reply(
     # correlation row. Fall back to the fire defaults when a row predates it.
     reply = correlation.get("reply") if isinstance(correlation, dict) else None
     reply = reply if isinstance(reply, dict) else {}
+    raw_text = getattr(message, "text", None)
+    if correlation is not None and reply.get("kind") == "security":
+        # K29: a security roll-call reply is recorded on the timeline and, on
+        # "Need help", escalated. It never touches the resident aggregate.
+        addressed = any(
+            match.tenant_id == correlation["tenant_id"]
+            and match.contact_id == correlation["recipient_id"]
+            and match.role == str(reply.get("answer_role") or "security")
+            for match in resolution.matches
+        )
+        if not addressed:
+            return "ignored"
+        return _record_security_reply(correlation, raw_text, dependencies, reply)
     answer_role = str(reply.get("answer_role") or "resident")
     if correlation is not None:
         owns_recipient = any(
@@ -1370,29 +1383,26 @@ def _record_roll_call_reply(
         if not owns_recipient:
             return "ignored"
     else:
-        residents = {
-            (match.tenant_id, match.contact_id)
-            for match in resolution.matches
-            if match.role == answer_role
-        }
-        if len(residents) != 1:
-            # No registered resident owner: keep existing correlation paths
-            # available for ordinary engagement replies.
-            if not residents:
-                return None
-            return "ignored" if context_id else None
-        tenant_id, recipient_id = next(iter(residents))
-        matcher = getattr(dependencies.roll_calls, "pending_matches", None)
-        if not callable(matcher):
-            return None
-        candidates = matcher(tenant_id, recipient_id)
-        if len(candidates) > 1:
+        # Try the resident answer role first, then the security role, so a guard
+        # whose quoted wamid did not match still gets through (P5).
+        status, correlation = _fallback_correlation(
+            resolution, dependencies, answer_role, context_id
+        )
+        if status == "none" and answer_role != "security":
+            status, correlation = _fallback_correlation(
+                resolution, dependencies, "security", context_id
+            )
+        if status == "ignored":
             return "ignored"
-        if not candidates:
+        if status == "none" or correlation is None:
             return None
-        correlation = candidates[0]
         reply = correlation.get("reply") if isinstance(correlation, dict) else None
         reply = reply if isinstance(reply, dict) else {}
+        if reply.get("kind") == "security":
+            return _record_security_reply(
+                correlation, getattr(message, "text", None), dependencies, reply
+            )
+        answer_role = str(reply.get("answer_role") or "resident")
 
     raw_text = getattr(message, "text", None)
     intent = safety_intent(raw_text)
@@ -1676,6 +1686,138 @@ def _send_audience_join_ack(
             count=1,
             error_type=type(exc).__name__,
         )
+
+
+def _fallback_correlation(
+    resolution: Any, dependencies: InboundDependencies, answer_role: str, context_id: str
+) -> tuple[str, dict[str, Any] | None]:
+    """Resolve one active pending roll call for a quoted-but-unindexed reply (P5).
+
+    Mirrors the resident fallback: accept only when the sender maps to exactly
+    one registered ``answer_role`` contact with exactly one active pending roll
+    call. Returns ``("ok", correlation)``, ``("ignored", None)`` for an
+    ambiguous/mismatched sender, or ``("none", None)`` to keep falling through.
+    The security role uses the same rule.
+    """
+
+    owners = {
+        (match.tenant_id, match.contact_id)
+        for match in resolution.matches
+        if match.role == answer_role
+    }
+    if len(owners) != 1:
+        if not owners:
+            return ("none", None)
+        return ("ignored" if context_id else "none", None)
+    matcher = getattr(dependencies.roll_calls, "pending_matches", None)
+    if not callable(matcher):
+        return ("none", None)
+    tenant_id, recipient_id = next(iter(owners))
+    candidates = matcher(tenant_id, recipient_id)
+    if len(candidates) > 1:
+        return ("ignored", None)
+    if not candidates:
+        return ("none", None)
+    return ("ok", candidates[0])
+
+
+def _record_security_reply(
+    correlation: dict[str, Any],
+    raw_text: Any,
+    dependencies: InboundDependencies,
+    reply: dict[str, Any],
+) -> str:
+    """Record a security roll-call reply on the incident timeline (K29).
+
+    A security "Need help" escalates to the pack's security-help role via a
+    one-way notice; an "Area clear" is logged as an acknowledgement. The reply
+    is never written to the resident roll-call aggregate, so it cannot satisfy
+    resident accountability.
+    """
+
+    from oerf.platform.channels.roll_call_correlation import security_intent
+
+    intent = security_intent(raw_text if isinstance(raw_text, str) else None)
+    if intent == "unclear":
+        return "roll_call_unclear"
+    incident_id = str(correlation.get("incident_id") or "")
+    tenant_id = str(correlation.get("tenant_id") or "")
+    recipient_id = str(correlation.get("recipient_id") or "")
+    store = dependencies.roll_calls
+    recorder = getattr(store, "record_response", None) if store is not None else None
+    if not callable(recorder) or not recorder(
+        tenant_id,
+        incident_id,
+        str(correlation.get("broadcast_id") or "security-roll-call"),
+        recipient_id,
+        {"intent": intent},
+    ):
+        return "roll_call_duplicate" if callable(recorder) else "roll_call_unrecorded"
+    guard = (
+        str(correlation.get("resident_label") or "").strip()
+        or str(correlation.get("recipient_id") or "a guard")
+    )
+    answer = "help" if intent == "need_help" else "clear"
+    _one_way_notify(
+        dependencies,
+        tenant_id=tenant_id,
+        incident_id=incident_id,
+        role=str(reply.get("answer_role") or "security"),
+        message=str(reply.get("ack_message") or "security_ack"),
+        facts={
+            "contact_id": correlation.get("recipient_id", ""),
+            "answer": answer,
+            "building_name": correlation.get("building_name", ""),
+        },
+        dedupe_key=f"{incident_id}:security-ack:{correlation.get('recipient_id', '')}:{intent}",
+        domain=correlation.get("domain", ""),
+    )
+    if intent == "need_help":
+        _one_way_notify(
+            dependencies,
+            tenant_id=tenant_id,
+            incident_id=incident_id,
+            role=str(reply.get("notify_role") or "facility_manager"),
+            message=str(reply.get("help_message") or "security_help"),
+            facts={
+                "answer": "need_help",
+                "building_name": correlation.get("building_name", ""),
+                "resident": guard,
+            },
+            dedupe_key=f"{incident_id}:security-help:{correlation.get('recipient_id', '')}",
+            domain=correlation.get("domain", ""),
+        )
+        noted = _note_incident(
+            dependencies,
+            tenant_id,
+            incident_id,
+            f"security roll call: {guard} asked for help",
+        )
+        return "roll_call_note_failed" if not noted else "roll_call"
+    noted = _note_incident(
+        dependencies,
+        tenant_id,
+        incident_id,
+        f"security roll call: {guard} reported area clear",
+    )
+    return "roll_call_note_failed" if not noted else "roll_call"
+
+
+def _note_incident(
+    dependencies: InboundDependencies, tenant_id: str, incident_id: str, reason: str
+) -> bool:
+    """Record a best-effort incident-timeline note; false when unavailable."""
+
+    if dependencies.incidents is None or not tenant_id or not incident_id:
+        return False
+    recorder = getattr(dependencies.incidents, "record_note", None)
+    if not callable(recorder):
+        return False
+    try:
+        return bool(recorder(tenant_id, incident_id, reason))
+    except Exception:  # noqa: BLE001 - report failure; never fail inbound delivery
+        log(logger, logging.WARNING, "incident note failed", outcome="error")
+        return False
 
 
 def _alert_security_on_help(
