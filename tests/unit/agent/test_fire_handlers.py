@@ -57,89 +57,117 @@ def test_fire_security_reply_block_drops_safe_words() -> None:
     assert "safe_words" not in closure.security_block()
 
 
-    class _FailedRouter:
-        def invoke(self, **kwargs):
-            raise RuntimeError("simulated channel-router invoke failure")
-
-    class _FailingNotes:
-        def __init__(self):
-            self.reasons = []
-
-        def record_note(self, tenant_id, incident_id, reason):
-            self.reasons.append((tenant_id, incident_id, reason))
-            return True
+def test_fire_note_send_issue_records_failed_reminder_without_failing_step() -> None:
+    """G1/F3: partial/failed reminder delivery is noted, but roll call continues."""
 
     class _NotesRepo:
         def __init__(self, inner):
             self._inner = inner
             self.reasons = []
+
         def get(self, *a, **k):
             return self._inner.get(*a, **k)
+
         def transition(self, *a, **k):
             return self._inner.transition(*a, **k)
+
         def record_note(self, tenant_id, incident_id, reason):
             self.reasons.append((tenant_id, incident_id, reason))
             return True
 
     from dataclasses import replace
+
     base = _dependencies()
-    notes = _NotesRepo(base.incidents)
-    deps = replace(base, incidents=notes)
-    message = {"status": "failed", "failed_count": 1, "results": []}
+    deps = replace(base, incidents=_NotesRepo(base.incidents))
     envelope = _envelope(
-        "FireRecordFailure",
-        roll_call={
-            "reminder": message,
-            "security_send": {"status": "sent", "failed_count": 0},
-        },
+        "FireNoteSendIssue",
+        roll_call={"reminder": {"status": "partial", "failed_count": 1, "results": []}},
     )
 
-    result = HANDLERS["FireRecordFailure"](envelope, deps)
+    result = HANDLERS["FireNoteSendIssue"](envelope, deps)
 
-    assert notes.reasons == [(
-        TENANT, "INC-000001", "fire alert: resident reminder send failed"
-    )]
-    assert result.workflow["failure"]["timeline_note_recorded"] is True
+    assert deps.incidents.reasons == [
+        (TENANT, "INC-000001", "fire alert: resident reminder send failed")
+    ]
+    assert result.workflow["send_issue_note"]["recorded"] is True
+    record = deps.results.get(tenant_id=TENANT, incident_id="INC-000001", step="FireNoteSendIssue")
+    assert record is not None
+    assert record.result["status"] == "noted"
+
+
+def test_fire_note_send_issue_handles_security_partial_and_continues() -> None:
+    """G1: a partial security send is noted but does not escalate/end roll call."""
+
+    class _NotesRepo:
+        def __init__(self, inner):
+            self._inner = inner
+            self.reasons = []
+
+        def get(self, *a, **k):
+            return self._inner.get(*a, **k)
+
+        def transition(self, *a, **k):
+            return self._inner.transition(*a, **k)
+
+        def record_note(self, tenant_id, incident_id, reason):
+            self.reasons.append((tenant_id, incident_id, reason))
+            return True
+
+    from dataclasses import replace
+
+    base = _dependencies()
+    deps = replace(base, incidents=_NotesRepo(base.incidents))
+    envelope = _envelope(
+        "FireNoteSendIssue",
+        roll_call={"security_send": {"status": "partial", "failed_count": 1, "results": []}},
+    )
+
+    result = HANDLERS["FireNoteSendIssue"](envelope, deps)
+
+    assert deps.incidents.reasons == [
+        (TENANT, "INC-000001", "fire alert: security roll call send failed")
+    ]
+    assert result.workflow["send_issue_note"]["recorded"] is True
+    record = deps.results.get(tenant_id=TENANT, incident_id="INC-000001", step="FireNoteSendIssue")
+    assert record is not None
+    assert record.result["status"] == "noted"
 
 
 def test_fire_record_failure_notes_failed_security_rollcall() -> None:
     """F3: a caught security-broadcast failure is recorded on the incident."""
 
-    class _Notes:
-        def __init__(self):
-            self.reasons = []
-
-        def record_note(self, tenant_id, incident_id, reason):
-            self.reasons.append((tenant_id, incident_id, reason))
-            return True
-
     class _NotesRepo:
         def __init__(self, inner):
             self._inner = inner
             self.reasons = []
+
         def get(self, *a, **k):
             return self._inner.get(*a, **k)
+
         def transition(self, *a, **k):
             return self._inner.transition(*a, **k)
+
         def record_note(self, tenant_id, incident_id, reason):
             self.reasons.append((tenant_id, incident_id, reason))
             return True
 
     from dataclasses import replace
+
     base = _dependencies()
-    notes = _NotesRepo(base.incidents)
-    deps = replace(base, incidents=notes)
-    result = HANDLERS["FireRecordFailure"](
-        _envelope(
-            "FireRecordFailure",
-            roll_call={"security_send": {"status": "failed", "failed_count": 1}},
-        ),
-        deps,
+    deps = replace(base, incidents=_NotesRepo(base.incidents))
+    envelope = _envelope(
+        "FireRecordFailure",
+        domain="building_fire_alert",
+        incident_state="ROLL_CALL",
+        last_completed_step="SendSecurityRollCall",
+        roll_call={"security_send": {"status": "failed", "failed_count": 1}},
     )
 
-    assert notes.reasons == [(
-        TENANT, "INC-000001", "fire alert: security roll call send failed"
-    )]
+    result = HANDLERS["FireRecordFailure"](envelope, deps)
+
+    assert deps.incidents.reasons == [
+        (TENANT, "INC-000001", "fire alert: security roll call send failed")
+    ]
     assert result.workflow["failure"]["timeline_note_recorded"] is True
 
 
@@ -188,9 +216,7 @@ def test_fire_incident_runs_detector_to_closed() -> None:
     assert result.incident_state == "ROLL_CALL"
     assert len(result.workflow["roll_call"]["recipients"]) == 2
 
-    result = HANDLERS["FireAssess"](
-        result.model_copy(update={"step": "FireAssess"}), dependencies
-    )
+    result = HANDLERS["FireAssess"](result.model_copy(update={"step": "FireAssess"}), dependencies)
     assert result.incident_state == "ASSESSING"
     assert result.workflow["assessment"]["recommended_assembly_point"] == "AP-1"
     assert result.workflow["assessment"]["recommended_fire_station"] == "FS-1"
@@ -244,9 +270,7 @@ def test_fire_incident_escalates_when_not_everyone_replies() -> None:
     result = HANDLERS["FireBroadcast"](
         result.model_copy(update={"step": "FireBroadcast"}), dependencies
     )
-    result = HANDLERS["FireAssess"](
-        result.model_copy(update={"step": "FireAssess"}), dependencies
-    )
+    result = HANDLERS["FireAssess"](result.model_copy(update={"step": "FireAssess"}), dependencies)
     result = HANDLERS["FireCoordinate"](
         result.model_copy(update={"step": "FireCoordinate"}), dependencies
     )
@@ -583,12 +607,8 @@ def test_fire_broadcast_prepares_a_security_roll_call() -> None:
         "shipment": {"building_id": BUILDING},
     }
     result = HANDLERS["FireOpen"](_envelope("FireOpen", **workflow), deps)
-    result = HANDLERS["FireContext"](
-        result.model_copy(update={"step": "FireContext"}), deps
-    )
-    result = HANDLERS["FireBroadcast"](
-        result.model_copy(update={"step": "FireBroadcast"}), deps
-    )
+    result = HANDLERS["FireContext"](result.model_copy(update={"step": "FireContext"}), deps)
+    result = HANDLERS["FireBroadcast"](result.model_copy(update={"step": "FireBroadcast"}), deps)
 
     roll_call = result.workflow["roll_call"]
     assert [row["recipient_id"] for row in roll_call["security_recipients"]] == ["C-T3-SEC"]
@@ -671,9 +691,7 @@ def test_fire_verify_marks_reminders_due_for_pending_residents() -> None:
     assert early.workflow["verification"]["reminders_due"] is False
 
     clock.current = clock.current + timedelta(seconds=70)
-    later = HANDLERS["FireVerify"](
-        result.model_copy(update={"step": "FireVerify"}), dependencies
-    )
+    later = HANDLERS["FireVerify"](result.model_copy(update={"step": "FireVerify"}), dependencies)
     assert later.workflow["verification"]["reminders_due"] is True
     targets = later.workflow["verification"]["reminder_targets"]
     assert [row["recipient_id"] for row in targets] == ["C-2"]

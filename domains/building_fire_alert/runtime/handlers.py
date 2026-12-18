@@ -265,6 +265,8 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
     security_recipients = _contacts_for_roles(
         envelope, dependencies, _security_roles(config)
     )
+    security_reply = _security_reply_block(config)
+    notify_role = str(security_reply.get("notify_role") or "facility_manager")
     if dependencies.roll_calls is not None and security_recipients:
         security_roll_call = RollCall(
             tenant_id=envelope.tenant_id,
@@ -272,7 +274,7 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
             broadcast_id=SECURITY_BROADCAST_ID,
             recipients=tuple(item["recipient_id"] for item in security_recipients),
             deadline=deadline_at,
-            escalation_list=("facility_manager",),
+            escalation_list=(notify_role,),
         )
         try:
             dependencies.roll_calls.create(security_roll_call)
@@ -286,7 +288,7 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
         "security_recipients": [dict(item) for item in security_recipients],
         "security_broadcast_id": SECURITY_BROADCAST_ID,
         "security_message": _security_rollcall_message(config),
-        "security_reply": _security_reply_block(config),
+        "security_reply": security_reply,
         "deadline": deadline_at.isoformat(),
         "message": "resident_alert" if has_numbers else "resident_alert_no_numbers",
         "reminder_message": (
@@ -1128,6 +1130,40 @@ def _note_fire_incident(
     except Exception:  # noqa: BLE001 - the escalation path must continue
         return False
 
+
+@handles("FireNoteSendIssue")
+def fire_note_send_issue(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnvelope:
+    """Record a partial/failed safety send on the timeline and continue the flow.
+
+    Unlike FireRecordFailure, this does not escalate: a single unreachable
+    resident/guard should not end the roll call.
+    """
+
+    replay = _replay(envelope, dependencies)
+    if replay is not None:
+        return replay
+    workflow = dict(envelope.workflow)
+    send_failure = _failed_fire_send(workflow)
+    note_recorded = True
+    if send_failure is not None:
+        note_recorded = _note_fire_incident(
+            dependencies, envelope.tenant_id, envelope.incident_id, send_failure
+        )
+    workflow["send_issue_note"] = {
+        "recorded": note_recorded,
+        "reason": send_failure,
+        "at": _now(dependencies),
+    }
+    return apply(
+        WorkflowStep(
+            step=envelope.step,
+            workflow=workflow,
+            result={"status": "noted", "timeline_note_recorded": note_recorded},
+            hold=True,
+        ),
+        envelope,
+        dependencies,
+    )
 
 
 @handles("FireEscalate")

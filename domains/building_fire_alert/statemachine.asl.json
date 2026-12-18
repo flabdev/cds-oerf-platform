@@ -904,7 +904,7 @@
               "StringEquals": "partial"
             }
           ],
-          "Next": "RecordFailure"
+          "Next": "NoteSecuritySendIssue"
         }
       ],
       "Default": "CancelAfterBroadcast?"
@@ -923,10 +923,58 @@
               "StringEquals": "partial"
             }
           ],
-          "Next": "RecordFailure"
+          "Next": "NoteReminderSendIssue"
         }
       ],
       "Default": "WaitBeforeVerify"
+    },
+    "NoteSecuritySendIssue": {
+      "Type": "Task",
+      "Resource": "__STEP_NOTE_SEND_ISSUE_ARN__",
+      "TimeoutSeconds": 30,
+      "ResultPath": "$",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "CancelAfterBroadcast?",
+          "ResultPath": "$.error"
+        }
+      ],
+      "Parameters": {
+        "step_name": "FireNoteSendIssue",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "Next": "CancelAfterBroadcast?"
+    },
+    "NoteReminderSendIssue": {
+      "Type": "Task",
+      "Resource": "__STEP_NOTE_SEND_ISSUE_ARN__",
+      "TimeoutSeconds": 30,
+      "ResultPath": "$",
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "Next": "WaitBeforeVerify",
+          "ResultPath": "$.error"
+        }
+      ],
+      "Parameters": {
+        "step_name": "FireNoteSendIssue",
+        "tenant_id.$": "$.tenant_id",
+        "incident_id.$": "$.incident_id",
+        "shipment_id.$": "$.shipment_id",
+        "context.$": "$.context",
+        "workflow.$": "$.workflow"
+      },
+      "Next": "WaitBeforeVerify"
     }
   }
 }

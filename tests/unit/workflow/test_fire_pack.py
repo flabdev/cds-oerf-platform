@@ -131,21 +131,39 @@ def test_fire_reminder_branch_targets_pending_residents() -> None:
     assert payload["message.$"] == "$.workflow.verification.reminder_message"
     assert payload["recipients.$"] == "$.workflow.verification.reminder_targets"
     assert payload["reply.$"] == "$.workflow.roll_call.reply"
+    # Real step/lambda failure escalates; partial/failed delivery is noted and flow continues.
     assert states["RemindResidents"]["Catch"][0]["Next"] == "RecordFailure"
-    assert states["ResidentReminderResult?"]["Choices"][0]["Next"] == "RecordFailure"
+    assert states["ResidentReminderResult?"]["Choices"][0]["Next"] == "NoteReminderSendIssue"
     assert states["ResidentReminderResult?"]["Default"] == "WaitBeforeVerify"
 
 
-def test_fire_record_failure_catches_failed_security_and_reminder_sends() -> None:
+def test_fire_records_failed_security_and_reminder_sends_without_ending_roll_call() -> None:
     workflow = load_workflow("building_fire_alert")
     states = json.loads(workflow.asl_path().read_text(encoding="utf-8"))["States"]
-    for task, catch in (("SendSecurityRollCall", "SecurityRollCallResult?"),
-                        ("RemindResidents", "ResidentReminderResult?")):
+    for task, chooser, note, default in (
+        (
+            "SendSecurityRollCall",
+            "SecurityRollCallResult?",
+            "NoteSecuritySendIssue",
+            "CancelAfterBroadcast?",
+        ),
+        ("RemindResidents", "ResidentReminderResult?", "NoteReminderSendIssue", "WaitBeforeVerify"),
+    ):
+        assert states[task]["ResultSelector"]["status.$"] == "$.Payload.status"
         assert states[task]["ResultSelector"]["failed_count.$"] == "$.Payload.failed_count"
+        assert states[task]["ResultSelector"]["results.$"] == "$.Payload.results"
         assert states[task]["Catch"][0]["Next"] == "RecordFailure"
-        assert states[catch]["Choices"][0]["Next"] == "RecordFailure"
-        assert states[catch]["Default"] in {"CancelAfterBroadcast?", "WaitBeforeVerify"}
+        assert states[chooser]["Choices"][0]["Next"] == note
+        assert states[chooser]["Default"] == default
+        assert states[note]["Next"] == default
+        assert states[note]["Catch"][0]["Next"] == default
     assert states["RecordFailure"]["Next"] == "FailureRoute"
+
+    # A partial reminder send continues the roll call: it reaches FireVerify
+    # through WaitBeforeVerify, not RecordFailure.
+    assert states["WaitBeforeVerify"]["Next"] == "CancelAfterVerifyLoop?"
+    assert states["CancelAfterVerifyLoop?"]["Default"] == "VerifyLoop"
+    assert states["VerifyLoop"]["Parameters"]["step_name"] == "FireVerify"
 
 
 def test_fire_notifies_security_and_all_clear() -> None:

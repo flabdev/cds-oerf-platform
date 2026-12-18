@@ -98,7 +98,8 @@ class _RollCalls:
 
     def pending_matches(self, tenant_id: str, recipient_id: str) -> list[dict]:
         return [
-            row for row in self.pending
+            row
+            for row in self.pending
             if row["tenant_id"] == tenant_id and row["recipient_id"] == recipient_id
         ]
 
@@ -188,7 +189,7 @@ def test_security_area_clear_is_logged_on_the_timeline() -> None:
     assert "area clear" in notes.notes[0][2].lower()
     # Security reply is recorded in the security roll-call aggregate (not resident).
     assert deps.roll_calls.recorded == [
-        ('t3', 'INC-000001', 'security-roll-call', 'C-T3-SEC', {'intent': 'im_safe'})
+        ("t3", "INC-000001", "security-roll-call", "C-T3-SEC", {"intent": "im_safe"})
     ]
 
 
@@ -234,7 +235,10 @@ def test_security_unclear_reply_is_not_logged() -> None:
     """K29: an unrecognised security reply changes nothing."""
 
     notes = _Notes()
-    deps = _dependencies(registry_contact="C-T3-SEC", role="security", incidents=notes,
+    deps = _dependencies(
+        registry_contact="C-T3-SEC",
+        role="security",
+        incidents=notes,
         correlation={
             "tenant_id": "t3",
             "incident_id": "INC-000001",
@@ -247,7 +251,8 @@ def test_security_unclear_reply_is_not_logged() -> None:
                 "ack_message": "security_ack",
                 "help_message": "security_help",
             },
-        })
+        },
+    )
     message = SimpleNamespace(sender="+15550100022", text="what?")
 
     disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
@@ -263,8 +268,10 @@ def test_security_area_clear_sends_an_ack(monkeypatch) -> None:
     router = _router_for(monkeypatch)
     notes = _Notes()
     deps = _dependencies(
-        registry_contact="C-T3-SEC", role="security", incidents=notes, router=router
-    ,
+        registry_contact="C-T3-SEC",
+        role="security",
+        incidents=notes,
+        router=router,
         correlation={
             "tenant_id": "t3",
             "incident_id": "INC-000001",
@@ -277,7 +284,8 @@ def test_security_area_clear_sends_an_ack(monkeypatch) -> None:
                 "ack_message": "security_ack",
                 "help_message": "security_help",
             },
-        })
+        },
+    )
     message = SimpleNamespace(sender="+15550100022", text="Area clear")
 
     disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
@@ -295,8 +303,10 @@ def test_security_need_help_sends_an_ack_and_the_escalation(monkeypatch) -> None
     router = _router_for(monkeypatch)
     notes = _Notes()
     deps = _dependencies(
-        registry_contact="C-T3-SEC", role="security", incidents=notes, router=router
-    ,
+        registry_contact="C-T3-SEC",
+        role="security",
+        incidents=notes,
+        router=router,
         correlation={
             "tenant_id": "t3",
             "incident_id": "INC-000001",
@@ -309,7 +319,8 @@ def test_security_need_help_sends_an_ack_and_the_escalation(monkeypatch) -> None
                 "ack_message": "security_ack",
                 "help_message": "security_help",
             },
-        })
+        },
+    )
     message = SimpleNamespace(sender="+15550100022", text="Need help")
 
     disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
@@ -319,6 +330,75 @@ def test_security_need_help_sends_an_ack_and_the_escalation(monkeypatch) -> None
     assert set(messages) == {"security_ack", "security_help"}
     assert messages["security_ack"]["facts"]["answer"] == "help"
     assert messages["security_help"]["role"] == "facility_manager"
+
+
+def test_security_need_help_still_notifies_when_the_timeline_note_fails(monkeypatch) -> None:
+    """G2: a failed timeline note must not block the facility-manager help notice."""
+
+    class _FailingNotes:
+        def record_note(self, tenant_id: str, incident_id: str, reason: str) -> bool:
+            return False
+
+    router = _router_for(monkeypatch)
+    deps = _dependencies(
+        registry_contact="C-T3-SEC",
+        role="security",
+        incidents=_FailingNotes(),
+        router=router,
+        correlation={
+            "tenant_id": "t3",
+            "incident_id": "INC-000001",
+            "broadcast_id": "security-roll-call",
+            "recipient_id": "C-T3-SEC",
+            "reply": {
+                "kind": "security",
+                "answer_role": "security",
+                "notify_role": "facility_manager",
+                "ack_message": "security_ack",
+                "help_message": "security_help",
+            },
+        },
+    )
+    message = SimpleNamespace(sender="+15550100022", text="Need help")
+
+    disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
+
+    # The note failed, but the help notice was still sent first.
+    assert disposition == "roll_call_note_failed"
+    messages = {call["message"]: call for call in router.calls}
+    assert set(messages) == {"security_ack", "security_help"}
+    assert messages["security_help"]["role"] == "facility_manager"
+
+
+def test_security_need_help_notifies_without_an_incidents_dependency(monkeypatch) -> None:
+    """G2: no incidents store still sends the help notice; only the note fails."""
+
+    router = _router_for(monkeypatch)
+    deps = _dependencies(
+        registry_contact="C-T3-SEC",
+        role="security",
+        router=router,
+        correlation={
+            "tenant_id": "t3",
+            "incident_id": "INC-000001",
+            "broadcast_id": "security-roll-call",
+            "recipient_id": "C-T3-SEC",
+            "reply": {
+                "kind": "security",
+                "answer_role": "security",
+                "notify_role": "facility_manager",
+                "ack_message": "security_ack",
+                "help_message": "security_help",
+            },
+        },
+    )
+    message = SimpleNamespace(sender="+15550100022", text="Need help")
+
+    disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
+
+    assert disposition == "roll_call_note_failed"
+    messages = {call["message"]: call for call in router.calls}
+    assert set(messages) == {"security_ack", "security_help"}
 
 
 def test_unmapped_security_quote_falls_through_to_the_security_roll_call() -> None:
@@ -369,7 +449,6 @@ def test_unmapped_security_reply_uses_durable_created_roll_call(monkeypatch) -> 
     """F2: a guard can reply without a quoted provider id against real stores."""
 
     from dataclasses import replace
-
 
     client = FakeDynamoClient()
     correlation = DynamoRollCallCorrelation(client, "routing", clock=lambda: NOW)
@@ -477,12 +556,14 @@ def test_reply_from_another_contact_is_ignored_even_in_the_same_tenant() -> None
 
 
 def test_unmapped_quote_falls_through_when_sender_has_one_pending_roll_call() -> None:
-    pending = [{
-        "tenant_id": "t3",
-        "incident_id": "INC-000002",
-        "broadcast_id": "roll-call",
-        "recipient_id": "C-T3-RES",
-    }]
+    pending = [
+        {
+            "tenant_id": "t3",
+            "incident_id": "INC-000002",
+            "broadcast_id": "roll-call",
+            "recipient_id": "C-T3-RES",
+        }
+    ]
     deps = _dependencies(pending=pending)
     message = SimpleNamespace(sender="+910000000201", text="SAFE")
 

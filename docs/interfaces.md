@@ -645,6 +645,7 @@ IAM column is the target. Current wildcards are called out and are not the targe
 | `domains.building_fire_alert.steps.fire_generate_report` | `handler` | K20 | Step Functions `FireGenerateReport` | Publish the incident report from the stored rows. No messaging. | `oerf-fire-step-generate-report` |
 | `domains.building_fire_alert.steps.fire_close` | `handler` | K20 | Step Functions `FireClose` | Write `CLOSED`, record the disposition, release the lock. No messaging. | `oerf-fire-step-close` |
 | `domains.building_fire_alert.steps.fire_no_response` | `handler` | K20 | Step Functions `FireNoResponse` | Record the expired roll call. Does not move the incident. | `oerf-fire-step-no-response` |
+| `domains.building_fire_alert.steps.fire_note_send_issue` | `handler` | K20 | Step Functions `FireNoteSendIssue` | Note a partial/failed security or reminder send on the timeline and continue the roll call. Does not move the incident. | `oerf-fire-step-note-send-issue` |
 | `domains.building_fire_alert.steps.fire_record_failure` | `handler` | K20 | Step Functions `FireRecordFailure` | Record a failed fire step. Leaves `incident_state` unchanged. | `oerf-fire-step-record-failure` |
 | `domains.building_fire_alert.steps.fire_escalate` | `handler` | K20 | Step Functions `FireEscalate` | Writes `ESCALATED` and records the fire-brigade notice. | `oerf-fire-step-escalate` |
 | `domains.building_fire_alert.steps.fire_cancel` | `handler` | K20 | Step Functions `FireCancel` | Writes `CANCELLED` and releases the lock. | `oerf-fire-step-cancel` |

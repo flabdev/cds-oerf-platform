@@ -1773,13 +1773,6 @@ def _record_security_reply(
         domain=correlation.get("domain", ""),
     )
     if intent == "need_help":
-        if not _note_incident(
-            dependencies,
-            tenant_id,
-            incident_id,
-            f"security roll call: {guard} asked for help",
-        ):
-            return "roll_call_note_failed"
         _one_way_notify(
             dependencies,
             tenant_id=tenant_id,
@@ -1794,15 +1787,20 @@ def _record_security_reply(
             dedupe_key=f"{incident_id}:security-help:{correlation.get('recipient_id', '')}",
             domain=correlation.get("domain", ""),
         )
-        return "roll_call"
-    if not _note_incident(
+        noted = _note_incident(
+            dependencies,
+            tenant_id,
+            incident_id,
+            f"security roll call: {guard} asked for help",
+        )
+        return "roll_call_note_failed" if not noted else "roll_call"
+    noted = _note_incident(
         dependencies,
         tenant_id,
         incident_id,
         f"security roll call: {guard} reported area clear",
-    ):
-        return "roll_call_note_failed"
-    return "roll_call"
+    )
+    return "roll_call_note_failed" if not noted else "roll_call"
 
 
 def _note_incident(

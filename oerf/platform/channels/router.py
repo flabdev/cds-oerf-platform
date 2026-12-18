@@ -556,11 +556,29 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
         recipients = event.get("recipients")
         if not isinstance(recipients, list) or not recipients:
-            return {"status": "failed", "error": "recipients_required", "results": []}
+            return {
+                "status": "failed",
+                "error": "recipients_required",
+                "results": [],
+                "recipient_count": 0,
+                "sent_count": 0,
+                "simulated_count": 0,
+                "skipped_count": 0,
+                "failed_count": 0,
+            }
         try:
             results = broadcast(event, recipients)
         except (TypeError, ValueError):
-            return {"status": "failed", "error": "invalid_broadcast", "results": []}
+            return {
+                "status": "failed",
+                "error": "invalid_broadcast",
+                "results": [],
+                "recipient_count": 0,
+                "sent_count": 0,
+                "simulated_count": 0,
+                "skipped_count": 0,
+                "failed_count": 0,
+            }
         _remember_roll_call_correlations(event, results)
         statuses = [result.get("status") for result in results]
         complete = all(status in {"sent", "simulated", "skipped"} for status in statuses)

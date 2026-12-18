@@ -25,15 +25,18 @@ because each is a behaviour change larger than the reply-correlation fix.
   still never satisfied by a guard reply).
 - **Owner.** Vivek.
 
-## P6 — the reminder is marked sent before it is delivered
+## P6 — the reminder is marked sent before it is delivered (partially addressed)
 
 - **Problem.** `FireVerify` marks the reminder owed and `RemindResidents` sends
   it. If the send fails, the state's `Catch` moves on (`WaitBeforeVerify`) and
   the reminder is never delivered; a retried `FireVerify` also finds the
   reminder already marked, so it is not re-sent.
-- **Fix.** At minimum, note the failed send on the incident timeline so the desk
-  sees that a reminder did not go out. A stricter fix would only mark the
-  reminder sent after a successful send.
+- **Fix (done in PR #144 follow-up):** a partial/failed security roll-call or
+  reminder send is recorded on the incident timeline (`FireNoteSendIssue`), and
+  the workflow continues (it does not escalate/end the roll call). The router
+  also returns the full broadcast-result shape so ASL `ResultSelector` paths
+  are always present.
+- **Still open (stricter):** only mark the reminder sent after a successful send.
 - **Owner.** Vivek.
 
 ## P7 — the reminder delay ignores a tenant's pinned cadence
