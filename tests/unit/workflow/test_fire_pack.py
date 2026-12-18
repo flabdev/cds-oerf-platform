@@ -107,7 +107,8 @@ def test_fire_sends_the_security_roll_call() -> None:
     assert payload["message.$"] == "$.workflow.roll_call.security_message"
     assert payload["recipients.$"] == "$.workflow.roll_call.security_recipients"
     assert payload["reply.$"] == "$.workflow.roll_call.security_reply"
-    assert states["SendSecurityRollCall"]["Next"] == "CancelAfterBroadcast?"
+    assert states["SendSecurityRollCall"]["Next"] == "SecurityRollCallResult?"
+    assert states["SecurityRollCallResult?"]["Default"] == "CancelAfterBroadcast?"
 
 
 def test_fire_reminder_branch_targets_pending_residents() -> None:
@@ -126,12 +127,25 @@ def test_fire_reminder_branch_targets_pending_residents() -> None:
 
     payload = states["RemindResidents"]["Parameters"]["Payload"]
     assert payload["step_name"] == "EngagementBroadcast"
+    assert states["RemindResidents"]["ResultSelector"]["status.$"] == "$.Payload.status"
     assert payload["message.$"] == "$.workflow.verification.reminder_message"
     assert payload["recipients.$"] == "$.workflow.verification.reminder_targets"
     assert payload["reply.$"] == "$.workflow.roll_call.reply"
-    # A send failure still waits and re-verifies; it does not fail the incident.
-    assert states["RemindResidents"]["Catch"][0]["Next"] == "WaitBeforeVerify"
-    assert states["RemindResidents"]["Next"] == "WaitBeforeVerify"
+    assert states["RemindResidents"]["Catch"][0]["Next"] == "RecordFailure"
+    assert states["ResidentReminderResult?"]["Choices"][0]["Next"] == "RecordFailure"
+    assert states["ResidentReminderResult?"]["Default"] == "WaitBeforeVerify"
+
+
+def test_fire_record_failure_catches_failed_security_and_reminder_sends() -> None:
+    workflow = load_workflow("building_fire_alert")
+    states = json.loads(workflow.asl_path().read_text(encoding="utf-8"))["States"]
+    for task, catch in (("SendSecurityRollCall", "SecurityRollCallResult?"),
+                        ("RemindResidents", "ResidentReminderResult?")):
+        assert states[task]["ResultSelector"]["failed_count.$"] == "$.Payload.failed_count"
+        assert states[task]["Catch"][0]["Next"] == "RecordFailure"
+        assert states[catch]["Choices"][0]["Next"] == "RecordFailure"
+        assert states[catch]["Default"] in {"CancelAfterBroadcast?", "WaitBeforeVerify"}
+    assert states["RecordFailure"]["Next"] == "FailureRoute"
 
 
 def test_fire_notifies_security_and_all_clear() -> None:

@@ -57,6 +57,92 @@ def test_fire_security_reply_block_drops_safe_words() -> None:
     assert "safe_words" not in closure.security_block()
 
 
+    class _FailedRouter:
+        def invoke(self, **kwargs):
+            raise RuntimeError("simulated channel-router invoke failure")
+
+    class _FailingNotes:
+        def __init__(self):
+            self.reasons = []
+
+        def record_note(self, tenant_id, incident_id, reason):
+            self.reasons.append((tenant_id, incident_id, reason))
+            return True
+
+    class _NotesRepo:
+        def __init__(self, inner):
+            self._inner = inner
+            self.reasons = []
+        def get(self, *a, **k):
+            return self._inner.get(*a, **k)
+        def transition(self, *a, **k):
+            return self._inner.transition(*a, **k)
+        def record_note(self, tenant_id, incident_id, reason):
+            self.reasons.append((tenant_id, incident_id, reason))
+            return True
+
+    from dataclasses import replace
+    base = _dependencies()
+    notes = _NotesRepo(base.incidents)
+    deps = replace(base, incidents=notes)
+    message = {"status": "failed", "failed_count": 1, "results": []}
+    envelope = _envelope(
+        "FireRecordFailure",
+        roll_call={
+            "reminder": message,
+            "security_send": {"status": "sent", "failed_count": 0},
+        },
+    )
+
+    result = HANDLERS["FireRecordFailure"](envelope, deps)
+
+    assert notes.reasons == [(
+        TENANT, "INC-000001", "fire alert: resident reminder send failed"
+    )]
+    assert result.workflow["failure"]["timeline_note_recorded"] is True
+
+
+def test_fire_record_failure_notes_failed_security_rollcall() -> None:
+    """F3: a caught security-broadcast failure is recorded on the incident."""
+
+    class _Notes:
+        def __init__(self):
+            self.reasons = []
+
+        def record_note(self, tenant_id, incident_id, reason):
+            self.reasons.append((tenant_id, incident_id, reason))
+            return True
+
+    class _NotesRepo:
+        def __init__(self, inner):
+            self._inner = inner
+            self.reasons = []
+        def get(self, *a, **k):
+            return self._inner.get(*a, **k)
+        def transition(self, *a, **k):
+            return self._inner.transition(*a, **k)
+        def record_note(self, tenant_id, incident_id, reason):
+            self.reasons.append((tenant_id, incident_id, reason))
+            return True
+
+    from dataclasses import replace
+    base = _dependencies()
+    notes = _NotesRepo(base.incidents)
+    deps = replace(base, incidents=notes)
+    result = HANDLERS["FireRecordFailure"](
+        _envelope(
+            "FireRecordFailure",
+            roll_call={"security_send": {"status": "failed", "failed_count": 1}},
+        ),
+        deps,
+    )
+
+    assert notes.reasons == [(
+        TENANT, "INC-000001", "fire alert: security roll call send failed"
+    )]
+    assert result.workflow["failure"]["timeline_note_recorded"] is True
+
+
 def test_fire_pack_registers_all_its_steps() -> None:
     assert {
         "FireOpen",
@@ -470,6 +556,8 @@ def test_fire_no_response_names_the_residents_still_pending() -> None:
 def test_fire_broadcast_prepares_a_security_roll_call() -> None:
     """K29: the broadcast also prepares the security roll call and its reply block."""
 
+    from oerf.platform.channels.broadcast import MemoryRollCallStore
+
     deps = _dependencies(
         {
             "domain": "building_fire_alert",
@@ -487,6 +575,7 @@ def test_fire_broadcast_prepares_a_security_roll_call() -> None:
             {"tenant_id": TENANT, "contact_id": "C-1", "role": "resident"},
             {"tenant_id": TENANT, "contact_id": "C-T3-SEC", "role": "security"},
         ],
+        roll_calls=MemoryRollCallStore(),
     )
     workflow = {
         "domain": "building_fire_alert",
@@ -506,7 +595,10 @@ def test_fire_broadcast_prepares_a_security_roll_call() -> None:
     assert roll_call["security_reply"]["kind"] == "security"
     assert roll_call["security_reply"]["answer_role"] == "security"
     assert roll_call["security_message"] == "security_rollcall"
-    # The resident roll call is unaffected.
+    security_state = deps.roll_calls.get(TENANT, "INC-000001", "security-roll-call")
+    assert security_state is not None
+    assert security_state.recipients == ("C-T3-SEC",)
+    # The resident roll call remains its own aggregate.
     assert [row["recipient_id"] for row in roll_call["recipients"]] == ["C-1"]
 
 

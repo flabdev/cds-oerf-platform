@@ -265,6 +265,20 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
     security_recipients = _contacts_for_roles(
         envelope, dependencies, _security_roles(config)
     )
+    if dependencies.roll_calls is not None and security_recipients:
+        security_roll_call = RollCall(
+            tenant_id=envelope.tenant_id,
+            incident_id=envelope.incident_id,
+            broadcast_id=SECURITY_BROADCAST_ID,
+            recipients=tuple(item["recipient_id"] for item in security_recipients),
+            deadline=deadline_at,
+            escalation_list=("facility_manager",),
+        )
+        try:
+            dependencies.roll_calls.create(security_roll_call)
+        except ValueError as exc:
+            if "already exists" not in str(exc):
+                raise
     workflow["roll_call"] = {
         "broadcast_id": BROADCAST_ID,
         "recipients": [dict(item) for item in recipients],
@@ -1047,7 +1061,7 @@ def _bounded_pending_label(names: list[str], *, max_chars: int = 200) -> str:
 
 @handles("FireRecordFailure")
 def fire_record_failure(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnvelope:
-    """Record a failed fire step without moving the incident."""
+    """Record a failed fire step and any failed safety-message send."""
 
     replay = _replay(envelope, dependencies)
     if replay is not None:
@@ -1058,17 +1072,62 @@ def fire_record_failure(envelope: StepEnvelope, dependencies: StepDependencies) 
         "route": "escalate",
         "at": _now(dependencies),
     }
+    send_failure = _failed_fire_send(workflow)
+    note_recorded = True
+    if send_failure is not None:
+        note_recorded = _note_fire_incident(
+            dependencies,
+            envelope.tenant_id,
+            envelope.incident_id,
+            send_failure,
+        )
+        workflow["failure"]["timeline_note_recorded"] = note_recorded
     return apply(
         WorkflowStep(
             step=envelope.step,
             workflow=workflow,
-            result={"status": "failure_recorded"},
+            result={"status": "failure_recorded", "timeline_note_recorded": note_recorded},
             hold=True,
         ),
         envelope,
         dependencies,
         remember=False,
     )
+
+
+def _failed_fire_send(workflow: Mapping[str, Any]) -> str | None:
+    roll_call = mapping(workflow, "roll_call") or {}
+    for source_field, label in (
+        ("reminder", "resident reminder"),
+        ("security_send", "security roll call"),
+    ):
+        result = mapping(roll_call, source_field) or {}
+        failed_count = result.get("failed_count", 0)
+        try:
+            has_failed_recipient = int(failed_count or 0) > 0
+        except (TypeError, ValueError):
+            has_failed_recipient = True
+        failed = (
+            isinstance(result.get("Error"), str)
+            or result.get("status") in {"failed", "partial"}
+            or has_failed_recipient
+        )
+        if failed:
+            return f"fire alert: {label} send failed"
+    return None
+
+
+def _note_fire_incident(
+    dependencies: StepDependencies, tenant_id: str, incident_id: str, reason: str
+) -> bool:
+    recorder = getattr(dependencies.incidents, "record_note", None)
+    if not callable(recorder):
+        return False
+    try:
+        return bool(recorder(tenant_id, incident_id, reason))
+    except Exception:  # noqa: BLE001 - the escalation path must continue
+        return False
+
 
 
 @handles("FireEscalate")

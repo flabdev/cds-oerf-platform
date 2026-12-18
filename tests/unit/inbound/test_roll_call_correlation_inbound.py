@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+from oerf.platform.channels.broadcast import RollCall
 from oerf.platform.channels.registry import ContactMatch, SenderResolution
-from oerf.platform.channels.roll_call_correlation import safety_intent
+from oerf.platform.channels.roll_call_correlation import (
+    DynamoRollCallCorrelation,
+    safety_intent,
+)
+from oerf.platform.channels.roll_call_store import DynamoRollCallStore
 from oerf.platform.inbound.handler import InboundDependencies, _record_roll_call_reply
+from tests.unit.support.fake_dynamo import FakeDynamoClient
 
 
 class _Registry:
@@ -37,15 +44,20 @@ class _RollCalls:
         recipient_id: str = "C-T3-RES",
         pending: list[dict] | None = None,
         resident_safe_words: list[str] | None = None,
+        correlation: dict | None = None,
+        recorded: list[tuple] | None = None,
     ) -> None:
         self.recipient_id = recipient_id
         self.pending = list(pending or [])
-        self.recorded: list[tuple] = []
+        self.recorded = recorded if recorded is not None else []
+        self._correlation = correlation
         self.resident_safe_words = (
             ["Area clear"] if resident_safe_words is None else resident_safe_words
         )
 
     def lookup(self, provider_msg_id: str) -> dict | None:
+        if self._correlation is not None:
+            return self._correlation
         if provider_msg_id == "wamid-security-1":
             return {
                 "tenant_id": "t3",
@@ -61,7 +73,6 @@ class _RollCalls:
                     "notify_role": "facility_manager",
                     "ack_message": "security_ack",
                     "help_message": "security_help",
-                    "safe_words": ["Area clear"],
                 },
             }
         if provider_msg_id != "wamid-roll-call-1":
@@ -116,6 +127,7 @@ def _dependencies(
     role: str = "resident",
     incidents: object | None = None,
     resident_safe_words: list[str] | None = None,
+    correlation: dict | None = None,
 ) -> InboundDependencies:
     # The reply path returns before these unrelated stores are used.
     return InboundDependencies(
@@ -123,18 +135,26 @@ def _dependencies(
         engagements=SimpleNamespace(),
         callbacks=SimpleNamespace(),
         registry=_Registry(registry_contact, role),
-        roll_calls=_RollCalls(pending=pending, resident_safe_words=resident_safe_words),
+        roll_calls=_RollCalls(
+            pending=pending,
+            resident_safe_words=resident_safe_words,
+            correlation=correlation,
+        ),
         channel_router=router,
         incidents=incidents,
     )
+
+
+NOW = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
 
 
 class _Notes:
     def __init__(self) -> None:
         self.notes: list[tuple[str, str, str]] = []
 
-    def note(self, tenant_id: str, incident_id: str, reason: str) -> None:
+    def record_note(self, tenant_id: str, incident_id: str, reason: str) -> bool:
         self.notes.append((tenant_id, incident_id, reason))
+        return True
 
 
 def test_security_area_clear_is_logged_on_the_timeline() -> None:
@@ -142,7 +162,22 @@ def test_security_area_clear_is_logged_on_the_timeline() -> None:
 
     notes = _Notes()
     deps = _dependencies(
-        registry_contact="C-T3-SEC", role="security", incidents=notes
+        registry_contact="C-T3-SEC",
+        role="security",
+        incidents=notes,
+        correlation={
+            "tenant_id": "t3",
+            "incident_id": "INC-000001",
+            "broadcast_id": "security-roll-call",
+            "recipient_id": "C-T3-SEC",
+            "reply": {
+                "kind": "security",
+                "answer_role": "security",
+                "notify_role": "facility_manager",
+                "ack_message": "security_ack",
+                "help_message": "security_help",
+            },
+        },
     )
     message = SimpleNamespace(sender="+15550100022", text="Area clear")
 
@@ -151,8 +186,10 @@ def test_security_area_clear_is_logged_on_the_timeline() -> None:
     assert disposition == "roll_call"
     assert len(notes.notes) == 1
     assert "area clear" in notes.notes[0][2].lower()
-    # The resident aggregate is untouched by a security reply.
-    assert deps.roll_calls.recorded == []
+    # Security reply is recorded in the security roll-call aggregate (not resident).
+    assert deps.roll_calls.recorded == [
+        ('t3', 'INC-000001', 'security-roll-call', 'C-T3-SEC', {'intent': 'im_safe'})
+    ]
 
 
 def test_security_need_help_escalates_and_logs(monkeypatch) -> None:
@@ -161,7 +198,23 @@ def test_security_need_help_escalates_and_logs(monkeypatch) -> None:
     notes = _Notes()
     router = _router_for(monkeypatch)
     deps = _dependencies(
-        registry_contact="C-T3-SEC", role="security", incidents=notes, router=router
+        registry_contact="C-T3-SEC",
+        role="security",
+        incidents=notes,
+        router=router,
+        correlation={
+            "tenant_id": "t3",
+            "incident_id": "INC-000001",
+            "broadcast_id": "security-roll-call",
+            "recipient_id": "C-T3-SEC",
+            "reply": {
+                "kind": "security",
+                "answer_role": "security",
+                "notify_role": "facility_manager",
+                "ack_message": "security_ack",
+                "help_message": "security_help",
+            },
+        },
     )
     message = SimpleNamespace(sender="+15550100022", text="Need help")
 
@@ -172,14 +225,29 @@ def test_security_need_help_escalates_and_logs(monkeypatch) -> None:
     assert router.calls
     assert router.calls[-1]["role"] == "facility_manager"
     assert router.calls[-1]["message"] == "security_help"
-    assert deps.roll_calls.recorded == []
+    assert deps.roll_calls.recorded == [
+        ("t3", "INC-000001", "security-roll-call", "C-T3-SEC", {"intent": "need_help"})
+    ]
 
 
 def test_security_unclear_reply_is_not_logged() -> None:
     """K29: an unrecognised security reply changes nothing."""
 
     notes = _Notes()
-    deps = _dependencies(registry_contact="C-T3-SEC", role="security", incidents=notes)
+    deps = _dependencies(registry_contact="C-T3-SEC", role="security", incidents=notes,
+        correlation={
+            "tenant_id": "t3",
+            "incident_id": "INC-000001",
+            "broadcast_id": "security-roll-call",
+            "recipient_id": "C-T3-SEC",
+            "reply": {
+                "kind": "security",
+                "answer_role": "security",
+                "notify_role": "facility_manager",
+                "ack_message": "security_ack",
+                "help_message": "security_help",
+            },
+        })
     message = SimpleNamespace(sender="+15550100022", text="what?")
 
     disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
@@ -196,7 +264,20 @@ def test_security_area_clear_sends_an_ack(monkeypatch) -> None:
     notes = _Notes()
     deps = _dependencies(
         registry_contact="C-T3-SEC", role="security", incidents=notes, router=router
-    )
+    ,
+        correlation={
+            "tenant_id": "t3",
+            "incident_id": "INC-000001",
+            "broadcast_id": "security-roll-call",
+            "recipient_id": "C-T3-SEC",
+            "reply": {
+                "kind": "security",
+                "answer_role": "security",
+                "notify_role": "facility_manager",
+                "ack_message": "security_ack",
+                "help_message": "security_help",
+            },
+        })
     message = SimpleNamespace(sender="+15550100022", text="Area clear")
 
     disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
@@ -215,7 +296,20 @@ def test_security_need_help_sends_an_ack_and_the_escalation(monkeypatch) -> None
     notes = _Notes()
     deps = _dependencies(
         registry_contact="C-T3-SEC", role="security", incidents=notes, router=router
-    )
+    ,
+        correlation={
+            "tenant_id": "t3",
+            "incident_id": "INC-000001",
+            "broadcast_id": "security-roll-call",
+            "recipient_id": "C-T3-SEC",
+            "reply": {
+                "kind": "security",
+                "answer_role": "security",
+                "notify_role": "facility_manager",
+                "ack_message": "security_ack",
+                "help_message": "security_help",
+            },
+        })
     message = SimpleNamespace(sender="+15550100022", text="Need help")
 
     disposition = _record_roll_call_reply(message, "wamid-security-1", deps)
@@ -246,8 +340,19 @@ def test_unmapped_security_quote_falls_through_to_the_security_roll_call() -> No
         }
     ]
     notes = _Notes()
+    correlation = {
+        "tenant_id": "t3",
+        "incident_id": "INC-000002",
+        "broadcast_id": "security-roll-call",
+        "recipient_id": "C-T3-SEC",
+        "reply": pending[0]["reply"],
+    }
     deps = _dependencies(
-        registry_contact="C-T3-SEC", role="security", pending=pending, incidents=notes
+        registry_contact="C-T3-SEC",
+        role="security",
+        pending=pending,
+        incidents=notes,
+        correlation=correlation,
     )
     message = SimpleNamespace(sender="+15550100022", text="Need help")
 
@@ -255,7 +360,66 @@ def test_unmapped_security_quote_falls_through_to_the_security_roll_call() -> No
 
     assert disposition == "roll_call"
     assert notes.notes and "help" in notes.notes[0][2].lower()
-    assert deps.roll_calls.recorded == []
+    assert deps.roll_calls.recorded == [
+        ("t3", "INC-000002", "security-roll-call", "C-T3-SEC", {"intent": "need_help"})
+    ]
+
+
+def test_unmapped_security_reply_uses_durable_created_roll_call(monkeypatch) -> None:
+    """F2: a guard can reply without a quoted provider id against real stores."""
+
+    from dataclasses import replace
+
+
+    client = FakeDynamoClient()
+    correlation = DynamoRollCallCorrelation(client, "routing", clock=lambda: NOW)
+    store = DynamoRollCallStore(client, "incident", correlation, clock=lambda: NOW)
+    store.create(
+        RollCall(
+            tenant_id="t3",
+            incident_id="INC-000002",
+            broadcast_id="security-roll-call",
+            recipients=("C-T3-SEC",),
+            deadline=NOW + timedelta(minutes=5),
+            escalation_list=("facility_manager",),
+        )
+    )
+    correlation.remember(
+        tenant_id="t3",
+        incident_id="INC-000002",
+        broadcast_id="security-roll-call",
+        recipient_id="C-T3-SEC",
+        provider_msg_id="eum-id-not-meta-wamid",
+        domain="building_fire_alert",
+        reply={
+            "kind": "security",
+            "answer_role": "security",
+            "notify_role": "facility_manager",
+            "ack_message": "security_ack",
+            "help_message": "security_help",
+        },
+    )
+    notes = _Notes()
+    router = _router_for(monkeypatch)
+    deps = replace(
+        _dependencies(registry_contact="C-T3-SEC", role="security", router=router),
+        roll_calls=store,
+        incidents=notes,
+    )
+
+    disposition = _record_roll_call_reply(
+        SimpleNamespace(sender="+15550100022", text="Need help"),
+        "wamid-not-indexed",
+        deps,
+    )
+
+    assert disposition == "roll_call"
+    loaded = store.get("t3", "INC-000002", "security-roll-call")
+    assert loaded is not None
+    assert loaded.responses["C-T3-SEC"] == {"intent": "need_help"}
+    assert notes.notes and "asked for help" in notes.notes[0][2]
+    assert deps.roll_calls is store
+    assert router.calls[0]["message"] == "security_ack"
 
 
 def test_quoted_resident_reply_records_safe_intent_without_task_token() -> None:

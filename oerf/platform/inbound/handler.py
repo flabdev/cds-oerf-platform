@@ -1742,6 +1742,17 @@ def _record_security_reply(
         return "roll_call_unclear"
     incident_id = str(correlation.get("incident_id") or "")
     tenant_id = str(correlation.get("tenant_id") or "")
+    recipient_id = str(correlation.get("recipient_id") or "")
+    store = dependencies.roll_calls
+    recorder = getattr(store, "record_response", None) if store is not None else None
+    if not callable(recorder) or not recorder(
+        tenant_id,
+        incident_id,
+        str(correlation.get("broadcast_id") or "security-roll-call"),
+        recipient_id,
+        {"intent": intent},
+    ):
+        return "roll_call_duplicate" if callable(recorder) else "roll_call_unrecorded"
     guard = (
         str(correlation.get("resident_label") or "").strip()
         or str(correlation.get("recipient_id") or "a guard")
@@ -1762,9 +1773,13 @@ def _record_security_reply(
         domain=correlation.get("domain", ""),
     )
     if intent == "need_help":
-        _note_incident(
-            dependencies, tenant_id, incident_id, f"security roll call: {guard} asked for help"
-        )
+        if not _note_incident(
+            dependencies,
+            tenant_id,
+            incident_id,
+            f"security roll call: {guard} asked for help",
+        ):
+            return "roll_call_note_failed"
         _one_way_notify(
             dependencies,
             tenant_id=tenant_id,
@@ -1780,26 +1795,31 @@ def _record_security_reply(
             domain=correlation.get("domain", ""),
         )
         return "roll_call"
-    _note_incident(
-        dependencies, tenant_id, incident_id, f"security roll call: {guard} reported area clear"
-    )
+    if not _note_incident(
+        dependencies,
+        tenant_id,
+        incident_id,
+        f"security roll call: {guard} reported area clear",
+    ):
+        return "roll_call_note_failed"
     return "roll_call"
 
 
 def _note_incident(
     dependencies: InboundDependencies, tenant_id: str, incident_id: str, reason: str
-) -> None:
-    """Best-effort incident-timeline note. A missing store is not fatal."""
+) -> bool:
+    """Record a best-effort incident-timeline note; false when unavailable."""
 
     if dependencies.incidents is None or not tenant_id or not incident_id:
-        return
-    note = getattr(dependencies.incidents, "note", None)
-    if not callable(note):
-        return
+        return False
+    recorder = getattr(dependencies.incidents, "record_note", None)
+    if not callable(recorder):
+        return False
     try:
-        note(tenant_id, incident_id, reason)
-    except Exception:  # noqa: BLE001 - the reply is proven; a note is audit
+        return bool(recorder(tenant_id, incident_id, reason))
+    except Exception:  # noqa: BLE001 - report failure; never fail inbound delivery
         log(logger, logging.WARNING, "incident note failed", outcome="error")
+        return False
 
 
 def _alert_security_on_help(

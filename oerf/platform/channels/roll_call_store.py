@@ -77,13 +77,52 @@ class DynamoRollCallStore:
         recipient_id: str,
         response: dict[str, Any],
     ) -> bool:
-        """Record a closed-vocabulary response on the matching roll call."""
+        """Record a response without dropping concurrent recipient updates.
 
-        roll_call = self.get(tenant_id, incident_id, broadcast_id)
-        if roll_call is None or not roll_call.record_response(recipient_id, response):
-            return False
-        self._put(roll_call)
-        return True
+        The document is updated with compare-and-swap on ``version``. A
+        simultaneous reply loses the condition, reloads the latest document,
+        merges its recipient's reply, and retries. The top-level reminder count
+        is never overwritten by response writes (F1).
+        """
+
+        for _attempt in range(5):
+            item = self._load(tenant_id, incident_id, broadcast_id)
+            if item is None:
+                return False
+            roll_call = _decode(item)
+            if not roll_call.record_response(recipient_id, response):
+                return False
+            version_attr = item.get("version")
+            try:
+                expected = int(version_attr["N"]) if isinstance(version_attr, dict) else 0
+            except (KeyError, TypeError, ValueError):
+                expected = 0
+            condition = (
+                "#ver = :expected"
+                if isinstance(version_attr, dict)
+                else "attribute_not_exists(#ver)"
+            )
+            try:
+                self._client.update_item(
+                    TableName=self._table,
+                    Key=key(
+                        f"TENANT#{tenant_id}#INC#{incident_id}",
+                        f"ROLLCALL#{broadcast_id}",
+                    ),
+                    UpdateExpression="SET #doc = :document, #ver = :next",
+                    ConditionExpression=condition,
+                    ExpressionAttributeNames={"#doc": "document", "#ver": "version"},
+                    ExpressionAttributeValues={
+                        ":document": s(json.dumps(_encode(roll_call), sort_keys=True)),
+                        ":expected": n(expected),
+                        ":next": n(expected + 1),
+                    },
+                )
+                return True
+            except Exception as exc:  # noqa: BLE001 - conditional race retries from fresh state
+                if not is_conditional_failure(exc):
+                    raise
+        return False
 
     def due_reminders(
         self,
@@ -139,6 +178,14 @@ class DynamoRollCallStore:
             return ()
         return pending
 
+
+    def lookup(self, provider_msg_id: str) -> dict[str, Any] | None:
+        """Resolve a provider message id to its roll-call correlation row."""
+
+        if self._correlation is None:
+            return None
+        return self._correlation.lookup(provider_msg_id)
+
     def _put(self, roll_call: RollCall) -> None:
         item = {
             **key(
@@ -149,6 +196,7 @@ class DynamoRollCallStore:
             "incident_id": s(roll_call.incident_id),
             "broadcast_id": s(roll_call.broadcast_id),
             "reminders_sent": n(roll_call.reminders_sent),
+            "version": n(0),
             "document": s(json.dumps(_encode(roll_call), sort_keys=True)),
         }
         self._client.put_item(TableName=self._table, Item=item)

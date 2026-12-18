@@ -57,6 +57,27 @@ def test_create_is_one_transaction_and_keeps_tenant() -> None:
     assert loaded["Item"]["tenant_id"]["S"] == "t1"
 
 
+def test_record_note_appends_a_same_state_timeline_event() -> None:
+    client = FakeDynamoClient()
+    store = DynamoIncidentStore(client, "incident", clock=_clock)
+    incident = store.create(
+        tenant_id="t3",
+        shipment_id="BLD-1",
+        reason="SMOKE_DETECTED",
+        config_version=1,
+        config_snapshot={"domain": "building_fire_alert", "version": 1},
+        domain="building_fire_alert",
+    )
+
+    assert store.record_note(
+        "t3", incident.incident_id, "fire alert: security roll call send failed"
+    )
+
+    note = store.events("t3", incident.incident_id)[-1]
+    assert note.previous_state == note.state == "OPEN"
+    assert note.reason == "fire alert: security roll call send failed"
+
+
 def test_create_persists_the_selected_profile_on_meta() -> None:
     client = FakeDynamoClient()
     store = DynamoIncidentStore(client, "incident", clock=_clock)

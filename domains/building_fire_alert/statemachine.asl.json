@@ -218,10 +218,15 @@
             "States.ALL"
           ],
           "ResultPath": "$.workflow.roll_call.security_send",
-          "Next": "CancelAfterBroadcast?"
+          "Next": "RecordFailure"
         }
       ],
-      "Next": "CancelAfterBroadcast?"
+      "Next": "SecurityRollCallResult?",
+      "ResultSelector": {
+        "status.$": "$.Payload.status",
+        "failed_count.$": "$.Payload.failed_count",
+        "results.$": "$.Payload.results"
+      }
     },
     "CancelAfterBroadcast?": {
       "Type": "Choice",
@@ -450,10 +455,15 @@
             "States.ALL"
           ],
           "ResultPath": "$.workflow.roll_call.reminder",
-          "Next": "WaitBeforeVerify"
+          "Next": "RecordFailure"
         }
       ],
-      "Next": "WaitBeforeVerify"
+      "Next": "ResidentReminderResult?",
+      "ResultSelector": {
+        "status.$": "$.Payload.status",
+        "failed_count.$": "$.Payload.failed_count",
+        "results.$": "$.Payload.results"
+      }
     },
     "WaitBeforeVerify": {
       "Type": "Wait",
@@ -879,6 +889,44 @@
       "Type": "Fail",
       "Error": "WorkflowFailed",
       "Cause": "a fire-alert step failed after RecordFailure"
+    },
+    "SecurityRollCallResult?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Or": [
+            {
+              "Variable": "$.workflow.roll_call.security_send.status",
+              "StringEquals": "failed"
+            },
+            {
+              "Variable": "$.workflow.roll_call.security_send.status",
+              "StringEquals": "partial"
+            }
+          ],
+          "Next": "RecordFailure"
+        }
+      ],
+      "Default": "CancelAfterBroadcast?"
+    },
+    "ResidentReminderResult?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Or": [
+            {
+              "Variable": "$.workflow.roll_call.reminder.status",
+              "StringEquals": "failed"
+            },
+            {
+              "Variable": "$.workflow.roll_call.reminder.status",
+              "StringEquals": "partial"
+            }
+          ],
+          "Next": "RecordFailure"
+        }
+      ],
+      "Default": "WaitBeforeVerify"
     }
   }
 }
