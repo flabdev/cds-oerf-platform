@@ -1,6 +1,10 @@
 {
   "app": "python3 -m infra.app",
   "context": {
-    "@aws-cdk/core:defaultCrossStackReferences": "strong"
+    "@aws-cdk/core:defaultCrossStackReferences": "strong",
+    "github:oidcOwner": "flabdev",
+    "github:oidcRepository": "cds-oerf-platform",
+    "github:oidcOwnerId": "25605151",
+    "github:oidcRepositoryId": "1408373494"
   }
 }

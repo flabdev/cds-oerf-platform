@@ -21,13 +21,11 @@ from infra.dev_boundary import (
     execution_policy2,
     parse_guardrail_arn,
 )
+from infra.github_oidc import subjects as github_oidc_subjects
 from infra.naming import Stage, qualify_dev_names
 
 _GITHUB_DOMAIN = "token.actions.githubusercontent.com"
-_DEV_SUBJECTS = [
-    "repo:flabdev/cds-oerf-platform:environment:dev",
-    "repo:flabdev@25605151/cds-oerf-platform@1408373494:environment:dev",
-]
+_DEV_SUBJECT_SUFFIX = "environment:dev"
 _OIDC_CONTEXT = "github:oidcProviderArn"
 _MISSING_ARN = (
     "CDK context 'github:oidcProviderArn' is required when "
@@ -59,7 +57,9 @@ class OerfCiStack(Stack):
                 conditions={
                     "StringEquals": {
                         f"{_GITHUB_DOMAIN}:aud": "sts.amazonaws.com",
-                        f"{_GITHUB_DOMAIN}:sub": _DEV_SUBJECTS,
+                        f"{_GITHUB_DOMAIN}:sub": github_oidc_subjects(
+                            self, _DEV_SUBJECT_SUFFIX
+                        ),
                     },
                 },
             ),
