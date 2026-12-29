@@ -92,6 +92,91 @@ def test_fire_roll_call_broadcast_passes_its_pack_domain() -> None:
     assert payload["reply.$"] == "$.workflow.roll_call.reply"
 
 
+def test_fire_sends_the_security_roll_call() -> None:
+    """K29: the ASL sends the security roll call to the notify role."""
+
+    workflow = load_workflow("building_fire_alert")
+    states = json.loads(workflow.asl_path().read_text(encoding="utf-8"))["States"]
+
+    assert states["SendRollCall"]["Next"] == "SecurityRollCallDue?"
+    assert states["SecurityRollCallDue?"]["Choices"][0]["Next"] == "SendSecurityRollCall"
+    assert states["SecurityRollCallDue?"]["Default"] == "CancelAfterBroadcast?"
+    payload = states["SendSecurityRollCall"]["Parameters"]["Payload"]
+    assert payload["step_name"] == "EngagementBroadcast"
+    assert payload["broadcast_id"] == "security-roll-call"
+    assert payload["message.$"] == "$.workflow.roll_call.security_message"
+    assert payload["recipients.$"] == "$.workflow.roll_call.security_recipients"
+    assert payload["reply.$"] == "$.workflow.roll_call.security_reply"
+    assert states["SendSecurityRollCall"]["Next"] == "SecurityRollCallResult?"
+    assert states["SecurityRollCallResult?"]["Default"] == "CancelAfterBroadcast?"
+
+
+def test_fire_reminder_branch_targets_pending_residents() -> None:
+    """K30: ContainmentDecision falls through to RemindersDue? -> RemindResidents."""
+
+    workflow = load_workflow("building_fire_alert")
+    states = json.loads(workflow.asl_path().read_text(encoding="utf-8"))["States"]
+
+    decision = states["ContainmentDecision"]
+    assert decision["Default"] == "RemindersDue?"
+    assert states["RemindersDue?"]["Choices"][0]["Variable"] == (
+        "$.workflow.verification.reminders_due"
+    )
+    assert states["RemindersDue?"]["Choices"][0]["Next"] == "RemindResidents"
+    assert states["RemindersDue?"]["Default"] == "WaitBeforeVerify"
+
+    payload = states["RemindResidents"]["Parameters"]["Payload"]
+    assert payload["step_name"] == "EngagementBroadcast"
+    assert states["RemindResidents"]["ResultSelector"]["status.$"] == "$.Payload.status"
+    assert payload["message.$"] == "$.workflow.verification.reminder_message"
+    assert payload["recipients.$"] == "$.workflow.verification.reminder_targets"
+    assert payload["reply.$"] == "$.workflow.roll_call.reply"
+    # Real step/lambda failure is noted and the roll call continues, like a
+    # partial send reported by the router.
+    assert states["RemindResidents"]["Catch"][0]["Next"] == "NoteReminderSendIssue"
+    assert states["ResidentReminderResult?"]["Choices"][0]["Next"] == "NoteReminderSendIssue"
+    assert states["ResidentReminderResult?"]["Default"] == "WaitBeforeVerify"
+
+
+def test_fire_records_failed_security_and_reminder_sends_without_ending_roll_call() -> None:
+    workflow = load_workflow("building_fire_alert")
+    states = json.loads(workflow.asl_path().read_text(encoding="utf-8"))["States"]
+    for task, chooser, note, default in (
+        (
+            "SendSecurityRollCall",
+            "SecurityRollCallResult?",
+            "NoteSecuritySendIssue",
+            "CancelAfterBroadcast?",
+        ),
+        ("RemindResidents", "ResidentReminderResult?", "NoteReminderSendIssue", "WaitBeforeVerify"),
+    ):
+        assert states[task]["ResultSelector"]["status.$"] == "$.Payload.status"
+        assert states[task]["ResultSelector"]["failed_count.$"] == "$.Payload.failed_count"
+        assert states[task]["ResultSelector"]["results.$"] == "$.Payload.results"
+        assert states[task]["Catch"][0]["Next"] == note
+        assert states[chooser]["Choices"][0]["Next"] == note
+        assert states[chooser]["Default"] == default
+        assert states[note]["Next"] == default
+        assert states[note]["Catch"][0]["Next"] == default
+    assert states["RecordFailure"]["Next"] == "FailureRoute"
+
+    # A partial reminder send continues the roll call: it reaches FireVerify
+    # through WaitBeforeVerify, not RecordFailure.
+    assert states["VerifyLoop"]["Parameters"]["step_name"] == "FireVerify"
+    verify_parameters = states["VerifyLoop"]["Parameters"]
+    expected_note_parameters = {
+        key: value
+        for key, value in verify_parameters.items()
+        if key != "step_name"
+    }
+    for note_state in ("NoteSecuritySendIssue", "NoteReminderSendIssue"):
+        parameters = states[note_state]["Parameters"]
+        assert parameters["step_name"] == "FireNoteSendIssue"
+        assert {key: value for key, value in parameters.items() if key != "step_name"} == (
+            expected_note_parameters
+        )
+
+
 def test_fire_notifies_security_and_all_clear() -> None:
     """No-reply and accounted paths message the humans (K20 follow-up)."""
 

@@ -144,6 +144,23 @@ class MemoryRollCallStore:
     def get(self, tenant_id: str, incident_id: str, broadcast_id: str) -> RollCall | None:
         return self._items.get((tenant_id, incident_id, broadcast_id))
 
+    def due_reminders(
+        self,
+        tenant_id: str,
+        incident_id: str,
+        broadcast_id: str,
+        *,
+        now: datetime,
+        due_at: datetime,
+        max_reminders: int = 1,
+    ) -> tuple[str, ...]:
+        """Pending recipients owed a reminder once ``due_at`` has passed."""
+
+        roll_call = self.get(tenant_id, incident_id, broadcast_id)
+        if roll_call is None or now < due_at:
+            return ()
+        return roll_call.reminder_batch(max_reminders=max_reminders, now=now)
+
 
 def broadcast(
     event: dict[str, Any],

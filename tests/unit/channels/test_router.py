@@ -771,3 +771,59 @@ def _request() -> OutboundRequest:
         recipient="+910000000101",
         email="driver@example.com",
     )
+
+
+def test_broadcast_returns_full_result_shape(monkeypatch) -> None:
+    """G3: ASL ResultSelector reads status/failed_count/results for every broadcast."""
+
+    monkeypatch.setattr(
+        "oerf.platform.channels.broadcast.broadcast",
+        lambda _event, recipients: [
+            {"recipient_id": r["recipient_id"], "status": "failed", "error": "x"}
+            for r in recipients
+        ],
+    )
+    from oerf.platform.channels.router import handler
+
+    result = handler(
+        {
+            "step_name": "EngagementBroadcast",
+            "tenant_id": "t1",
+            "incident_id": "i1",
+            "broadcast_id": "b1",
+            "message": "resident_rollcall",
+            "channel": "whatsapp",
+            "recipients": [{"recipient_id": "c1"}, {"recipient_id": "c2"}],
+            "facts": {},
+        },
+        None,
+    )
+
+    assert result["status"] == "partial"
+    assert result["failed_count"] == 2
+    assert isinstance(result["results"], list)
+    assert len(result["results"]) == 2
+    assert result["recipient_count"] == 2
+    assert result["sent_count"] == 0
+    assert result["simulated_count"] == 0
+    assert result["skipped_count"] == 0
+
+
+def test_broadcast_invalid_shape_includes_selector_fields() -> None:
+    """G3: an invalid broadcast still returns the fields the ASL selectors read."""
+
+    from oerf.platform.channels.router import handler
+
+    result = handler(
+        {"step_name": "EngagementBroadcast", "tenant_id": "t1", "incident_id": "i1"},
+        None,
+    )
+
+    assert result["status"] == "failed"
+    assert result["error"] == "recipients_required"
+    assert result["failed_count"] == 0
+    assert result["results"] == []
+    assert result["recipient_count"] == 0
+    assert result["sent_count"] == 0
+    assert result["simulated_count"] == 0
+    assert result["skipped_count"] == 0

@@ -261,6 +261,10 @@ EXPECTED_FUNCTIONS = {
         "handler": "domains.building_fire_alert.steps.fire_no_response.handler",
         "env": {"INCIDENT_TABLE_NAME", "TENANT_TABLE_NAME", "LOG_LEVEL"},
     },
+    "oerf-fire-step-note-send-issue": {
+        "handler": "domains.building_fire_alert.steps.fire_note_send_issue.handler",
+        "env": {"INCIDENT_TABLE_NAME", "LOG_LEVEL"},
+    },
     "oerf-fire-step-record-failure": {
         "handler": "domains.building_fire_alert.steps.fire_record_failure.handler",
         "env": {"INCIDENT_TABLE_NAME", "LOG_LEVEL"},
@@ -481,11 +485,17 @@ _STEP_DYNAMO = {
         "dynamodb:Query",
     },
     "oerf-step-no-response": {"dynamodb:GetItem", "dynamodb:PutItem"},
+    "oerf-fire-step-note-send-issue": {
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+    },
 }
 _INCIDENT_ONLY_STEPS = {
     "oerf-step-record-failure",
     "oerf-step-escalate",
     "oerf-step-cancel",
+    "oerf-fire-step-note-send-issue",
 }
 _XRAY_STAR = {"xray:PutTraceSegments", "xray:PutTelemetryRecords"}
 
@@ -502,6 +512,68 @@ def _resource_count(statement: dict) -> int:
 
 def _as_list(value: object) -> list:
     return value if isinstance(value, list) else [value]
+
+
+@pytest.mark.security
+def test_fire_send_issue_step_gets_incident_note_permissions_only(template: Template) -> None:
+    """H1: timeline-note step has read/append/update rights on incident only."""
+
+    props = functions_by_name(template)["oerf-fire-step-note-send-issue"]
+    assert props["Handler"] == "domains.building_fire_alert.steps.fire_note_send_issue.handler"
+    assert "TENANT_TABLE_NAME" not in props["Environment"]["Variables"]
+    statements = statements_for_role(template, role_logical_id(props))
+    dynamo = [
+        statement
+        for statement in statements
+        if any(action.startswith("dynamodb:") for action in _action_list(statement))
+    ]
+    actions = {action for statement in dynamo for action in _action_list(statement)}
+    assert actions == {"dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"}
+    assert all(len(_as_list(statement["Resource"])) == 1 for statement in dynamo)
+    assert all(
+        "IncidentTable" in json.dumps(statement["Resource"]) for statement in dynamo
+    )
+    assert all("TenantTable" not in json.dumps(statement["Resource"]) for statement in dynamo)
+
+
+def test_fire_send_issue_placeholder_is_substituted_in_deployed_state_machine() -> None:
+    """H1: the data stack substitutes the new note-step ARN into the fire machine."""
+
+    import aws_cdk as cdk
+    from aws_cdk.assertions import Template
+
+    from infra.stacks.data_stack import OerfDataStack
+
+    app = cdk.App()
+    stack = OerfDataStack(
+        app,
+        "OerfDataStack",
+        stage=Stage("main"),
+        env=cdk.Environment(account=ACCOUNT, region=REGION),
+    )
+    data_template = Template.from_stack(stack)
+    state_machine = next(
+        resource
+        for resource in data_template.find_resources("AWS::StepFunctions::StateMachine").values()
+        if "Building fire alert workflow"
+        in json.dumps(resource["Properties"].get("DefinitionString"))
+    )
+    definition = json.dumps(state_machine["Properties"]["DefinitionString"])
+    assert "__STEP_NOTE_SEND_ISSUE_ARN__" not in definition
+    assert "oerf-fire-step-note-send-issue" in definition
+
+
+@pytest.mark.security
+def test_inbound_can_write_guard_timeline_notes(template: Template) -> None:
+    """H3: deployed inbound dependency's incident store has incident-table write access."""
+
+    inbound = functions_by_name(template)["oerf-inbound"]
+    statements = statements_for_role(template, role_logical_id(inbound))
+    for action in ("dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"):
+        grants = _statements_with_action(statements, action)
+        assert any("IncidentTable" in json.dumps(statement["Resource"]) for statement in grants), (
+            f"oerf-inbound lacks {action} on the incident table"
+        )
 
 
 @pytest.mark.security

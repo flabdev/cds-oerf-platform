@@ -233,6 +233,54 @@ class DynamoIncidentStore:
         )
         return [_timeline(item) for item in response.get("Items", [])]
 
+    def record_note(self, tenant_id: str, incident_id: str, reason: str) -> bool:
+        """Append a same-state timeline event using conditional sequence update."""
+
+        context = TenantContext(tenant_id=tenant_id)
+        incident_key = required_text(incident_id, "incident_id")
+        note = required_text(reason, "reason")
+        for _attempt in range(5):
+            current = self._load(context.tenant_id, incident_key)
+            if current is None:
+                raise IncidentNotFound(f"incident {incident_id!r} does not exist")
+            sequence = number(current["event_seq"])
+            stamp = iso_z(self._clock())
+            pk = text(current["pk"])
+            try:
+                self._client.transact_write_items(
+                    TransactItems=[
+                        {
+                            "Update": {
+                                "TableName": self._table,
+                                "Key": key(pk, "META"),
+                                "UpdateExpression": "SET #event_seq = #event_seq + :one",
+                                "ConditionExpression": "#event_seq = :current",
+                                "ExpressionAttributeNames": {"#event_seq": "event_seq"},
+                                "ExpressionAttributeValues": {
+                                    ":one": n(1),
+                                    ":current": n(sequence),
+                                },
+                            }
+                        },
+                        _put(
+                            self._table,
+                            _event_item(
+                                pk=pk,
+                                sk=f"EVT#{stamp}#{sequence + 1:04d}",
+                                tenant_id=context.tenant_id,
+                                previous_state=text(current["state"]),
+                                state=text(current["state"]),
+                                reason=note,
+                            ),
+                        ),
+                    ]
+                )
+                return True
+            except Exception as exc:
+                if not is_conditional_failure(exc):
+                    raise
+        return False
+
     def readings(self, tenant_id: str, incident_id: str) -> list[dict[str, Any]]:
         """Return temperature readings ordered by their DynamoDB sort key."""
         incident = self.get(tenant_id, incident_id)

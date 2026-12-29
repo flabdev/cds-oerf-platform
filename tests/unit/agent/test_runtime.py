@@ -90,6 +90,7 @@ def test_phase_map_covers_the_frozen_modules() -> None:
         "fire_generate_report": "FireGenerateReport",
         "fire_close": "FireClose",
         "fire_no_response": "FireNoResponse",
+        "fire_note_send_issue": "FireNoteSendIssue",
         "fire_record_failure": "FireRecordFailure",
         "fire_escalate": "FireEscalate",
         "fire_cancel": "FireCancel",

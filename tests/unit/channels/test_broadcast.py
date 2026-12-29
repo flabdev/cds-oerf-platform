@@ -30,6 +30,11 @@ def test_router_dispatches_broadcast_and_rejects_empty_recipient_list(monkeypatc
         "status": "failed",
         "error": "recipients_required",
         "results": [],
+        "recipient_count": 0,
+        "sent_count": 0,
+        "simulated_count": 0,
+        "skipped_count": 0,
+        "failed_count": 0,
     }
 
 

@@ -42,6 +42,8 @@ from oerf.platform.rules.geo import GeoPoint, rank_by_distance
 FIRE_DOMAIN = "building_fire_alert"
 #: The roll-call broadcast id is stable per incident so a retry replays it.
 BROADCAST_ID = "roll-call"
+#: The security roll-call broadcast id (K29); distinct from the resident one.
+SECURITY_BROADCAST_ID = "security-roll-call"
 
 
 def _fire_config(envelope: StepEnvelope, dependencies: StepDependencies) -> Any:
@@ -260,12 +262,39 @@ def fire_broadcast(envelope: StepEnvelope, dependencies: StepDependencies) -> St
     context = mapping(workflow, "context") or {}
     safety_context = mapping(context, "safety") or {}
     has_numbers = safety_context.get("has_numbers") is True
+    security_recipients = _contacts_for_roles(
+        envelope, dependencies, _security_roles(config)
+    )
+    security_reply = _security_reply_block(config)
+    notify_role = str(security_reply.get("notify_role") or "facility_manager")
+    if dependencies.roll_calls is not None and security_recipients:
+        security_roll_call = RollCall(
+            tenant_id=envelope.tenant_id,
+            incident_id=envelope.incident_id,
+            broadcast_id=SECURITY_BROADCAST_ID,
+            recipients=tuple(item["recipient_id"] for item in security_recipients),
+            deadline=deadline_at,
+            escalation_list=(notify_role,),
+        )
+        try:
+            dependencies.roll_calls.create(security_roll_call)
+        except ValueError as exc:
+            if "already exists" not in str(exc):
+                raise
     workflow["roll_call"] = {
         "broadcast_id": BROADCAST_ID,
         "recipients": [dict(item) for item in recipients],
         "reply": _roll_call_reply_block(config),
+        "security_recipients": [dict(item) for item in security_recipients],
+        "security_broadcast_id": SECURITY_BROADCAST_ID,
+        "security_message": _security_rollcall_message(config),
+        "security_reply": security_reply,
         "deadline": deadline_at.isoformat(),
         "message": "resident_alert" if has_numbers else "resident_alert_no_numbers",
+        "reminder_message": (
+            "resident_reminder" if has_numbers else "resident_reminder_no_numbers"
+        ),
+        "reminder_due_at": _reminder_due_at(config, from_at=dependencies.now()),
         "responses": {},
         "status": "WAITING",
         "configured_wait": deadline,
@@ -394,7 +423,14 @@ def _roll_call_recipients(
     manager, fire brigade) are not asked to answer the roll call.
     """
 
-    roles = _roll_call_roles(config)
+    return _contacts_for_roles(envelope, dependencies, _roll_call_roles(config))
+
+
+def _contacts_for_roles(
+    envelope: StepEnvelope, dependencies: StepDependencies, roles: set[str] | None
+) -> list[dict[str, str]]:
+    """Contacts whose party role is in ``roles`` (every contact when ``None``)."""
+
     contacts = getattr(dependencies, "contacts", None)
     rows: list[dict[str, Any]] = []
     if contacts is not None:
@@ -477,6 +513,45 @@ def _roll_call_roles(config: Any) -> set[str] | None:
     return {"resident"}
 
 
+def _security_roles(config: Any) -> set[str] | None:
+    """The roles the security roll call asks to answer (K29)."""
+
+    closure = _section(config, "closure", {}) or {}
+    role = closure.get("security_role") if isinstance(closure, Mapping) else None
+    if isinstance(role, str) and role.strip():
+        return {role.strip()}
+    return {"security"}
+
+
+def _security_rollcall_message(config: Any) -> str:
+    closure = _section(config, "closure", {}) or {}
+    value = closure.get("security_rollcall_message") if isinstance(closure, Mapping) else None
+    return value.strip() if isinstance(value, str) and value.strip() else "security_rollcall"
+
+
+def _security_reply_block(config: Any) -> dict[str, Any]:
+    """The pack's reply fields for the security roll call (K29).
+
+    No ``safe_words``: the security vocabulary ("Area clear" / "Need help") is
+    fixed in ``security_intent`` and must not leak into the resident reply path
+    (P2).
+    """
+
+    closure = _section(config, "closure", {}) or {}
+
+    def value(name: str, default: str) -> str:
+        raw = closure.get(name) if isinstance(closure, Mapping) else None
+        return raw.strip() if isinstance(raw, str) and raw.strip() else default
+
+    return {
+        "kind": "security",
+        "answer_role": value("security_role", "security"),
+        "notify_role": value("security_help_role", "facility_manager"),
+        "ack_message": value("security_ack_message", "security_ack"),
+        "help_message": value("security_help_message", "security_help"),
+    }
+
+
 def _deadline(workflow: Mapping[str, Any], config: Any) -> str:
     callback = _section(config, "callback", {}) or {}
     wait = callback.get("wait") if isinstance(callback, Mapping) else None
@@ -490,6 +565,85 @@ def _deadline_at(dependencies: StepDependencies, config: Any) -> datetime:
 
     seconds = parse_duration(_deadline({}, config)).total_seconds()
     return dependencies.now().astimezone(UTC) + timedelta(seconds=seconds)
+
+
+#: Used when the pack's cadence has no explicit resident reminder rung.
+DEFAULT_REMINDER_AFTER = "PT60S"
+
+
+def _reminder_after(config: Any) -> str:
+    """The resident reminder delay from the pack's ``roll_call`` cadence.
+
+    The first ``send``/``escalate`` rung whose message is a ``resident_reminder``
+    wins; a pack without one uses ``PT60S``. This keeps the reminder timing in
+    the pack's cadence file rather than duplicated in the state machine.
+    """
+
+    from oerf.platform.cadence.policy import load_policies
+
+    try:
+        policies = load_policies(FIRE_DOMAIN)
+    except Exception:  # noqa: BLE001 - a missing cadence keeps the default
+        return DEFAULT_REMINDER_AFTER
+    policy = policies.get("roll_call")
+    if policy is None:
+        return DEFAULT_REMINDER_AFTER
+    for rung in policy.rungs:
+        if str(rung.message).startswith("resident_reminder"):
+            return rung.after
+    return DEFAULT_REMINDER_AFTER
+
+
+def _reminder_due_at(config: Any, *, from_at: datetime) -> str:
+    """The absolute time the first resident reminder is due."""
+
+    from oerf.platform.cadence.policy import parse_duration
+
+    try:
+        seconds = parse_duration(_reminder_after(config)).total_seconds()
+    except Exception:  # noqa: BLE001 - a malformed duration keeps the default
+        seconds = parse_duration(DEFAULT_REMINDER_AFTER).total_seconds()
+    return (from_at.astimezone(UTC) + timedelta(seconds=seconds)).isoformat()
+
+
+def _reminder_recipients(
+    envelope: StepEnvelope,
+    dependencies: StepDependencies,
+    roll_call: Mapping[str, Any],
+    *,
+    accounted: bool,
+    now: datetime,
+) -> list[str]:
+    """Pending residents owed one reminder, or an empty list.
+
+    Fails closed: a missing store, an accounted roll call, a missing or unparsed
+    due time, or a store error all return no recipients so the loop keeps
+    waiting rather than sending a duplicate.
+    """
+
+    if accounted or dependencies.roll_calls is None:
+        return []
+    due = roll_call.get("reminder_due_at")
+    if not isinstance(due, str):
+        return []
+    try:
+        due_at = datetime.fromisoformat(due.replace("Z", "+00:00"))
+    except ValueError:
+        return []
+    matcher = getattr(dependencies.roll_calls, "due_reminders", None)
+    if not callable(matcher):
+        return []
+    try:
+        pending = matcher(
+            envelope.tenant_id,
+            envelope.incident_id,
+            str(roll_call.get("broadcast_id") or BROADCAST_ID),
+            now=now,
+            due_at=due_at,
+        )
+    except Exception:  # noqa: BLE001 - a store error must not block the loop
+        return []
+    return [str(item) for item in pending]
 
 
 @handles("FireAssess")
@@ -631,12 +785,27 @@ def fire_verify(envelope: StepEnvelope, dependencies: StepDependencies) -> StepE
         except ValueError:
             timed_out = not accounted
     help_count = _help_count(responses, history)
+    reminder_recipients = _reminder_recipients(
+        envelope, dependencies, roll_call, accounted=accounted, now=dependencies.now()
+    )
+    all_recipients = roll_call.get("recipients") if isinstance(roll_call, Mapping) else None
+    targets: list[dict[str, Any]] = []
+    if reminder_recipients and isinstance(all_recipients, list):
+        wanted = set(reminder_recipients)
+        targets = [
+            dict(item)
+            for item in all_recipients
+            if isinstance(item, Mapping) and str(item.get("recipient_id")) in wanted
+        ]
     workflow["verification"] = {
         "accounted_for": accounted,
         "timed_out": timed_out,
         "needs_help": durable_help or help_count > 0,
         "help_count": help_count,
         "checked_at": _now(dependencies),
+        "reminders_due": bool(targets),
+        "reminder_targets": targets,
+        "reminder_message": str(roll_call.get("reminder_message") or "resident_reminder"),
     }
     return apply(
         WorkflowStep(
@@ -894,7 +1063,7 @@ def _bounded_pending_label(names: list[str], *, max_chars: int = 200) -> str:
 
 @handles("FireRecordFailure")
 def fire_record_failure(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnvelope:
-    """Record a failed fire step without moving the incident."""
+    """Record a failed fire step and any failed safety-message send."""
 
     replay = _replay(envelope, dependencies)
     if replay is not None:
@@ -905,16 +1074,99 @@ def fire_record_failure(envelope: StepEnvelope, dependencies: StepDependencies) 
         "route": "escalate",
         "at": _now(dependencies),
     }
+    send_failure = _failed_fire_send(workflow)
+    note_recorded = True
+    if send_failure is not None:
+        note_recorded = _note_fire_incident(
+            dependencies,
+            envelope.tenant_id,
+            envelope.incident_id,
+            send_failure,
+        )
+        workflow["failure"]["timeline_note_recorded"] = note_recorded
     return apply(
         WorkflowStep(
             step=envelope.step,
             workflow=workflow,
-            result={"status": "failure_recorded"},
+            result={"status": "failure_recorded", "timeline_note_recorded": note_recorded},
             hold=True,
         ),
         envelope,
         dependencies,
         remember=False,
+    )
+
+
+def _failed_fire_send(workflow: Mapping[str, Any]) -> str | None:
+    roll_call = mapping(workflow, "roll_call") or {}
+    for source_field, label in (
+        ("reminder", "resident reminder"),
+        ("security_send", "security roll call"),
+    ):
+        result = mapping(roll_call, source_field) or {}
+        failed_count = result.get("failed_count", 0)
+        try:
+            has_failed_recipient = int(failed_count or 0) > 0
+        except (TypeError, ValueError):
+            has_failed_recipient = True
+        failed = (
+            isinstance(result.get("Error"), str)
+            or isinstance(result.get("Cause"), str)
+            or result.get("status") in {"failed", "partial"}
+            or has_failed_recipient
+        )
+        if failed:
+            return f"fire alert: {label} send failed"
+    return None
+
+
+def _note_fire_incident(
+    dependencies: StepDependencies, tenant_id: str, incident_id: str, reason: str
+) -> bool:
+    recorder = getattr(dependencies.incidents, "record_note", None)
+    if not callable(recorder):
+        return False
+    try:
+        return bool(recorder(tenant_id, incident_id, reason))
+    except Exception:  # noqa: BLE001 - the escalation path must continue
+        return False
+
+
+@handles("FireNoteSendIssue")
+def fire_note_send_issue(envelope: StepEnvelope, dependencies: StepDependencies) -> StepEnvelope:
+    """Record a partial/failed safety send on the timeline and continue the flow.
+
+    Unlike FireRecordFailure, this does not escalate: a single unreachable
+    resident/guard should not end the roll call.
+    """
+
+    replay = _replay(envelope, dependencies)
+    if replay is not None:
+        return replay
+    workflow = dict(envelope.workflow)
+    send_failure = _failed_fire_send(workflow)
+    note_recorded = True
+    if send_failure is not None:
+        note_recorded = _note_fire_incident(
+            dependencies, envelope.tenant_id, envelope.incident_id, send_failure
+        )
+    workflow["send_issue_note"] = {
+        "recorded": note_recorded,
+        "reason": send_failure,
+        "at": _now(dependencies),
+    }
+    return apply(
+        WorkflowStep(
+            step=envelope.step,
+            workflow=workflow,
+            result={"status": "noted", "timeline_note_recorded": note_recorded},
+            context=envelope.context,
+            incident_state=envelope.incident_state,
+            current_stage=envelope.current_stage or envelope.incident_state,
+            hold=True,
+        ),
+        envelope,
+        dependencies,
     )
 
 

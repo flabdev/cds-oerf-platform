@@ -946,7 +946,8 @@ class OerfComputeStack(Stack):
                     "LOG_LEVEL": "INFO",
                 }
                 if not failure:
-                    environment["TENANT_TABLE_NAME"] = data_stack.tenant_table.table_name
+                    if phase != "note_send_issue":
+                        environment["TENANT_TABLE_NAME"] = data_stack.tenant_table.table_name
                 if phase == "generate_report":
                     environment["REPORT_BUCKET_NAME"] = data_stack.report_bucket.bucket_name
                 function = self._function(
@@ -978,6 +979,7 @@ class OerfComputeStack(Stack):
                         data_stack,
                         update=phase not in _NO_UPDATE_PHASES,
                         delete=phase == "close",
+                        tenant=phase != "note_send_issue",
                         query_tenant=phase == "diagnose" or "query_tenant" in access,
                         query_incident=phase == "verify" or "query_incident" in access,
                     )

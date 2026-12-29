@@ -128,7 +128,12 @@
         "safe_words": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
-        }
+        },
+        "security_role": { "type": "string", "minLength": 1 },
+        "security_rollcall_message": { "type": "string", "minLength": 1 },
+        "security_ack_message": { "type": "string", "minLength": 1 },
+        "security_help_message": { "type": "string", "minLength": 1 },
+        "security_help_role": { "type": "string", "minLength": 1 }
       }
     },
     "cadence": {

@@ -52,7 +52,12 @@
     "notify_role": "security",
     "ack_message": "resident_ack",
     "help_ack_message": "resident_help_ack",
-    "help_message": "security_help"
+    "help_message": "security_help",
+    "security_role": "security",
+    "security_rollcall_message": "security_rollcall",
+    "security_ack_message": "security_ack",
+    "security_help_message": "security_help",
+    "security_help_role": "facility_manager"
   },
   "cadence": {
     "resident.safety": "roll_call",
