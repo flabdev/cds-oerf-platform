@@ -1,10 +1,11 @@
-FROM public.ecr.aws/docker/library/python:3.12-slim-bookworm@sha256:c3729439afc4ec3f3e159e0c86aeabfadac8030ef46838a0256383d0511c5f5e
+FROM mirror.gcr.io/library/python:3.12-slim-bookworm@sha256:413bab3bc2e1bc14f71d29c71d145ea22d68feec25963f766508908417faec71
 WORKDIR /app
 
 # The runtime speaks Bedrock through Strands and reads the two tables through
-# boto3. Both are pinned by major version; the image is rebuilt on the
-# ``agentcore:enabled`` context. Pydantic is pinned explicitly because the
-# classifier imports it directly for the constrained structured-output schema.
+# boto3. Pydantic is pinned explicitly because the classifier imports it
+# directly for the constrained structured-output schema. The base image is
+# digest-pinned and pulled through the public GCR mirror to avoid ECR Public's
+# anonymous download quota.
 RUN pip install --no-cache-dir "boto3>=1.34,<2" "strands-agents>=1.0" "pydantic>=2,<3"
 
 # The repo root is the build context. Only the modules the runtime imports are
