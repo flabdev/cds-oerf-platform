@@ -647,7 +647,7 @@ Resources:
                   - cloudformation:GetTemplateSummary
                 Resource: "*"
               # GitHub must not change the stack that holds its own role, or the
-              # toolkit stack. Ananda changes both from his laptop. *-dev would
+              # toolkit stack. The maintainer changes both from their laptop. *-dev would
               # otherwise allow writes to CDKToolkit-dev.
               - Sid: DenyOerfCiStack
                 Effect: Deny

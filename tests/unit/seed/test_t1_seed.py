@@ -94,17 +94,17 @@ def test_t1_seed_contains_shipment_roles_and_facilities() -> None:
     reroute_shipment = seed["shipments"][1]
     assert reroute_shipment["shipment_id"] == "PH-2842"
     assert reroute_shipment["device"] == "RF-7783"
-    assert reroute_shipment["driver"] == "C-T1-DRV-ANANDA"
+    assert reroute_shipment["driver"] == "C-T1-DRV-002"
     assert reroute_shipment["eta_min_at_excursion"] == 60
     roles = {contact["party_role"] for contact in seed["contacts"]}
     assert {"driver", "ops_manager", "qa", "facility"} <= roles
     drivers = [contact for contact in seed["contacts"] if contact["party_role"] == "driver"]
     assert {contact["contact_id"] for contact in drivers} == {
         "C-T1-DRV",
-        "C-T1-DRV-ANANDA",
-        "C-T1-DRV-VIVEK",
+        "C-T1-DRV-002",
+        "C-T1-DRV-003",
     }
-    assert {contact["label"] for contact in drivers} == {"Mudita", "Ananda", "Vivek"}
+    assert {contact["label"] for contact in drivers} == {"Driver A", "Driver B", "Driver C"}
     assert all("${PHONE_" in str(contact["whatsapp"]) for contact in drivers)
     facilities = {facility["facility_id"] for facility in seed["facilities"]}
     assert facilities == {"FAC-A", "FAC-B"}

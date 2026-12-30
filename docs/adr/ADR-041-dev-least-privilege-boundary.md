@@ -2,7 +2,6 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-11
-- **Tracker:** A2, E2, E8 (raised in the review of #48)
 
 ## Context
 
@@ -27,11 +26,11 @@ Dev and main share one account (ADR-037). The dev CloudFormation execution role 
 - A dev template, or a dev workload role, cannot read or change main's resources in the checked services.
 - Every new resource type in a dev template needs a fixture refresh (`scripts/refresh_iam_fixtures.sh`) and may need a policy change; the handler check fails until it is handled.
 - The boundary is near the 6,144-character managed-policy limit; additions need compression first.
-- Residual risks remain where IAM cannot scope: WebSocket `execute-api` posting, SMS publish, Step Functions task tokens, some account-level reads. They are listed in `docs/security/dev-cfn-exec-handler-permissions-report.md`.
+- Residual risks remain where IAM cannot scope: WebSocket `execute-api` posting, SMS publish, Step Functions task tokens, some account-level reads. They are listed in `docs/security/iam-exceptions.md`.
 - IAM's simulator does not model every action (four SNS subscription actions are reported as unverifiable); the first real deploy that exercises them is watched in CloudTrail.
 
 ## Alternatives considered
 
 - **Keep `AdministratorAccess` for dev:** fastest, but no real separation; rejected after review.
 - **Tags only:** Bedrock guardrails do not pass resource tags to IAM, so a tag-only fence denied dev's own guardrail; name and ARN rules are used where tags fail.
-- **Separate dev account with an SCP:** the complete answer; tracked as E8.
+- **Separate dev account with an SCP:** the complete answer.
