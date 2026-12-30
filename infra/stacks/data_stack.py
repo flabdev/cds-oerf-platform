@@ -20,6 +20,7 @@ from aws_cdk import (
 )
 from constructs import Construct
 
+from infra.github_oidc import subjects as github_oidc_subjects
 from infra.naming import Stage, qualify_dev_names
 from infra.runtime_asset import LAMBDA_RUNTIME
 from infra.step_functions import (
@@ -769,11 +770,7 @@ class OerfDataStack(Stack):
 
         # aud and sub are exact. There is no StringLike and no wildcard.
         github_domain = "token.actions.githubusercontent.com"
-        # Immutable subject first, then the name form. Either may be the token sub.
-        github_subs = [
-            "repo:flabdev@25605151/cds-oerf-platform@1408373494:ref:refs/heads/main",
-            "repo:flabdev/cds-oerf-platform:ref:refs/heads/main",
-        ]
+        github_subs = github_oidc_subjects(self, "ref:refs/heads/main")
         # Legacy custom resource. Its role grants the five iam:OpenIDConnect
         # actions on Resource *. Replacing it with the native provider would
         # replace the provider during the deploy-role change. See

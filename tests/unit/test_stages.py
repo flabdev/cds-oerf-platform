@@ -219,8 +219,8 @@ def test_main_and_dev_names_do_not_overlap_and_dev_skips_singletons(tmp_path: Pa
 _OIDC_ARN = "arn:aws:iam::000000000000:oidc-provider/token.actions.githubusercontent.com"
 _DEV_GUARDRAIL = f"arn:aws:bedrock:{REGION}:000000000000:guardrail/b7nun5huxbii"
 _DEV_SUBJECTS = [
-    "repo:flabdev/cds-oerf-platform:environment:dev",
     "repo:flabdev@25605151/cds-oerf-platform@1408373494:environment:dev",
+    "repo:flabdev/cds-oerf-platform:environment:dev",
 ]
 _TOOLKIT_WRITE_DENY = frozenset(
     {
